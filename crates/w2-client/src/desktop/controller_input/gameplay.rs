@@ -12,8 +12,8 @@ mod shortcut_settings;
 mod shortcuts;
 mod store;
 pub use bindings::{Binding, Bindings, Control, control_label};
-pub use shortcuts::{Shortcut, ShortcutBindings};
 pub(crate) use modern::{Column, Target};
+pub use shortcuts::{Shortcut, ShortcutBindings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputContext {

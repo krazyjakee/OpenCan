@@ -59,7 +59,7 @@ impl Rgba {
     /// Clear every pixel that exactly matches `key`.
     pub fn key_colour(&self, key: [u8; 3]) -> Self {
         let mut out = self.clone();
-        for pixel in out.pixels.chunks_exact_mut(4) {
+        for pixel in out.pixels.as_chunks_mut::<4>().0 {
             if pixel[..3] == key {
                 pixel[3] = 0;
             }
@@ -70,7 +70,7 @@ impl Rgba {
     /// Luma grey, `0.2126·R + 0.7152·G + 0.0722·B`, alpha unchanged.
     pub fn greyscale(&self) -> Self {
         let mut out = self.clone();
-        for pixel in out.pixels.chunks_exact_mut(4) {
+        for pixel in out.pixels.as_chunks_mut::<4>().0 {
             let luma = luma(pixel[0], pixel[1], pixel[2]).round().clamp(0.0, 255.0) as u8;
             pixel[..3].fill(luma);
         }
@@ -137,7 +137,9 @@ impl Mask {
     pub fn parchment(image: &Rgba) -> Self {
         let keep = image
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| {
                 let (r, g, b) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
                 !(g - b > 26 && g > 97 && r > 128)

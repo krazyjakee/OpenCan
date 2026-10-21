@@ -3,7 +3,10 @@ use super::*;
 
 impl DesktopShell {
     /// The music file for CD `track`, by the player's music-file rule.
-    pub(in crate::desktop) fn music_track_path(&self, track: u8) -> Result<w2_assets::AssetPath, String> {
+    pub(in crate::desktop) fn music_track_path(
+        &self,
+        track: u8,
+    ) -> Result<w2_assets::AssetPath, String> {
         self.menu_panel.settings.cd.music.path(track)
     }
 

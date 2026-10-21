@@ -176,7 +176,10 @@ impl Kit<'_> {
             1.4 * self.rem,
             Color32::from_rgba_unmultiplied(0, 0, 0, 90),
         );
-        let lip: Vec<Pos2> = outline.iter().map(|p| *p + vec2(0.0, 0.35 * self.rem)).collect();
+        let lip: Vec<Pos2> = outline
+            .iter()
+            .map(|p| *p + vec2(0.0, 0.35 * self.rem))
+            .collect();
         theme::fill_outline(painter, &lip, Fill::Solid(theme::ink(0.55)), 1.0);
         theme::fill_outline(painter, &outline, self.paper_fill(rect), 1.0);
     }

@@ -58,10 +58,10 @@ mod terrain_editor;
 
 mod action_replay;
 mod frontend_ui;
-mod menu;
 pub mod hotseat;
 mod job_storage_acceptance;
 pub(crate) mod match_ui;
+mod menu;
 mod missions;
 
 mod multiplayer;

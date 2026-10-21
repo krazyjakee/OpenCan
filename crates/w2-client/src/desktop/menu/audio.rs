@@ -209,7 +209,8 @@ impl MenuAudio {
         let Some(source) = &self.source else {
             return;
         };
-        let Ok(stream) = source.open_stream(path.as_str(), w2_platform::audio::MAX_INPUT_BYTES) else {
+        let Ok(stream) = source.open_stream(path.as_str(), w2_platform::audio::MAX_INPUT_BYTES)
+        else {
             return;
         };
         let bytes = stream.info().bytes;
