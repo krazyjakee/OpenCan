@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="title">
+  <title id="title">Wormies</title>
+  <!-- Original Wormies artwork. MIT licensed with the rest of the repository. -->
+  <defs>
+    <linearGradient id="banner-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e6fb8"/>
+      <stop offset="1" stop-color="#6cc4f5"/>
+    </linearGradient>
+    <linearGradient id="banner-soil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a5530"/>
+      <stop offset="1" stop-color="#4e301b"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe680"/>
+      <stop offset="1" stop-color="#ffb52e"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3fa9f5"/>
+      <stop offset="1" stop-color="#a8e0ff"/>
+    </linearGradient>
+    <linearGradient id="soil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9a6337"/>
+      <stop offset="1" stop-color="#5b3820"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffa6c9"/>
+      <stop offset="1" stop-color="#ec6a9c"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+    <!-- Everything above the burrow's front rim, so the body vanishes into the hole -->
+    <clipPath id="above-ground">
+      <path d="M0 0 H 512 V 368 H 332 A 96 22 0 0 1 140 368 H 0 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="1200" height="360" rx="36" fill="url(#banner-sky)"/>
+  <path d="M0 300 C 200 270 400 290 600 284 S 1000 266 1200 292 V 324 A 36 36 0 0 1 1164 360 H 36 A 36 36 0 0 1 0 324 Z" fill="url(#banner-soil)"/>
+  <path d="M0 300 C 200 270 400 290 600 284 S 1000 266 1200 292 V 306 C 1000 282 800 300 600 298 S 200 286 0 316 Z" fill="#4caf50"/>
+  <g transform="translate(48 28) scale(0.586)">
+    <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <!-- Hill -->
+    <path d="M0 372 C 90 330 170 330 256 352 S 430 336 512 362 V 512 H 0 Z" fill="url(#soil)"/>
+    <path d="M0 372 C 90 330 170 330 256 352 S 430 336 512 362 V 384 C 430 358 340 372 256 374 S 90 352 0 394 Z" fill="#4caf50"/>
+    <circle cx="96" cy="440" r="10" fill="#4a2c17"/>
+    <circle cx="402" cy="456" r="14" fill="#4a2c17"/>
+    <circle cx="300" cy="476" r="7" fill="#4a2c17"/>
+    <!-- Burrow -->
+    <ellipse cx="236" cy="368" rx="96" ry="22" fill="#3b2414"/>
+    <!-- Worm body: an S curve rising out of the burrow -->
+    <g clip-path="url(#above-ground)">
+      <path d="M230 392 C 214 310 300 286 290 214 C 284 172 244 160 236 132"
+            fill="none" stroke="#b8406f" stroke-width="104" stroke-linecap="round"/>
+      <path d="M230 392 C 214 310 300 286 290 214 C 284 172 244 160 236 132"
+            fill="none" stroke="url(#body)" stroke-width="88" stroke-linecap="round"/>
+    </g>
+    <!-- Front rim of the burrow -->
+    <path d="M140 368 A 96 22 0 0 0 332 368" fill="none" stroke="#6e4426" stroke-width="6"/>
+    <!-- Segment rings -->
+    <g fill="none" stroke="#b8406f" stroke-width="7" stroke-linecap="round" opacity="0.7">
+      <path d="M190 330 Q 226 344 266 322"/>
+      <path d="M214 286 Q 252 300 290 276"/>
+      <path d="M252 250 Q 290 262 326 236"/>
+    </g>
+    <!-- Belly highlight -->
+    <path d="M240 340 C 238 306 280 290 276 226" fill="none" stroke="#ffe0ec" stroke-width="14" stroke-linecap="round" opacity="0.6"/>
+    </g>
+  </g>
+  <g font-family="'Arial Rounded MT Bold', 'Nunito', 'Verdana', sans-serif" font-weight="900">
+    <text x="392" y="208" font-size="168" fill="#13324f" opacity="0.45" transform="translate(8 10)">Wormies</text>
+    <text x="392" y="208" font-size="168" fill="url(#word)" stroke="#7a3d00" stroke-width="6" paint-order="stroke">Wormies</text>
+    <text x="398" y="262" font-size="34" font-weight="700" fill="#ffffff">A modern port of Worms 2</text>
+  </g>
+</svg>

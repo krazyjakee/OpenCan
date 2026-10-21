@@ -1,0 +1,66 @@
+{
+  "distribution": "Ubuntu22.04 jammy base amd64",
+  "inrelease_url": "https://archive.ubuntu.com/ubuntu/dists/jammy/InRelease",
+  "inrelease_sha256": "c14060cd8c6d625874dfcb9523a35a395bf4865c28b6b6a82569ef326fe92dc6",
+  "index": {
+    "path": "main/binary-amd64/Packages.xz",
+    "sha256": "37cb57f1554cbfa71c5a29ee9ffee18a9a8c1782bb0568e0874b7ff4ce8f9c11",
+    "bytes": 1394768,
+    "url": "https://archive.ubuntu.com/ubuntu/dists/jammy/main/binary-amd64/Packages.xz"
+  },
+  "packages": [
+    {
+      "Package": "libasound2",
+      "Version": "1.2.6.1-1ubuntu1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/a/alsa-lib/libasound2_1.2.6.1-1ubuntu1_amd64.deb",
+      "Size": "389902",
+      "SHA256": "cb208a762817bde5b83d1d52b7b89c747e9b484c857ea114bf97bacc1b29ecae"
+    },
+    {
+      "Package": "libasound2-dev",
+      "Version": "1.2.6.1-1ubuntu1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/a/alsa-lib/libasound2-dev_1.2.6.1-1ubuntu1_amd64.deb",
+      "Size": "109508",
+      "SHA256": "c302d0f11457c4b95943b029520505613079ca6c34e2ae18ba1b4b53bf0de7df"
+    },
+    {
+      "Package": "libc6",
+      "Version": "2.35-0ubuntu3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/g/glibc/libc6_2.35-0ubuntu3_amd64.deb",
+      "Size": "3235142",
+      "SHA256": "ea9a27e0ebdd0cfc9c750d94f8074f3a35d1f97dcc77ae04c370fb498a6b6db2"
+    },
+    {
+      "Package": "libc6-dev",
+      "Version": "2.35-0ubuntu3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/g/glibc/libc6-dev_2.35-0ubuntu3_amd64.deb",
+      "Size": "2099422",
+      "SHA256": "cc37cab5c60bcfe4bbf289a8002f369949a41ed46e8b51a0503a001099370c56"
+    },
+    {
+      "Package": "libudev-dev",
+      "Version": "249.11-0ubuntu3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/s/systemd/libudev-dev_249.11-0ubuntu3_amd64.deb",
+      "Size": "20692",
+      "SHA256": "1423f4c78806cab848c7dfc6cafbdb86f25c82ea8c66e08b69129544ca1a891d"
+    },
+    {
+      "Package": "libudev1",
+      "Version": "249.11-0ubuntu3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/s/systemd/libudev1_249.11-0ubuntu3_amd64.deb",
+      "Size": "76912",
+      "SHA256": "289e2ba75f458b489435530e6c17e45101556330f1e74adb8ae3da3674419b15"
+    }
+  ],
+  "package_download_bytes": 5931578,
+  "key_fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+  "max_glibc": "2.35",
+  "archive_base": "https://archive.ubuntu.com/ubuntu/",
+  "inrelease_bytes": 270087
+}

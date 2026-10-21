@@ -1,0 +1,15 @@
+[package]
+name = "w2-terrain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+w2-content = { path = "../w2-content" }
+w2-render = { path = "../w2-render" }
+w2-sim = { path = "../w2-sim" }
+
+[lints]
+workspace = true

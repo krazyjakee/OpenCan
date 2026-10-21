@@ -1,0 +1,2 @@
+# Preserve original installation bytes, including text file line endings.
+game/** -text

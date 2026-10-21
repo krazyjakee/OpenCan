@@ -1,0 +1,702 @@
+//! Modern input edges assigned to the engine owner's next tick, never UI time.
+use w2_platform::controller::{GameButton, GamepadEvent, MAX_EVENTS_PER_POLL};
+use w2_sim::TickIndex;
+use w2_ui as ui;
+
+mod bindings;
+mod classic_ui;
+mod settings;
+mod shortcut_settings;
+mod shortcuts;
+mod store;
+pub use bindings::{Binding, Bindings, Control, control_label};
+pub use shortcuts::{Shortcut, ShortcutBindings};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputContext {
+    pub tick: TickIndex,
+    /// Changes whenever the authoritative actor/turn input owner changes.
+    pub epoch: u64,
+    pub paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameInput {
+    Press(Control),
+    Release(Control),
+    /// A fresh discrete gesture, ordered with presses and releases. The
+    /// desktop consumes presentation shortcuts before simulation admission.
+    Shortcut(Shortcut),
+    ///Classic Space swaps with Return in the recovered attached context.
+    ///Retain the producer identity so playback needs no saved UI preset.
+    ClassicFire(bool),
+    /// Stop held movement/aim and abandon charge without firing.
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputCommand {
+    pub tick: TickIndex,
+    pub epoch: u64,
+    pub ordinal: u64,
+    pub input: GameInput,
+}
+
+#[derive(Default)]
+pub(crate) struct GameplayInput {
+    pub applied: Bindings,
+    pub draft: Bindings,
+    pub capture: Option<(Control, settings::CaptureKind, ui::Id)>,
+    pub shortcut_capture: Option<(Shortcut, settings::CaptureKind, ui::Id)>,
+    pub(in crate::desktop) classic_ui: classic_ui::ClassicUi,
+    pub message: String,
+    pub settings_open: bool,
+    pub(in crate::desktop) immersive: bool,
+    pub(in crate::desktop) controls_open: bool,
+    pub focus: Option<ui::Id>,
+    // The response ID identifies a focusable widget; merely tabbing to it
+    // does not activate gameplay. This latch belongs to presentation routing.
+    pub(in crate::desktop) world_active: bool,
+    pub pad_events: Vec<GamepadEvent>,
+    held: Vec<Binding>,
+    axes: [i8; 2],
+    active_pad: Option<usize>,
+    enabled: bool,
+    window_available: bool,
+    scope: Option<u64>,
+    active: [bool; 14],
+    ordinal: u64,
+    cancel_pending: bool,
+    restored: bool,
+    paused: bool,
+    pub gamepad_to_menu: bool,
+    native_capture: bool,
+    in_settings: bool,
+    ///Original444270 typed-word buffer, fed beside ordinary controls.
+    cheat_typing: w2_sim::cheat_codes::CheatTyping,
+}
+
+impl GameplayInput {
+    pub fn new() -> Self {
+        Self {
+            gamepad_to_menu: true,
+            ..Self::default()
+        }
+    }
+    pub fn pad_event(&mut self, event: GamepadEvent) {
+        if self.pad_events.len() < MAX_EVENTS_PER_POLL {
+            self.pad_events.push(event);
+        } else {
+            self.cancel_pending = true;
+        }
+    }
+
+    pub fn route(
+        &mut self,
+        input: &mut ui::RawInput,
+        context: Option<InputContext>,
+        world_focused: bool,
+    ) -> Vec<InputCommand> {
+        let available = super::routing::window_available(input);
+        let scope = context.map(|context| context.epoch);
+        let enabled = available
+            && world_focused
+            && context.is_some()
+            && self.capture.is_none()
+            && self.shortcut_capture.is_none();
+        let paused = context.is_none_or(|context| context.paused);
+        let transition = scope != self.scope || enabled != self.enabled || paused != self.paused;
+        let mut actions = Vec::with_capacity(MAX_EVENTS_PER_POLL);
+        let window_lost = self.window_available && !available;
+        if transition || self.cancel_pending || window_lost {
+            // A complete press/release may still be queued at the engine's
+            // next tick. Ownership loss must cancel it even with no held key.
+            if self.active.iter().any(|active| *active)
+                || (self.enabled && (!enabled || scope != self.scope || (!self.paused && paused)))
+                || (self.cancel_pending && self.scope.is_some())
+                || window_lost
+            {
+                Self::emit(&mut actions, GameInput::Cancel);
+            }
+            self.active = [false; 14];
+        }
+        self.cancel_pending = false;
+        self.scope = scope;
+        self.enabled = enabled;
+        self.window_available = available;
+        self.paused = paused;
+        // Ownership acquisition consumes this frame's gestures. Held history is
+        // still updated, preventing a release/repeat from becoming a fresh fire.
+        let accepts = enabled && !transition;
+        input.events.retain(|event| {
+            let edge = match event {
+                ui::Event::Key {
+                    key,
+                    pressed,
+                    repeat,
+                    modifiers,
+                    ..
+                } => {
+                    if *key == ui::Key::Tab && self.classic_ui.weapons {
+                        self.edge(Binding::Key(*key), *pressed, false, paused, &mut actions);
+                        return true;
+                    }
+                    //A logical '+' commonly carries Shift. Match only that
+                    //printable key exception; Ctrl/Alt/command chords remain
+                    //navigation/editor input. Its physical '=' release still
+                    //retires a held '+' after Shift is released first.
+                    let plus = (*key == ui::Key::Plus
+                        || (*key == ui::Key::Equals && modifiers.shift))
+                        && !modifiers.alt
+                        && !modifiers.ctrl
+                        && !modifiers.command
+                        && !modifiers.mac_cmd;
+                    let key = if plus
+                        || (!pressed
+                            && *key == ui::Key::Equals
+                            && self.held.contains(&Binding::Key(ui::Key::Plus)))
+                    {
+                        ui::Key::Plus
+                    } else {
+                        *key
+                    };
+                    Some((
+                        Binding::Key(key),
+                        *pressed,
+                        !repeat && (!modifiers.any() || plus),
+                    ))
+                }
+                ui::Event::PointerButton {
+                    button,
+                    pressed,
+                    modifiers,
+                    ..
+                } => Some((Binding::Mouse(*button), *pressed, !modifiers.any())),
+                _ => None,
+            };
+            if let Some((binding, pressed, fresh)) = edge {
+                self.edge(binding, pressed, accepts && fresh, paused, &mut actions);
+                !(enabled
+                    && (self.applied.lookup(binding).is_some()
+                        || self.applied.shortcut(binding).is_some()))
+            } else {
+                true
+            }
+        });
+        for event in std::mem::take(&mut self.pad_events) {
+            let id = match event {
+                GamepadEvent::Button { id, .. }
+                | GamepadEvent::Axis { id, .. }
+                | GamepadEvent::Disconnected { id } => id,
+            };
+            if matches!(event, GamepadEvent::Disconnected { .. }) {
+                if self.active_pad == Some(id) {
+                    self.active_pad = None;
+                    self.axes = [0; 2];
+                    self.held
+                        .retain(|binding| !matches!(binding, Binding::Pad(_)));
+                    if enabled || self.active.iter().any(|active| *active) {
+                        Self::emit(&mut actions, GameInput::Cancel);
+                    }
+                    self.active = [false; 14];
+                    self.message = "Controller disconnected. Keyboard/mouse remain available; reconnect or Retry controller input in Settings.".to_owned();
+                }
+                continue;
+            }
+            if self.active_pad.is_none() {
+                let claims = matches!(event, GamepadEvent::Button { pressed: true, .. })
+                    || matches!(event, GamepadEvent::Axis { value, .. } if value.is_finite() && (0.6..=1.0).contains(&value.abs()));
+                if !claims {
+                    continue;
+                }
+                self.active_pad = Some(id);
+            }
+            if self.active_pad != Some(id) {
+                continue;
+            }
+            match event {
+                GamepadEvent::Button {
+                    button, pressed, ..
+                } => self.edge(Binding::Pad(button), pressed, accepts, paused, &mut actions),
+                GamepadEvent::Axis {
+                    horizontal, value, ..
+                } => {
+                    if !value.is_finite() || value.abs() > 1.0 {
+                        continue;
+                    }
+                    let index = usize::from(!horizontal);
+                    let previous = self.axes[index];
+                    let next = if value >= 0.6 {
+                        1
+                    } else if value <= -0.6 {
+                        -1
+                    } else if value.abs() <= 0.25 {
+                        0
+                    } else {
+                        previous
+                    };
+                    self.axes[index] = next;
+                    if previous != next {
+                        let control = |direction| match (horizontal, direction) {
+                            (true, -1) => Control::WalkLeft,
+                            (true, _) => Control::WalkRight,
+                            (false, -1) => Control::AimDown,
+                            (false, _) => Control::AimUp,
+                        };
+                        if previous != 0 {
+                            self.axis_edge(control(previous), false, accepts, paused, &mut actions);
+                        }
+                        if next != 0 {
+                            self.axis_edge(control(next), true, accepts, paused, &mut actions);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if actions.len() > MAX_EVENTS_PER_POLL {
+            actions.clear();
+            Self::emit(&mut actions, GameInput::Cancel);
+            self.active = [false; 14];
+            self.message =
+                "Input burst exceeded the command limit. Controls canceled; press again."
+                    .to_owned();
+        }
+        let Some(context) = context else {
+            return Vec::new();
+        };
+        let mut commands = Vec::with_capacity(actions.len());
+        for action in actions {
+            let Some(ordinal) = self.ordinal.checked_add(1) else {
+                self.active = [false; 14];
+                self.message = "Input command identity is exhausted. Return to setup.".to_owned();
+                break;
+            };
+            self.ordinal = ordinal;
+            commands.push(InputCommand {
+                tick: context.tick,
+                epoch: context.epoch,
+                ordinal,
+                input: action,
+            });
+        }
+        commands
+    }
+
+    fn edge(
+        &mut self,
+        binding: Binding,
+        pressed: bool,
+        accepts: bool,
+        paused: bool,
+        actions: &mut Vec<GameInput>,
+    ) {
+        let was_held = self.held.contains(&binding);
+        if pressed && !was_held {
+            // Key/button sets are finite; no unbounded arbitrary event storage.
+            self.held.push(binding);
+        } else if !pressed {
+            self.held.retain(|held| *held != binding);
+        }
+        let Some(control) = self.applied.lookup(binding) else {
+            if pressed
+                && !was_held
+                && accepts
+                && let Some(shortcut) = self.applied.shortcut(binding)
+                && (!paused || !shortcut.gameplay())
+            {
+                Self::emit(actions, GameInput::Shortcut(shortcut));
+            }
+            return;
+        };
+        if pressed {
+            if accepts && !was_held && (!paused || control == Control::Pause) {
+                if !self.active[control as usize] {
+                    Self::emit(
+                        actions,
+                        if control == Control::Fire && self.applied.classic {
+                            GameInput::ClassicFire(true)
+                        } else if control == Control::Jump && self.applied.classic {
+                            GameInput::Shortcut(Shortcut::AttachedWeapon)
+                        } else {
+                            GameInput::Press(control)
+                        },
+                    );
+                }
+                self.active[control as usize] = control.held();
+            }
+        } else if self.active[control as usize] && !self.control_held(control) {
+            // A release on lost ownership cancels charge; it never fires.
+            Self::emit(
+                actions,
+                if accepts && !paused {
+                    if control == Control::Fire && self.applied.classic {
+                        GameInput::ClassicFire(false)
+                    } else {
+                        GameInput::Release(control)
+                    }
+                } else {
+                    GameInput::Cancel
+                },
+            );
+            self.active[control as usize] = false;
+        }
+    }
+
+    fn control_held(&self, control: Control) -> bool {
+        self.held
+            .iter()
+            .any(|binding| self.applied.lookup(*binding) == Some(control))
+            || match control {
+                Control::WalkLeft => self.axes[0] == -1,
+                Control::WalkRight => self.axes[0] == 1,
+                Control::AimUp => self.axes[1] == 1,
+                Control::AimDown => self.axes[1] == -1,
+                _ => false,
+            }
+    }
+
+    fn axis_edge(
+        &mut self,
+        control: Control,
+        pressed: bool,
+        accepts: bool,
+        paused: bool,
+        actions: &mut Vec<GameInput>,
+    ) {
+        if pressed && accepts && !paused && !self.active[control as usize] {
+            self.active[control as usize] = true;
+            Self::emit(actions, GameInput::Press(control));
+        } else if !pressed && self.active[control as usize] && !self.control_held(control) {
+            self.active[control as usize] = false;
+            Self::emit(
+                actions,
+                if accepts && !paused {
+                    GameInput::Release(control)
+                } else {
+                    GameInput::Cancel
+                },
+            );
+        }
+    }
+
+    fn emit(actions: &mut Vec<GameInput>, input: GameInput) {
+        // One overflow marker is enough to discard the entire batch safely.
+        if actions.len() <= MAX_EVENTS_PER_POLL {
+            actions.push(input);
+        }
+    }
+
+    pub fn cancel(&mut self) {
+        self.cancel_pending = true;
+    }
+    pub fn reset_pad(&mut self) {
+        self.cancel();
+        self.active_pad = None;
+        self.axes = [0; 2];
+        self.held
+            .retain(|binding| !matches!(binding, Binding::Pad(_)));
+        self.pad_events.clear();
+        self.enabled = false;
+    }
+
+    pub fn adopt_menu_pad(&mut self, pad: Option<usize>) {
+        if self.active_pad != pad {
+            self.cancel();
+            self.active_pad = pad;
+            self.axes = [0; 2];
+            self.held
+                .retain(|binding| !matches!(binding, Binding::Pad(_)));
+        }
+    }
+}
+
+impl super::super::DesktopShell {
+    fn restore_game_controls(&mut self) {
+        if self.game_input.restored {
+            return;
+        }
+        self.game_input.restored = true;
+        let Some(store) = &self.walk_preferences else {
+            return;
+        };
+        let result = self
+            .user_storage_allowed(store.directory())
+            .and_then(|()| store::load(store.directory()));
+        match result {
+            Ok(Some(bindings)) => {
+                self.game_input.draft = bindings.clone();
+                self.game_input.applied = bindings;
+                self.game_input.message = "Saved game controls restored.".to_owned();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.game_input.message = format!("Default game controls retained: {error}")
+            }
+        }
+    }
+
+    pub(crate) fn begin_game_input(&mut self, ctx: &ui::Context, input: &mut ui::RawInput) {
+        self.restore_game_controls();
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                ui::Id::new("classic129-controls"),
+                self.game_input.applied.classic,
+            )
+        });
+        if self.game_input.immersive && self.hotseat_input_context().is_some()
+            && input.events.iter().any(|event| matches!(event, ui::Event::Key {key:ui::Key::F10,pressed:true,repeat:false,modifiers,..} if modifiers.ctrl && !modifiers.alt && !modifiers.shift))
+        {
+            self.game_input.controls_open = !self.game_input.controls_open;
+            self.cancel_game_controls();
+            input.events.retain(|event| !matches!(event, ui::Event::Key {key:ui::Key::F10,..}));
+        }
+        self.classic_overlay_input(ctx, input);
+        let settings = self.shell.view() == super::super::View::Settings;
+        if self.game_input.in_settings && !settings {
+            self.game_input.draft = self.game_input.applied.clone();
+            self.game_input.capture = None;
+            self.game_input.shortcut_capture = None;
+        }
+        self.game_input.in_settings = settings;
+        let context = self.hotseat_input_context();
+        let control_focused = self.game_input.focus.is_some()
+            && ctx.memory(|memory| memory.focused()) == self.game_input.focus;
+        let direct = self.game_input.immersive && !self.game_input.controls_open;
+        let menu_open =
+            self.shell.app().session().is_some_and(|session| {
+                super::super::match_ui::match_menu_is_open(ctx, session.id())
+            });
+        if direct {
+            // Tab/assistive navigation transfers the classic palette to its
+            // native controls. Immersive world acquisition must retain that
+            // ownership, including both input routing and later paint focus.
+            self.game_input.world_active = context.is_some()
+                && !menu_open
+                && !ctx.text_edit_focused()
+                && (!self.game_input.classic_ui.weapons || self.game_input.classic_ui.world_keys);
+        } else if !control_focused || context.is_none() {
+            self.game_input.world_active = false;
+        }
+        let mut world = context.is_some()
+            && !self.game_input.settings_open
+            && !self.game_input.classic_ui.chat
+            && !menu_open
+            && ((self.game_input.world_active && (control_focused || direct))
+                || (self.game_input.classic_ui.weapons && self.game_input.classic_ui.world_keys));
+        if input.events.iter().any(|event| {
+            matches!(
+                event,
+                ui::Event::Key {
+                    key: ui::Key::Escape,
+                    pressed: true,
+                    ..
+                }
+            )
+        }) {
+            if let Some(id) = self.game_input.focus {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+            self.game_input.world_active = false;
+            world = false;
+        }
+        self.game_input.gamepad_to_menu = !world || self.game_input.classic_ui.weapons;
+        if world && !self.game_input.enabled {
+            self.game_input
+                .adopt_menu_pad(self.controller_router.active_pad());
+        }
+        let capturing =
+            self.game_input.capture.is_some() || self.game_input.shortcut_capture.is_some();
+        if (context.map(|context| context.epoch) != self.game_input.scope
+            || world != self.game_input.enabled
+            || capturing != self.game_input.native_capture)
+            && let Some(controller) = &mut self.controller
+        {
+            controller.discard_old_presses();
+        }
+        self.game_input.native_capture = capturing;
+        self.controller_input(input);
+        world &= self.game_input.world_active
+            || (self.game_input.classic_ui.weapons && self.game_input.classic_ui.world_keys);
+        if world
+            && self.game_input.pad_events.iter().any(|event| {
+                matches!(
+                    event,
+                    GamepadEvent::Button {
+                        id,
+                        button: GameButton::Select,
+                        pressed: true,
+                    } if self.game_input.active_pad.is_none_or(|active| active == *id)
+                )
+            })
+        {
+            if let Some(id) = self.game_input.focus {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+            self.game_input.world_active = false;
+            world = false;
+            self.game_input.gamepad_to_menu = true;
+            if direct {
+                self.game_input.controls_open = true;
+            }
+        }
+        self.game_input.capture_binding(ctx, input);
+        if self.game_input.classic_ui.weapons {
+            self.game_input.pad_events.clear();
+        }
+        //444270 reads queued WM_CHAR bytes beside the ordinary controls and
+        //never consumes them, so observe typed text before routing.
+        if world && !capturing && self.hotseat_cheat_codes_enabled() {
+            let mut codes = Vec::new();
+            for event in &input.events {
+                let bytes: &[u8] = match event {
+                    ui::Event::Text(text) => text.as_bytes(),
+                    ui::Event::Key {
+                        key: ui::Key::Backspace,
+                        pressed: true,
+                        ..
+                    } => b"\x08",
+                    _ => continue,
+                };
+                for &byte in bytes {
+                    codes.extend(self.game_input.cheat_typing.push(byte));
+                }
+            }
+            for code in codes {
+                self.hotseat_action(super::super::hotseat::HotseatAction::ActivateCheat(
+                    code.raw(),
+                ));
+            }
+        }
+        let commands = self.game_input.route(input, context, world && !capturing);
+        for mut command in commands {
+            if self.game_input.applied.classic && self.classic_hotseat_direction_available() {
+                command.input = match command.input {
+                    GameInput::Press(Control::WalkLeft) => {
+                        GameInput::Shortcut(Shortcut::PlacementLeft)
+                    }
+                    GameInput::Press(Control::WalkRight) => {
+                        GameInput::Shortcut(Shortcut::PlacementRight)
+                    }
+                    other => other,
+                };
+            }
+            if let GameInput::Shortcut(shortcut) = command.input
+                && !shortcut.gameplay()
+            {
+                if self.classic_shortcut(ctx, shortcut) {
+                    input
+                        .events
+                        .retain(|event| !matches!(event, ui::Event::Text(_)));
+                    break;
+                }
+                continue;
+            }
+            if self.game_input.classic_ui.weapons
+                && matches!(
+                    command.input,
+                    GameInput::Press(Control::Fire)
+                        | GameInput::Release(Control::Fire)
+                        | GameInput::ClassicFire(_)
+                )
+            {
+                self.cancel_game_controls();
+                break;
+            }
+            if !self.submit_hotseat_input(command) {
+                if let Some(id) = self.game_input.focus {
+                    ctx.memory_mut(|memory| memory.surrender_focus(id));
+                }
+                // Cancel an accepted prefix before this frame's logic pump;
+                // deferring to the next frame could commit partial input.
+                self.cancel_game_controls();
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn cancel_game_controls(&mut self) {
+        self.game_input.world_active = false;
+        self.game_input.cancel();
+        let mut input = ui::RawInput {
+            focused: false,
+            ..Default::default()
+        };
+        let commands = self
+            .game_input
+            .route(&mut input, self.hotseat_input_context(), false);
+        for command in commands {
+            if !self.submit_hotseat_input(command) {
+                break;
+            }
+        }
+        self.game_input.focus = None;
+    }
+
+    pub(crate) fn game_control_settings(&mut self, ui: &mut ui::Ui) {
+        self.restore_game_controls();
+        if self.game_input.settings_open {
+            ui.label(&self.controller_message);
+            if ui.button("Retry controller input").clicked() {
+                self.cancel_game_controls();
+                self.controller_init_requested = true;
+            }
+        }
+        if !self.game_input.settings_ui(ui) {
+            return;
+        }
+        let result = self
+            .walk_preferences
+            .as_ref()
+            .ok_or("Control storage unavailable; applied for this run.".to_owned())
+            .and_then(|store| {
+                self.user_storage_allowed(store.directory())
+                    .and_then(|()| store::save(store.directory(), &self.game_input.applied))
+            });
+        self.game_input.message = match result {
+            Ok(()) => "Game controls applied and saved.".to_owned(),
+            Err(error) => format!("Game controls applied for this run. Save failed: {error}"),
+        };
+    }
+
+    pub(crate) fn game_control_focus(&mut self, ui: &mut ui::Ui) {
+        if self.hotseat_input_context().is_none() {
+            ui.label("The match engine does not accept gameplay controls yet.");
+            return;
+        }
+        let response = ui.button("Control worm");
+        self.game_input.focus = Some(response.id);
+        if response.gained_focus()
+            || (response.has_focus() && !ui.clip_rect().contains_rect(response.rect))
+        {
+            response.scroll_to_me(Some(ui::Align::Center));
+        }
+        if response.clicked() {
+            self.game_input.world_active = true;
+            response.request_focus();
+        }
+        ui.small("Activate Control worm to use game bindings; Escape / controller Select returns to HUD navigation. Charge/fire uses press/release.");
+        if ui.button("Edit game controls").clicked() {
+            self.cancel_game_controls();
+            self.game_input.settings_open = true;
+        }
+        if !self.game_input.message.is_empty() {
+            ui.label(&self.game_input.message);
+        }
+        if self.game_input.settings_open {
+            let mut open = true;
+            ui::Window::new("Game control settings")
+                .open(&mut open)
+                .vscroll(true)
+                .show(ui.ctx(), |ui| {
+                    self.game_control_settings(ui);
+                });
+            self.game_input.settings_open = open;
+            if !open {
+                self.game_input.capture = None;
+                self.game_input.shortcut_capture = None;
+                self.game_input.draft = self.game_input.applied.clone();
+            }
+        }
+    }
+}

@@ -1,0 +1,217 @@
+# Developer guide
+
+This guide covers the architecture, building, checks and release packaging.
+Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), and the
+[support matrix](SUPPORT_MATRIX.md) records what is supported.
+
+## Toolchain and build
+
+- **Rust.** [`rust-toolchain.toml`](../rust-toolchain.toml) pins Rust 1.98.0
+  with rustfmt and clippy. The workspace uses edition 2024, resolver 3,
+  `unsafe_code = "forbid"` and Clippy warnings ([Cargo.toml](../Cargo.toml)).
+- **Client platform.** `w2-client` includes windowing, audio and controller
+  input. On Linux it links ALSA and udev (`libasound2-dev` and `libudev-dev`
+  on Debian and Ubuntu). The client builds only for desktop Linux, Windows and
+  macOS.
+- **Python.** The policy and release tools need Python 3.12 or later and no
+  third-party packages.
+
+| Crate | Responsibility |
+| --- | --- |
+| `w2-sim` | Deterministic match rules: movement, projectiles, damage, turns and RNG. Dependency-free and `no_std`; no filesystem, rendering, networking or wall clock. |
+| `w2-terrain` | Deterministic terrain generation from decoded inputs and an isolated RNG (`no_std`). |
+| `w2-replay` | Canonical replay commands, snapshots and first-difference reports (`no_std`). |
+| `w2-net` | Transport-independent session, lobby, chat and lockstep protocol (`no_std`); opens no sockets. |
+| `w2-formats` | Bounded readers for the original archive, image, terrain, scheme and text formats. |
+| `w2-assets` | Bounded byte reads and a case-aware directory index over a user-supplied data folder. |
+| `w2-content` | Recovered frontend numeric and generation-random helpers (`no_std`). |
+| `w2-app` | Platform-free navigation, retained drafts, editor transactions and cancellable previews. |
+| `w2-render` | Host-independent indexed drawing and line rasterisation (`no_std`). |
+| `w2-ui` | Game-owned drawing, controls, focus, GPU presentation and native accessibility. |
+| `w2-platform` | Audio output and decoding, audio settings and controller input. |
+| `w2-client` | The desktop client: frontend, setup, match runtime, editors, missions and network transport. |
+| `tools/asset-inspect` | `w2-asset-inspect`: read-only inspection of archives, terrain, themes and resource profiles. |
+
+Run the client against your original data:
+
+```sh
+cargo run -p w2-client -- --asset-root /path/to/original-data
+```
+
+[`scripts/play.sh`](../scripts/play.sh) runs the same command against
+original data placed at `game/` in the checkout, with its own target directory
+and one build job. The source export and release tools exclude `game/`; never
+publish original data.
+
+## Architecture
+
+The client is layered so that gameplay never depends on presentation, the
+platform or the network:
+
+- **Simulation.** `w2-sim` advances the match in fixed ticks from explicit
+  ordered commands and explicit random state. It has no dependencies and is
+  `no_std`; [`client_policy.py`](../tools/reference/client_policy.py)
+  rejects any dependency, build script or host import. Authoritative state
+  uses integer and 16.16 fixed-point words. The single floating-point helper
+  (an angle and sine series) uses only basic IEEE-754 operations with
+  truncating conversion, no `libm` and no fused multiply-add, so results are
+  identical on x86-64 and ARM64.
+- **Pure helpers.** `w2-terrain`, `w2-replay`, `w2-net`, `w2-content` and
+  `w2-render` are also `no_std` and take explicit inputs. Replays and network
+  sessions compare canonical state projections and SHA-256 digests, so any
+  divergence is reported at its first tick and field.
+- **Data.** `w2-formats` parses the original formats with explicit size limits;
+  `w2-assets` reads them from the user's data folder. Nothing writes to that
+  folder.
+- **Application state.** `w2-app` models navigation (Home, Setup, editors,
+  Match, Results, Multiplayer), the retained match draft, editor commit and
+  cancel, the frozen session handed to the match, and cancellable preview jobs
+  whose stale results are ignored. It has no filesystem, thread, clock, random
+  or platform dependency.
+- **Presentation.** `w2-ui` is the game's own UI toolkit: winit owns the window
+  and input, wgpu draws ordered textured geometry (with indexed palette
+  expansion on the GPU), and AccessKit exposes the native accessibility tree.
+  `w2-platform` owns audio output and controllers.
+- **Client.** `w2-client` composes these into one window. Its fixed-step host
+  feeds accepted input to the match core at the tick rate; the HUD, camera,
+  audio and network layer read authoritative state but never advance it. A
+  match therefore plays identically at any frame rate.
+
+## Validation
+
+Start with the headless desktop workflow:
+
+```sh
+cargo test --locked -p w2-client desktop_workflow
+```
+
+It drives the actual root widgets and worker through data selection, team and
+scheme imports, editors, a normal match, Results, rematch and recovery of saved
+content after restarting. It uses synthetic files and needs no window, GPU or
+audio device. The first run still compiles the desktop dependencies.
+
+These are the checks CI runs (see `.github/workflows/ci.yml`). They need the
+Linux system libraries listed above.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+python3 -m unittest discover -s tools/reference/tests
+python3 tools/reference/client_policy.py
+python3 tools/reference/doc_links.py
+```
+
+Use `cargo test -p w2-sim` for a quick simulation check. On a shared
+machine, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` limit parallelism.
+
+The client keeps a small set of integration and failure-boundary tests beside
+the desktop workflow: projectile damage and rollback, network agreement and
+resynchronisation, worker cancellation and stale results, and corrupt or
+interrupted saved content. Lower-level crates retain their focused format,
+simulation and protocol checks. Prefer extending an existing journey or a
+compact input table over adding tests for individual UI controls, forwarding
+methods or fixture details.
+
+- `client_policy.py` pins every crate's direct dependencies, bounds per-file
+  source size, forbids process-launch APIs and source inclusion, and keeps
+  `w2-sim`, `w2-net`, `w2-terrain`, `w2-content` and `w2-replay` `no_std`
+  without host imports.
+- `doc_links.py` checks relative links and heading anchors in the root README
+  and every top-level docs page, the guides' required sections, and that the
+  [documentation index](README.md) lists every page. Add new pages to the
+  index.
+
+Public test fixtures must be synthetic. Tests that need original data use a
+local installation and never copy it into the repository.
+
+## Reference tooling
+
+`tools/reference/` holds standard-library Python scripts for repository policy
+and releases; none executes original game files. Their tests live in
+`tools/reference/tests/`.
+
+| Script | Use |
+| --- | --- |
+| `client_policy.py` | Dependency and capability boundaries |
+| `doc_links.py` | Documentation links and required sections |
+| `export_source.py` | Export the allowlisted source tree |
+| `release_policy.py` | Check a client staging directory |
+| `release_inspect.py` | Inspect a source export or packaged archive without extracting it |
+| `release_pipeline.py` | Build, stage, package and inspect one committed revision |
+| `package_preview.py`, `package_macos.py` | Package a checked Linux build or an unsigned macOS app |
+| `package_installers.py` | Build deb, rpm, msi or dmg installers from a checked archive |
+| `verify_installation.py` | Check a platform's release files, install each package and start the client |
+| `linux_sysroot.py` | Prepare the pinned, signature-verified Ubuntu sysroot for Linux release links |
+
+[`w2-asset-inspect`](../tools/asset-inspect) checks original data files
+read-only, for example:
+
+```sh
+cargo run -p w2-asset-inspect -- --asset-root /path/to/data Data/Gfx/Gfx.dir --summary --check-images
+```
+
+## Release packaging
+
+Every release archive contains exactly the client, the root `README.md` and
+`THIRD_PARTY_NOTICES.md`; the [release allowlist](RELEASE_ALLOWLIST.md) defines
+and enforces this. Build one with the pipeline:
+
+```sh
+python3 tools/reference/release_pipeline.py <commit> <workdir> --platform linux --verify-checkout
+python3 tools/reference/release_pipeline.py <commit> <workdir> --platform windows --repeat
+```
+
+| Platform | Archive | Notes |
+| --- | --- | --- |
+| Linux x86_64 | Deterministic `.tar.gz` | Needs glibc 2.35 or newer plus `libasound.so.2`, `libudev.so.1` and the usual graphics and window drivers. |
+| Windows x86_64 | Deterministic `.zip` | Cross-built for `x86_64-pc-windows-gnu`; reproducible for a fixed build root. No MinGW runtime DLL or DirectPlay dependency. |
+| macOS | Unsigned `Worms2.app` in a `.zip` | Needs a macOS host or an Apple SDK; pass `--platform macos --target aarch64-apple-darwin` (or `x86_64-apple-darwin`). |
+
+To keep the Linux glibc requirement at 2.35, prepare the verified Ubuntu
+22.04 sysroot and link against it:
+
+```sh
+python3 tools/reference/linux_sysroot.py <sysroot-dir>
+python3 tools/reference/release_pipeline.py <commit> <workdir> --platform linux --linux-sysroot <sysroot-dir>
+```
+
+The pipeline then refuses an executable that imports glibc symbols newer than
+2.35. No sysroot library is bundled.
+
+**Release CI.** [`release.yml`](../.github/workflows/release.yml) runs the
+pipeline for Linux x86_64 (against the sysroot, with `--verify-checkout`),
+Windows x86_64 (cross-built), macOS Intel and macOS Apple Silicon, all with
+`--repeat`. It builds deb and rpm on Linux, a DMG on each Mac and an MSI on a
+Windows runner, then runs `verify_installation.py` on each platform. The Linux
+packages are also installed and started in Ubuntu 22.04 and Fedora
+containers. Pushing a tag `v<workspace version>` (optionally with a
+pre-release suffix, published as a prerelease) publishes every archive,
+installer, `.sha256` and provenance file as a GitHub release. A manual run
+builds `<version>-dev.g<commit>` artifacts without publishing.
+GitHub-hosted runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
+
+| Platform | Portable | Installer |
+| --- | --- | --- |
+| Linux x86_64 | `.tar.gz` | `.deb`, `.rpm` |
+| Windows x86_64 | `.zip` | `.msi` |
+| macOS x86_64, aarch64 | `.zip` (app) | `.dmg` |
+
+**Installing.** Extract the archive into a writable application folder that is
+not inside the original data, then run
+`./w2-client --asset-root "/path/to/Worms 2"` (or
+`w2-client.exe --asset-root "C:\Games\Worms 2"`), or choose the folder in
+Settings. On macOS, run the app and choose the folder, or start
+`Worms2.app/Contents/MacOS/w2-client` with `--asset-root`.
+
+**Upgrading.** Replace the application files. Settings and user content stay
+in the user folder (`$XDG_CONFIG_HOME/worms2` or `~/.config/worms2` on Linux,
+`%APPDATA%\worms2` on Windows, `~/Library/Application Support/worms2` on macOS)
+and are never migrated or removed by packaging. Keep `THIRD_PARTY_NOTICES.md`
+beside the client.
+
+**Signing macOS builds.** Packaging never signs or notarises. A signed release
+must sign the app with a Developer ID identity, secure timestamp and hardened
+runtime, notarise it with `xcrun notarytool`, staple the ticket, and then
+rebuild the zip. The release policy needs a reviewed profile for the signature
+files before such a bundle passes.

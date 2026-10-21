@@ -1,0 +1,23 @@
+[package]
+name = "w2-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+accesskit = "=0.24.1"
+accesskit_winit = "=0.32.2"
+winit = { version = "=0.30.13", default-features = false, features = ["x11", "wayland", "rwh_06"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["vulkan", "gles", "metal", "dx12", "wgsl"] }
+pollster = "=0.4.0"
+ab_glyph = "=0.2.32"
+arboard = { version = "=3.6.1", default-features = false }
+
+# Already transitive; queue Windows UIA notifications outside winit callbacks.
+[target.'cfg(windows)'.dependencies]
+accesskit_windows = "=0.32.1"
+
+[lints]
+workspace = true

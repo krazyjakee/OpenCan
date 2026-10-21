@@ -1,0 +1,36 @@
+# Mirrors the checks in docs/DEVELOPER_GUIDE.md. A public checkout has no
+# original game data, so this runs the same test set as the release
+# pipeline's asset-free export (`release_pipeline.py --verify-export`).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # The client links ALSA (rodio) and udev (gilrs).
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      # rustup installs the toolchain pinned in rust-toolchain.toml.
+      - run: rustup show active-toolchain
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
+  policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m unittest discover -s tools/reference/tests
+      - run: python3 tools/reference/client_policy.py
+      - run: python3 tools/reference/doc_links.py

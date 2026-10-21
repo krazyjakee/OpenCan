@@ -1,0 +1,54 @@
+[workspace]
+members = ["crates/w2-net", "crates/w2-app", "crates/w2-assets", "crates/w2-client", "crates/w2-ui", "crates/w2-content", "crates/w2-formats", "crates/w2-render", "crates/w2-platform", "crates/w2-replay", "crates/w2-sim", "crates/w2-terrain", "tools/asset-inspect"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
+
+# Changed-terrain replay checkpoints hash the complete indexed plane. Keep
+# development instrumentation/assertions in owned code while compiling this
+# exact, vector-tested hashing dependency efficiently.
+[profile.dev.package.sha2]
+opt-level = 3
+
+# The normal development client keeps debug assertions and overflow checks.
+# Optimize the recovered tick/contact loops and their client-side transaction
+# adapters; rendering/game cadence, commands and numeric rules are unchanged.
+[profile.dev.package.w2-sim]
+opt-level = 2
+
+[profile.dev.package.w2-client]
+opt-level = 1
+
+# Bound native palette/texture submission and geometry preparation in the normal
+# dev launch; preserve debug assertions, overflow checks and exact byte shaders.
+[profile.dev.package.w2-ui]
+opt-level = 2
+
+# Unoptimized wgpu resource tracking cost about 0.3 ms per indexed palette
+# expansion in the dev launch (54 per fade frame, 17.7 ms upload phase). Its
+# validation and API semantics are unchanged; only codegen is optimized.
+[profile.dev.package.wgpu]
+opt-level = 2
+
+[profile.dev.package.wgpu-core]
+opt-level = 2
+
+[profile.dev.package.wgpu-hal]
+opt-level = 2
+
+[profile.dev.package.wgpu-types]
+opt-level = 2
+
+[profile.dev.package.gpu-allocator]
+opt-level = 2

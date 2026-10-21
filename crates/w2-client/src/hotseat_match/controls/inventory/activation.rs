@@ -1,0 +1,51 @@
+//!The modeled413 actor effects in their actual normal owner-activation slot.
+//!The caller retains the existing outer control/movement/RNG transaction.
+use super::super::MatchControls;
+use w2_sim::{
+    random::GameRandomStream,
+    worm_movement::{MovementMatchServices, MovementSessionError},
+};
+
+///Presentation may consume the ordinal after commit, without a private table
+///or a second draw. This is not an audio cue or an authoritative menu command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TurnActivationNotice {
+    pub owner: [u32; 2],
+    pub text_draw: u8,
+}
+
+pub(in crate::hotseat_match) fn actor_413(
+    controls: &mut MatchControls,
+    services: &mut MovementMatchServices<'_, 48>,
+    slot: usize,
+    focus_marker: &mut [u32; 5],
+    active_elapsed_ms: u32,
+    mut caption: impl FnMut(&MatchControls, TurnActivationNotice) -> Result<(), MovementSessionError>,
+) -> Result<TurnActivationNotice, MovementSessionError> {
+    let body = services.actor(slot)?.words().body.contact.landing;
+    controls.actor_draw[slot].activate();
+    *focus_marker = w2_sim::animal_weapons::animal_phase_marker(body.position);
+    let cells = &mut controls.animal_actor[slot];
+    cells.uses_258 = 0;
+    cells.limit_25c = 0;
+    cells.input_260 = 1;
+    services.set_match_controlled(slot, true)?;
+    super::selection::retain_active_worm(
+        &mut controls.inventory_active_worms,
+        body.entry.word_134,
+        body.entry.word_138,
+    )?;
+    let text_draw = services.with_random(|random| {
+        Ok::<_, MovementSessionError>(random.next_u32(GameRandomStream::State1138) as u8)
+    })?;
+    let notice = TurnActivationNotice {
+        owner: [body.entry.word_134, body.entry.word_138],
+        text_draw,
+    };
+    //41ba06 queues the activation text, then41ba17 status, before14c/stamp.
+    caption(controls, notice)?;
+    //The existing14c pickup producer belongs after the text draw in413.
+    services.set_match_pickup_gate(slot, 1)?;
+    controls.inventory_started_at[slot] = Some(active_elapsed_ms);
+    Ok(notice)
+}

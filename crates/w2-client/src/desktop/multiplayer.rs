@@ -1,0 +1,1145 @@
+//! Desktop Multiplayer: host or join, the lobby, and the hand-off to
+//! the shared match and back.
+//!
+//! Hosting shares the player's current local Setup. Joining never reads or
+//! writes the joiner's libraries or Setup: the match runs in a session-only
+//! Shell rebuilt from the host's payload, and the player's own Shell is
+//! restored afterwards. The host starts every match, including rematches,
+//! from the lobby. Losing the host ends the session with a readable reason.
+use super::*;
+use crate::StringErr;
+use crate::network_discovery::{LobbyAdvert, LobbyListing, NohubClient};
+use crate::network_lobby::{
+    LobbyEvent, LobbyGuest, LobbyHost, NetworkSessionDriver, NetworkSetup, SessionEvent,
+};
+use crate::network_session::{NORMAL_NETWORK_RULES_VERSION, PreparedNetworkMatch};
+use crate::network_transport::{
+    self as network_transport, HOST_PEER, SessionTransport, SharedTransport, TransportError,
+};
+use network_match::{NetworkDriver, NetworkHotseatRuntime};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use w2_net::lobby::SlotOwner;
+use w2_net::{PeerId, SessionId};
+
+/// Default ENet port, shared with the transport.
+pub(crate) const DEFAULT_PORT: u16 = network_transport::enet::DEFAULT_PORT;
+/// Lockstep input delay in ticks for interactive play.
+pub(crate) const INPUT_DELAY: u8 = 3;
+
+/// Bounded wait for a Noray introduction when joining.
+const CONNECTING: &str = "Connecting to the host…";
+const STARTING: &str = "Starting the match…";
+
+/// The waiting-for-players page (dialogs 297/4938) lists at most thirteen
+/// names of players who have not yet confirmed the start.
+fn waiting_message(names: &[String]) -> String {
+    if names.is_empty() {
+        return STARTING.to_owned();
+    }
+    let shown: Vec<&str> = names.iter().take(13).map(String::as_str).collect();
+    format!("{STARTING} Waiting for: {}", shown.join(", "))
+}
+
+/// frontend.exe 0x467488 (dialog 243): elapsed time as `%d:%02d:%02d`.
+fn connecting_message(elapsed: std::time::Duration) -> String {
+    format!("{CONNECTING} {}", connection_clock(elapsed))
+}
+
+fn connection_clock(elapsed: std::time::Duration) -> String {
+    let seconds = elapsed.as_secs();
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+pub(crate) const CONNECT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Opens connections: the native ENet/Noray transport by default; tests
+/// install the in-memory loopback.
+pub(crate) trait NetworkTransports {
+    /// Host directly on `port`, or through a Noray `server`. Returns the
+    /// transport and, when known, the public join address to share.
+    fn host(
+        &self,
+        port: u16,
+        noray: Option<&str>,
+    ) -> Result<(Box<dyn SessionTransport>, Option<String>), TransportError>;
+    /// Join `enet://IP:PORT` or `noray://SERVER[:PORT]/ID[?relay]`.
+    fn connect(&self, address: &str) -> Result<Box<dyn SessionTransport>, TransportError>;
+}
+
+pub(crate) struct EnetTransports;
+
+impl NetworkTransports for EnetTransports {
+    fn host(
+        &self,
+        port: u16,
+        noray: Option<&str>,
+    ) -> Result<(Box<dyn SessionTransport>, Option<String>), TransportError> {
+        match noray {
+            Some(server) => {
+                let host = network_transport::noray::host(server, w2_net::MAX_PEERS)?;
+                let address = host.join_address();
+                Ok((Box::new(host), Some(address)))
+            }
+            None => Ok((
+                Box::new(network_transport::enet::host(
+                    std::net::SocketAddr::from(([0, 0, 0, 0], port)),
+                    w2_net::MAX_PEERS,
+                )?),
+                None,
+            )),
+        }
+    }
+    fn connect(&self, address: &str) -> Result<Box<dyn SessionTransport>, TransportError> {
+        Ok(Box::new(network_transport::enet::connect(
+            address,
+            CONNECT_DEADLINE,
+        )?))
+    }
+}
+
+enum Lobby {
+    Host(LobbyHost<SharedTransport>),
+    Guest(LobbyGuest<SharedTransport>),
+}
+
+impl Lobby {
+    fn poll(&mut self) -> Result<Vec<LobbyEvent>, String> {
+        match self {
+            Self::Host(host) => {
+                host.poll().string_err()?;
+                Ok(host.take_events())
+            }
+            Self::Guest(guest) => {
+                guest.poll().string_err()?;
+                Ok(guest.take_events())
+            }
+        }
+    }
+    fn leave(&mut self) {
+        match self {
+            Self::Host(host) => host.close(),
+            Self::Guest(guest) => guest.leave(),
+        }
+    }
+}
+
+enum Phase {
+    Menu,
+    Lobby(Lobby),
+    /// The lockstep offer/ready/start barrier is in progress.
+    Starting {
+        lobby: Lobby,
+        driver: Box<NetworkDriver>,
+        setup: Box<NetworkSetup>,
+    },
+    /// The match (or its Results) is shown; the player's own Shell is kept.
+    Match {
+        lobby: Lobby,
+        saved: Box<Shell>,
+        ended: super::network_match::EndSignal,
+        /// Late spectators for the running match.
+        spectators: super::network_match::SpectatorQueue,
+        /// The finished match's shared replay, once complete.
+        replay: super::network_match::ReplaySlot,
+    },
+}
+
+/// A background lobby-service request.
+enum Discovery {
+    Listing(Receiver<Result<Vec<LobbyListing>, String>>),
+    /// A listed game or (`true`) room's join address.
+    Resolving(Receiver<Result<String, String>>, bool),
+}
+
+pub(crate) struct MultiplayerState {
+    pub(crate) transports: Box<dyn NetworkTransports>,
+    name: String,
+    address: String,
+    port: String,
+    service: String,
+    /// Optional Noray server for hosting behind a router.
+    noray: String,
+    chat: String,
+    message: String,
+    /// The last completed network match, offered as a shared replay.
+    last_replay: Option<(String, crate::network_replay::SharedReplay)>,
+    /// A received shared replay to verify, and a test override of the
+    /// replay directory.
+    replay_path: String,
+    replay_dir: Option<std::path::PathBuf>,
+    phase: Phase,
+    /// Original245/246 after a completed network match; no transport authority.
+    between_round: Option<room::BetweenRoundState>,
+    shared: Option<SharedTransport>,
+    /// The room this player is in, its Create Room name, and the
+    /// join address of the game it hosts (announced to the room).
+    room: Option<rooms::RoomState>,
+    room_name: String,
+    hosted_address: Option<String>,
+    /// Joiner's local-data check for one Setup digest.
+    verified: Option<([u8; 32], Result<(), String>)>,
+    /// The check running off the UI thread (it may rebuild terrain).
+    checking: Option<([u8; 32], SetupCheck)>,
+    listings: Vec<LobbyListing>,
+    discovery: Option<Discovery>,
+    /// Host advert worker: dropping the sender closes the listing.
+    advert: Option<Sender<Advert>>,
+    /// The listing last sent to the worker.
+    advert_sent: Option<Advert>,
+    /// Which original menu dialog is shown before joining or hosting.
+    page: MenuPage,
+    /// Selected row in Games Available.
+    selected_listing: Option<usize>,
+    /// Selected player in Players & Teams or Having a Look (host Dismiss).
+    selected_member: Option<PeerId>,
+    /// This computer's address, shown as "Your IP Address".
+    local_address: Option<String>,
+    /// The drawn lobby page's state, shared with the extension row.
+    lobby_state: Option<LobbySummary>,
+    /// 203's lower tab: the teams or the game's Settings.
+    host_tab: room::HostTab,
+    /// Host Settings edited since the last Apply.
+    staged: Option<room::RoomSettings>,
+    /// Selected row of the Settings list.
+    setting_row: usize,
+    /// The local Setup the host last shared, to tell edits awaiting Apply.
+    shared_mark: Option<room::SetupMark>,
+    /// 198's Password box: the password for the next Create a Game.
+    create_password: Option<String>,
+    /// The joiner's answer to the host's password prompt.
+    join_password: String,
+    /// Local-network browsing and the Lan host's answers.
+    lan: lan::LanState,
+    /// The host's own shared Setup and CPU skills, before joiners' teams.
+    base: Option<(NetworkSetup, Vec<Option<u8>>)>,
+    /// Applied Teams Allowed: at most this many teams in all (2 to 6).
+    teams_allowed: u8,
+    /// Library indices of the teams this joiner entered.
+    offered: Vec<usize>,
+    confirmed_offered: Vec<usize>,
+    offer_baseline: Vec<Vec<u8>>,
+    /// 205's lower tab.
+    joiner_tab: own_teams::JoinerTab,
+    /// The host's Setup as last received and the one before it.
+    joiner_view: joiner_view::JoinerView,
+    /// The saved player name and last Internet-or-Lan choice.
+    settings_store: Option<settings::MultiplayerStore>,
+    connection: settings::Connection,
+    /// The player's Nation, 1 to 49 or 0 for none.
+    nation: u8,
+    /// 4200a0 retains the locale-derived default even with a saved selection.
+    derived_nation: u8,
+    /// When this joiner started connecting, until the host admits it.
+    joining_since: Option<std::time::Instant>,
+    /// Host: the waiting-for-players list last sent to the joiners.
+    announced_waiting: Option<Vec<w2_net::PeerId>>,
+    /// The Games Available list's sort column.
+    game_sort: pages::GameSort,
+    /// Dialog 206 is open to choose the created game's password.
+    choosing_password: bool,
+    /// Original221 name draft, with an optional refused join to retry on OK.
+    name_prompt: Option<(String, Option<String>)>,
+    restore_name: bool,
+    /// Received names consumed by297/4938's thirteen pending-player cells.
+    waiting_names: Vec<String>,
+}
+
+/// The background check's result for one Setup digest.
+type SetupCheck = Receiver<Result<Arc<ui::ColorImage>, String>>;
+
+/// One listing state for the advert worker: metadata plus the door.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Advert {
+    listing: LobbyAdvert,
+    open: bool,
+}
+
+/// What the lobby page drew this frame, for the extension row below it.
+#[derive(Clone)]
+pub(crate) struct LobbySummary {
+    host: bool,
+    ready: bool,
+    blocker: Option<String>,
+    setup: Option<NetworkSetup>,
+    starting: bool,
+}
+
+/// The original connection (402) then games (198) dialogs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MenuPage {
+    #[default]
+    Connection,
+    /// Internet: games listed by the lobby service.
+    Internet,
+    /// Lan: join by the host's address.
+    Lan,
+}
+
+impl Default for MultiplayerState {
+    fn default() -> Self {
+        Self {
+            transports: Box::new(EnetTransports),
+            name: String::new(),
+            address: format!("enet://127.0.0.1:{DEFAULT_PORT}"),
+            port: DEFAULT_PORT.to_string(),
+            service: String::new(),
+            noray: String::new(),
+            chat: String::new(),
+            message: String::new(),
+            last_replay: None,
+            replay_path: String::new(),
+            replay_dir: None,
+            phase: Phase::Menu,
+            between_round: None,
+            shared: None,
+            verified: None,
+            checking: None,
+            room: None,
+            room_name: String::new(),
+            hosted_address: None,
+            listings: Vec::new(),
+            discovery: None,
+            advert: None,
+            advert_sent: None,
+            page: MenuPage::Connection,
+            selected_listing: None,
+            selected_member: None,
+            local_address: None,
+            lobby_state: None,
+            host_tab: room::HostTab::default(),
+            staged: None,
+            setting_row: 0,
+            shared_mark: None,
+            create_password: None,
+            join_password: String::new(),
+            lan: lan::LanState::default(),
+            base: None,
+            teams_allowed: 6,
+            offered: Vec::new(),
+            confirmed_offered: Vec::new(),
+            offer_baseline: Vec::new(),
+            joiner_tab: own_teams::JoinerTab::default(),
+            joiner_view: joiner_view::JoinerView::default(),
+            settings_store: None,
+            connection: settings::Connection::default(),
+            nation: 1,
+            derived_nation: 1,
+            joining_since: None,
+            announced_waiting: None,
+            game_sort: pages::GameSort::default(),
+            choosing_password: false,
+            name_prompt: None,
+            restore_name: false,
+            waiting_names: Vec::new(),
+        }
+    }
+}
+
+impl MultiplayerState {
+    /// A network match (or its Results) currently owns the match view.
+    pub(crate) fn in_match(&self) -> bool {
+        matches!(self.phase, Phase::Match { .. })
+    }
+}
+
+fn session_id() -> SessionId {
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut digest = Sha256::new();
+    digest.update(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            .to_le_bytes(),
+    );
+    digest.update(std::process::id().to_le_bytes());
+    digest.update(NEXT.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+    let bytes: [u8; 32] = digest.finalize().into();
+    SessionId(bytes[..16].try_into().unwrap_or([1; 16]))
+}
+
+/// List the game once its door first opens; afterwards a closed door locks
+/// the listing (the original red light) and an open one unlocks it.
+fn spawn_advert(service: String, address: String) -> Sender<Advert> {
+    let (sender, updates) = channel::<Advert>();
+    std::thread::spawn(move || {
+        let first = loop {
+            match updates.recv() {
+                Ok(update) if update.open => break update,
+                Ok(_) => {}
+                Err(_) => return,
+            }
+        };
+        let Ok(mut client) = NohubClient::connect(&service) else {
+            return;
+        };
+        let address = if address.contains("0.0.0.0") {
+            match client.whereami() {
+                Ok(public) => address.replace("0.0.0.0", &public),
+                Err(_) => return,
+            }
+        } else {
+            address
+        };
+        let Ok(listing) = client.create(&address, &first.listing) else {
+            return;
+        };
+        let mut locked = false;
+        // Keep the session (and so the listing) open until the host stops.
+        while let Ok(update) = updates.recv() {
+            if client.update(&listing.id, &update.listing).is_err() {
+                return;
+            }
+            if update.open == locked {
+                if client.lock(&listing.id, !update.open).is_err() {
+                    return;
+                }
+                locked = !update.open;
+            }
+        }
+        let _ = client.delete(&listing.id);
+    });
+    sender
+}
+
+impl DesktopShell {
+    /// 0x40da3a/0x45344e read `Logon` and `Connection` once; a missing record
+    /// keeps an empty name and the Lan preselection.
+    pub(in crate::desktop) fn configure_multiplayer(
+        &mut self,
+        store: Result<Option<MultiplayerStore>, String>,
+    ) {
+        self.configure_multiplayer_for_lcid(store, settings::system_lcid());
+    }
+
+    fn configure_multiplayer_for_lcid(
+        &mut self,
+        store: Result<Option<MultiplayerStore>, String>,
+        lcid: u32,
+    ) {
+        let derived = settings::nation_from_lcid(lcid);
+        self.multiplayer.derived_nation = derived;
+        self.multiplayer.nation = derived;
+        self.multiplayer.settings_store = None;
+        let loaded = store.and_then(|store| {
+            let Some(store) = store else {
+                return Ok(None);
+            };
+            self.user_storage_allowed(store.directory())?;
+            let saved = store.load();
+            self.multiplayer.settings_store = Some(store);
+            saved
+        });
+        match loaded {
+            Ok(Some(saved)) => {
+                self.multiplayer.name = saved.name;
+                self.multiplayer.connection = saved.connection;
+                self.multiplayer.nation = settings::effective_nation(
+                    u32::from(saved.nation),
+                    self.multiplayer.derived_nation,
+                );
+                if self.multiplayer.nation != saved.nation {
+                    self.save_multiplayer_settings();
+                }
+            }
+            Ok(None) => self.save_multiplayer_settings(),
+            Err(error) => {
+                self.multiplayer.message = format!("Multiplayer settings not loaded: {error}.");
+            }
+        }
+    }
+
+    /// 0x40db23/0x453a70 store the edited name and the chosen connection.
+    fn save_multiplayer_settings(&mut self) {
+        let Some(store) = &self.multiplayer.settings_store else {
+            return;
+        };
+        let saved = settings::MultiplayerSettings {
+            name: self.multiplayer.name.clone(),
+            connection: self.multiplayer.connection,
+            nation: self.multiplayer.nation,
+        };
+        if let Err(error) = store.save(&saved) {
+            self.multiplayer.message = format!("Multiplayer settings not saved: {error}");
+        }
+    }
+
+    fn host_setup(&mut self) -> Result<(NetworkSetup, Vec<Option<u8>>), String> {
+        let source = self
+            .source
+            .clone()
+            .ok_or("Choose the game data folder before hosting.")?;
+        let draft = self.shell.app().draft().clone();
+        let proposal = self.prepare_roster_seed(&draft, false)?;
+        let seed = proposal.as_ref().map_or(0, |proposal| proposal.seed);
+        let setup = NetworkSetup::from_host_with_terrain(
+            &self.shell,
+            self.setup_import.as_ref().map(|import| import.raw_bytes()),
+            self.hotseat_options,
+            &crate::hotseat_match::MatchResourceSelection {
+                landscape_path: self.scene_landscape_path.clone(),
+                sprite_archive_path: self.scene_sprite_archive_path.clone(),
+            },
+            source.as_ref(),
+            seed,
+            self.applied_terrain(),
+        )
+        .map_err(|error| format!("Set up teams and schemes in local Setup first: {error}"))?;
+        let start = setup.prepare_start(source.as_ref())?;
+        let skills = PreparedNetworkMatch::prepare(start)
+            .string_err()?
+            .identity()
+            .cpu_skills
+            .clone();
+        if let Some(proposal) = proposal {
+            self.commit_roster_seed(proposal)?;
+        }
+        Ok((setup, skills))
+    }
+
+    fn host_game(&mut self) -> Result<(), String> {
+        let port: u16 = self
+            .multiplayer
+            .port
+            .trim()
+            .parse()
+            .map_err(|_| "Enter a port number between 1 and 65535.")?;
+        if self
+            .multiplayer
+            .create_password
+            .as_ref()
+            .is_some_and(|password| password.trim().is_empty())
+        {
+            return Err("Type a password for your game, or clear Password.".into());
+        }
+        let (setup, skills) = self.host_setup()?;
+        let noray = self.multiplayer.noray.trim().to_owned();
+        let (transport, public) = self
+            .multiplayer
+            .transports
+            .host(port, (!noray.is_empty()).then_some(noray.as_str()))
+            .string_err()?;
+        let shared = SharedTransport::new(transport);
+        let mut host = LobbyHost::new(
+            shared.clone(),
+            &self.multiplayer.name,
+            NORMAL_NETWORK_RULES_VERSION,
+        )
+        .string_err()?;
+        host.set_nation(self.multiplayer.nation);
+        host.set_setup(setup.clone(), &skills).string_err()?;
+        let (filter, censor) = self.chat_filter();
+        host.chat_box_mut().set_filter(filter, censor);
+        self.multiplayer.base = Some((setup, skills));
+        if let Some(password) = &self.multiplayer.create_password {
+            host.set_password(Some(password)).string_err()?;
+        }
+        let service = self.multiplayer.service.trim().to_owned();
+        // A game created inside a room is listed in that room only.
+        if !service.is_empty() && self.multiplayer.room.is_none() {
+            self.multiplayer.advert = Some(spawn_advert(
+                service,
+                public
+                    .clone()
+                    .unwrap_or_else(|| format!("enet://0.0.0.0:{port}")),
+            ));
+        }
+        self.multiplayer.hosted_address = Some(
+            public
+                .clone()
+                .unwrap_or_else(|| format!("enet://{}:{port}", pages::local_address())),
+        );
+        self.multiplayer.shared = Some(shared);
+        self.multiplayer.between_round = None;
+        self.multiplayer.phase = Phase::Lobby(Lobby::Host(host));
+        self.multiplayer.shared_mark = Some(self.setup_mark());
+        self.multiplayer.staged = None;
+        self.multiplayer.host_tab = room::HostTab::Teams;
+        self.refresh_advert();
+        // The original closes the door while the host configures the game.
+        self.multiplayer.message = match &public {
+            Some(address) => format!(
+                "Hosting with the door closed. Click Open Door to let others join with {address}"
+            ),
+            None => format!(
+                "Hosting on port {port} with the door closed. Click Open Door to let others \
+                 join with enet://YOUR-ADDRESS:{port}"
+            ),
+        };
+        // A game hosted from the Lan page answers local-network searches.
+        if self.multiplayer.page == MenuPage::Lan
+            && noray.is_empty()
+            && let Some(note) = self.start_lan_beacon(port)
+        {
+            self.multiplayer.message = format!("{} {note}", self.multiplayer.message);
+        }
+        Ok(())
+    }
+
+    /// The Video page's censor option and the installation's word list.
+    fn chat_filter(&self) -> (Option<w2_net::chat::LanguageFilter>, bool) {
+        let filter = self
+            .source
+            .as_ref()
+            .and_then(|source| crate::network_chat::load_filter(source.as_ref()));
+        (filter, self.censor_chat())
+    }
+
+    fn join_game(&mut self, address: &str) -> Result<(), String> {
+        let transport = self
+            .multiplayer
+            .transports
+            .connect(address.trim())
+            .string_err()?;
+        let shared = SharedTransport::new(transport);
+        let mut guest = LobbyGuest::new(
+            shared.clone(),
+            &self.multiplayer.name,
+            NORMAL_NETWORK_RULES_VERSION,
+        )
+        .string_err()?;
+        guest.set_nation(self.multiplayer.nation);
+        let (filter, censor) = self.chat_filter();
+        guest.chat_box_mut().set_filter(filter, censor);
+        self.multiplayer.shared = Some(shared);
+        self.multiplayer.verified = None;
+        self.multiplayer.join_password.clear();
+        self.multiplayer.offered.clear();
+        self.multiplayer.confirmed_offered.clear();
+        self.multiplayer.offer_baseline.clear();
+        self.multiplayer.between_round = None;
+        self.multiplayer.phase = Phase::Lobby(Lobby::Guest(guest));
+        self.multiplayer.joining_since = Some(std::time::Instant::now());
+        self.multiplayer.message = connecting_message(std::time::Duration::ZERO);
+        Ok(())
+    }
+
+    fn find_games(&mut self) {
+        let service = self.multiplayer.service.trim().to_owned();
+        if service.is_empty() {
+            self.multiplayer.message = "Enter a lobby service address (host:port) first.".into();
+            return;
+        }
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = NohubClient::connect(&service)
+                .and_then(|mut client| client.list())
+                .string_err();
+            let _ = sender.send(result);
+        });
+        self.multiplayer.discovery = Some(Discovery::Listing(receiver));
+        self.multiplayer.message = "Looking for games…".into();
+    }
+
+    fn join_listing(&mut self, lobby: String, room: bool) {
+        let service = self.multiplayer.service.trim().to_owned();
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = NohubClient::connect(&service)
+                .and_then(|mut client| client.join(&lobby))
+                .string_err();
+            let _ = sender.send(result);
+        });
+        self.multiplayer.discovery = Some(Discovery::Resolving(receiver, room));
+        self.multiplayer.message = "Contacting the game…".into();
+    }
+
+    fn leave_multiplayer(&mut self) {
+        self.multiplayer.between_round = None;
+        self.multiplayer.joiner_view.reset();
+        self.multiplayer.name_prompt = None;
+        self.multiplayer.joining_since = None;
+        self.multiplayer.waiting_names.clear();
+        let phase = std::mem::replace(&mut self.multiplayer.phase, Phase::Menu);
+        match phase {
+            Phase::Menu => {}
+            Phase::Lobby(mut lobby) => lobby.leave(),
+            Phase::Starting {
+                mut lobby,
+                mut driver,
+                ..
+            } => {
+                driver.leave();
+                lobby.leave();
+            }
+            Phase::Match {
+                mut lobby, saved, ..
+            } => {
+                self.stop_hotseat();
+                self.shell = *saved;
+                lobby.leave();
+            }
+        }
+        self.multiplayer.shared = None;
+        self.multiplayer.checking = None;
+        self.multiplayer.hosted_address = None;
+        self.multiplayer.advert = None;
+        self.multiplayer.advert_sent = None;
+        self.multiplayer.lan.stop_hosting();
+        self.multiplayer.verified = None;
+        self.multiplayer.staged = None;
+        self.multiplayer.shared_mark = None;
+        self.multiplayer.join_password.clear();
+        self.multiplayer.base = None;
+        self.multiplayer.offered.clear();
+        self.multiplayer.confirmed_offered.clear();
+        self.multiplayer.offer_baseline.clear();
+    }
+
+    /// Results Back in a network game: return everyone's view to the lobby.
+    /// The host reopens it with a fresh seed for the rematch.
+    pub(super) fn return_to_lobby(&mut self) {
+        if !matches!(self.multiplayer.phase, Phase::Match { .. }) {
+            return;
+        }
+        let Phase::Match {
+            lobby,
+            saved,
+            replay,
+            ..
+        } = std::mem::replace(&mut self.multiplayer.phase, Phase::Menu)
+        else {
+            return;
+        };
+        //435b04/43b46c enter original245/246 alongside Results after a
+        //successful game return. Credit only the actual completed normal
+        //round, before restoring this peer's unrelated local Setup shell.
+        let completed = self
+            .shell
+            .app()
+            .round_series()
+            .and_then(|series| series.rounds().last())
+            .filter(|_| self.shell.view() == View::Results)
+            .map(|round| (round.outcome(), round.session().draft().teams.clone()));
+        let setup = match &lobby {
+            Lobby::Host(host) => host.setup(),
+            Lobby::Guest(guest) => guest.setup(),
+        };
+        if self.multiplayer.between_round.is_none() {
+            self.multiplayer.chat.clear();
+        }
+        let owner = self
+            .multiplayer
+            .between_round
+            .get_or_insert_with(Default::default);
+        if let Some(setup) = setup {
+            //The frozen import and selection must agree with the authenticated
+            //offer before TeamId can be projected into selected-record order.
+            let same_import = self.shell.imported_teams().map(|teams| teams.raw_bytes())
+                == setup.teams.as_deref()
+                && self.shell.team_selectors() == setup.selectors;
+            owner.observe(setup, completed.filter(|_| same_import));
+        }
+        // A completed match stays available to save as a shared replay.
+        if let Some(finished) = replay.lock().ok().and_then(|mut slot| slot.take()) {
+            self.multiplayer.last_replay = Some(finished);
+        }
+        self.stop_hotseat();
+        self.shell = *saved;
+        let mut lobby = lobby;
+        if let Lobby::Host(host) = &mut lobby {
+            let refreshed = self.host_setup();
+            let result = match refreshed {
+                Ok((setup, skills)) => {
+                    let installed = host.set_setup(setup.clone(), &skills).string_err();
+                    self.multiplayer.base = Some((setup, skills));
+                    installed
+                }
+                Err(error) => Err(error),
+            };
+            let reopened = host.reopen().string_err();
+            self.multiplayer.message = match (result, reopened) {
+                (Ok(()), Ok(())) => "Back in the lobby. Start again for a rematch.".into(),
+                (Err(error), _) | (_, Err(error)) => error,
+            };
+            self.multiplayer.shared_mark = Some(self.setup_mark());
+        } else {
+            self.multiplayer.message = "Back in the lobby. Waiting for the host.".into();
+        }
+        self.multiplayer.phase = Phase::Lobby(lobby);
+        // Players' own teams return for the rematch.
+        if let Err(error) = self.enter_offered_teams() {
+            self.multiplayer.message = error;
+        }
+    }
+
+    fn start_network_match(&mut self) -> Result<(), String> {
+        let source = self
+            .source
+            .clone()
+            .ok_or("Choose the game data folder first.")?;
+        let shared = self
+            .multiplayer
+            .shared
+            .clone()
+            .ok_or("Not connected to a game.")?;
+        if matches!(self.multiplayer.phase, Phase::Lobby(Lobby::Host(_))) && self.room_pending() {
+            return Err("Apply or cancel the changed settings before Go!.".into());
+        }
+        let Phase::Lobby(lobby) = std::mem::replace(&mut self.multiplayer.phase, Phase::Menu)
+        else {
+            return Err("Open the lobby first.".into());
+        };
+        let mut lobby = lobby;
+        let start = match &mut lobby {
+            Lobby::Host(host) => host.start(session_id()).string_err(),
+            Lobby::Guest(guest) => guest
+                .start()
+                .ok_or_else(|| "The host has not started the match.".to_owned()),
+        };
+        // A joiner without a team watches; one joining a running match
+        // rebuilds from the host's history.
+        let watch = match (&lobby, &start) {
+            (Lobby::Guest(guest), Ok(start)) => guest
+                .local_peer()
+                .filter(|local| start.spectators.contains(local))
+                .map(|_| guest.joined_late()),
+            _ => None,
+        };
+        let prepared = start.and_then(|start| {
+            let prepared = start
+                .setup
+                .prepare_start(source.as_ref())
+                .and_then(|prepared| PreparedNetworkMatch::prepare(prepared).string_err())?;
+            Ok((start, prepared))
+        });
+        let driver = prepared.and_then(|(start, prepared)| {
+            let driver = if matches!(lobby, Lobby::Host(_)) {
+                NetworkSessionDriver::host(shared.session(), &start, prepared, INPUT_DELAY)
+            } else {
+                // A desynchronized or reconnected joiner rebuilds the same
+                // start from the shared Setup and its own local game data.
+                let setup = start.setup.clone();
+                let source = source.clone();
+                let reprepare: crate::network_lobby::Reprepare = Box::new(move || {
+                    PreparedNetworkMatch::prepare(setup.prepare_start(source.as_ref())?)
+                        .string_err()
+                });
+                match watch {
+                    Some(true) => {
+                        NetworkSessionDriver::observe_running(shared.session(), &start, reprepare)
+                    }
+                    Some(false) => NetworkSessionDriver::observe(
+                        shared.session(),
+                        &start,
+                        prepared,
+                        Some(reprepare),
+                    ),
+                    None => NetworkSessionDriver::join(
+                        shared.session(),
+                        &start,
+                        prepared,
+                        Some(reprepare),
+                    ),
+                }
+            }
+            .string_err()?;
+            Ok((driver, start.setup))
+        });
+        match driver {
+            Ok((mut driver, setup)) => {
+                let (filter, censor) = self.chat_filter();
+                driver.chat_mut().set_filter(filter, censor);
+                // The desktop lobby admits late joiners as spectators.
+                driver.set_lobby_admits(true);
+                self.multiplayer.phase = Phase::Starting {
+                    lobby,
+                    driver: Box::new(driver),
+                    setup: Box::new(setup),
+                };
+                self.multiplayer.message = STARTING.into();
+                self.multiplayer.announced_waiting = None;
+                Ok(())
+            }
+            Err(error) => {
+                self.multiplayer.phase = Phase::Lobby(lobby);
+                Err(error)
+            }
+        }
+    }
+
+    fn install_network_match(&mut self) -> Result<(), String> {
+        let Phase::Starting {
+            lobby,
+            driver,
+            setup,
+        } = std::mem::replace(&mut self.multiplayer.phase, Phase::Menu)
+        else {
+            return Ok(());
+        };
+        let installed = (|| {
+            let shell = setup.prepare_shell()?;
+            let acceptance = driver
+                .session()
+                .ok_or("The match did not start.")?
+                .runtime()
+                .core()
+                .acceptance;
+            let runtime = NetworkHotseatRuntime::new(
+                *driver,
+                std::sync::Arc::clone(
+                    self.source
+                        .as_ref()
+                        .ok_or("Choose the original game-data folder before starting.")?,
+                ),
+            )?
+            .with_replay((*setup).clone());
+            let ended = runtime.end_signal();
+            let spectators = runtime.spectator_queue();
+            let replay = runtime.replay_slot();
+            self.activate_network_match(shell, Box::new(runtime), acceptance)
+                .map(|saved| (saved, ended, spectators, replay))
+        })();
+        match installed {
+            Ok((saved, ended, spectators, replay)) => {
+                self.multiplayer.phase = Phase::Match {
+                    lobby,
+                    saved: Box::new(saved),
+                    ended,
+                    spectators,
+                    replay,
+                };
+                self.multiplayer.message.clear();
+                Ok(())
+            }
+            Err(error) => {
+                self.multiplayer.phase = Phase::Lobby(lobby);
+                Err(error)
+            }
+        }
+    }
+
+    /// Every frame: keep the lobby, the start barrier and discovery current.
+    pub(super) fn multiplayer_logic(&mut self) {
+        self.lan_logic();
+        self.room_logic();
+        if let Some(discovery) = &self.multiplayer.discovery {
+            match discovery {
+                Discovery::Listing(receiver) => match receiver.try_recv() {
+                    Ok(Ok(listings)) => {
+                        self.multiplayer.message = if listings.is_empty() {
+                            "No games are listed right now.".into()
+                        } else {
+                            format!("{} game(s) found.", listings.len())
+                        };
+                        self.multiplayer.listings = listings;
+                        self.multiplayer.discovery = None;
+                    }
+                    Ok(Err(error)) => {
+                        self.multiplayer.message = error;
+                        self.multiplayer.discovery = None;
+                    }
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) => self.multiplayer.discovery = None,
+                },
+                Discovery::Resolving(receiver, room) => {
+                    let room = *room;
+                    match receiver.try_recv() {
+                        Ok(result) => {
+                            self.multiplayer.discovery = None;
+                            let joined = result.and_then(|address| {
+                                if room {
+                                    self.join_room(&address)
+                                } else {
+                                    self.join_game(&address)
+                                }
+                            });
+                            if let Err(error) = joined {
+                                self.multiplayer.message = error;
+                            }
+                        }
+                        Err(TryRecvError::Empty) => {}
+                        Err(TryRecvError::Disconnected) => self.multiplayer.discovery = None,
+                    }
+                }
+            }
+        }
+        // An interrupted session (host lost, player unavailable) shows no
+        // Results: its players return to multiplayer setup with their own
+        // draft restored and the reason shown.
+        let interrupted = match &self.multiplayer.phase {
+            Phase::Match { ended, .. } => ended.lock().ok().and_then(|ended| *ended),
+            _ => None,
+        }
+        .filter(|reason| crate::network_lobby::describe_end(*reason).1);
+        if let Some(reason) = interrupted {
+            self.leave_multiplayer();
+            self.multiplayer.message = crate::network_lobby::describe_end(reason).0.into();
+            return;
+        }
+        // 0x467488: the join progress counts until the host admits this player.
+        if let Some(since) = self.multiplayer.joining_since {
+            match &self.multiplayer.phase {
+                Phase::Lobby(Lobby::Guest(guest))
+                    if guest.roster().is_none()
+                        && self.multiplayer.message.starts_with(CONNECTING) =>
+                {
+                    self.multiplayer.message = connecting_message(since.elapsed());
+                }
+                _ => self.multiplayer.joining_since = None,
+            }
+        }
+        let events = match &mut self.multiplayer.phase {
+            Phase::Menu => return,
+            Phase::Lobby(lobby) | Phase::Starting { lobby, .. } | Phase::Match { lobby, .. } => {
+                lobby.poll()
+            }
+        };
+        let events = match events {
+            Ok(events) => events,
+            Err(error) => {
+                self.multiplayer.message = error;
+                Vec::new()
+            }
+        };
+        let mut start = false;
+        let mut lost = None;
+        let mut refused_name = false;
+        for event in events {
+            match event {
+                LobbyEvent::Starting => start = true,
+                LobbyEvent::Refused(reason) => {
+                    self.multiplayer.message = format!("Could not join: {reason}.");
+                    refused_name |= reason == w2_net::lobby::Refusal::Name;
+                }
+                LobbyEvent::Disconnected(reason) => lost = Some(reason),
+                LobbyEvent::SetupReceived => {
+                    self.multiplayer.message = "Received the host's Setup.".into();
+                }
+                LobbyEvent::PasswordNeeded => {
+                    self.multiplayer.message = "This game needs a password.".into();
+                }
+                LobbyEvent::RosterChanged => self.refresh_advert(),
+                LobbyEvent::Joined(peer) => {
+                    self.refresh_advert();
+                    // A member joining after Go! spectates.
+                    match &mut self.multiplayer.phase {
+                        Phase::Match {
+                            lobby: Lobby::Host(_),
+                            spectators,
+                            ..
+                        } => {
+                            if let Ok(mut queue) = spectators.lock() {
+                                queue.push(peer);
+                            }
+                        }
+                        Phase::Starting {
+                            lobby: Lobby::Host(_),
+                            driver,
+                            ..
+                        } => {
+                            if let Err(error) = driver.admit_spectator(peer) {
+                                self.multiplayer.message = error.to_string();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                LobbyEvent::Left(_) | LobbyEvent::TeamsOffered(_) => {
+                    self.refresh_advert();
+                    if let Err(error) = self.enter_offered_teams() {
+                        self.multiplayer.message = error;
+                    }
+                }
+                LobbyEvent::Chat { .. } | LobbyEvent::RoomGamesChanged => {}
+            }
+        }
+        self.observe_entered_own_teams();
+        if refused_name {
+            let address = self.multiplayer.address.clone();
+            self.leave_multiplayer();
+            self.multiplayer.name_prompt = Some((self.multiplayer.name.clone(), Some(address)));
+            self.multiplayer.message = "Choose a different player name before retrying.".to_owned();
+            return;
+        }
+        if let Some(reason) = lost {
+            // In a match, the session driver reports host loss itself.
+            if !self.multiplayer.in_match() {
+                self.leave_multiplayer();
+            }
+            self.multiplayer.message = reason;
+            return;
+        }
+        if start
+            && matches!(self.multiplayer.phase, Phase::Lobby(Lobby::Guest(_)))
+            && let Err(error) = self.start_network_match()
+        {
+            self.multiplayer.message = error;
+        }
+        if let Phase::Starting { lobby, driver, .. } = &mut self.multiplayer.phase {
+            if let Err(error) = driver.poll() {
+                self.multiplayer.message = error.to_string();
+            }
+            // 0x438697/0x440956: every machine lists the players who have
+            // not yet confirmed; the host sends the list whenever it changes.
+            let waiting = match lobby {
+                Lobby::Host(host) => {
+                    let waiting = driver.unconfirmed();
+                    if self.multiplayer.announced_waiting.as_ref() != Some(&waiting) {
+                        if let Err(error) = host.announce_waiting(waiting.clone()) {
+                            self.multiplayer.message = error.to_string();
+                        }
+                        self.multiplayer.announced_waiting = Some(waiting.clone());
+                    }
+                    waiting
+                }
+                Lobby::Guest(guest) => guest.waiting().to_vec(),
+            };
+            let names: Vec<String> = waiting
+                .iter()
+                .filter_map(|peer| {
+                    let members = match lobby {
+                        Lobby::Host(host) => host.members(),
+                        Lobby::Guest(guest) => {
+                            guest.roster().map_or(&[][..], |roster| &roster.members)
+                        }
+                    };
+                    members
+                        .iter()
+                        .find(|member| member.peer == *peer)
+                        .map(|member| member.name.clone())
+                })
+                .collect();
+            if self.multiplayer.message.starts_with(STARTING) {
+                self.multiplayer.message = waiting_message(&names);
+            }
+            self.multiplayer.waiting_names = names;
+            let ended = driver
+                .take_events()
+                .into_iter()
+                .find_map(|event| match event {
+                    SessionEvent::Ended(reason) => Some(reason),
+                    _ => None,
+                });
+            if let Some(reason) = ended {
+                self.multiplayer.message = crate::network_lobby::describe_end(reason).0.into();
+                self.leave_multiplayer();
+                return;
+            }
+            if driver.running()
+                && let Err(error) = self.install_network_match()
+            {
+                self.multiplayer.message = error;
+            }
+        }
+    }
+}
+
+mod exchange;
+mod joiner_view;
+mod lan;
+mod own_teams;
+mod pages;
+mod room;
+mod rooms;
+mod settings;
+mod shared_replay;
+
+pub(in crate::desktop) use settings::MultiplayerStore;

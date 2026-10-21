@@ -1,0 +1,48 @@
+# Local tooling configuration; retain shared CI workflows.
+/.*/
+!/.github/
+**/node_modules/
+
+# Rust build output.
+/target/
+
+# Your own original game installation; never track original data.
+/game/
+
+# Local decoded assets, recordings, and analysis output.
+/cache/
+/caches/
+/decoded/
+/recordings/
+/research/local/
+/research/analysis/
+*.gpr
+*.rep/
+*.gzf
+*.idb
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Credentials and editor/OS files.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Python tooling bytecode; research outputs live under ignored research/local/.
+__pycache__/
+*.pyc

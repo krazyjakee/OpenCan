@@ -1,0 +1,285 @@
+# Player guide
+
+This guide takes you from an original Worms 2 installation to an offline match,
+then covers controls, editors, missions, networking, replays and where your
+files are kept. If something goes wrong, see the
+[recovery guide](RECOVERY_GUIDE.md); for platform limits, see the
+[support matrix](SUPPORT_MATRIX.md).
+
+The client reads your original game data and never writes to it. It ships no
+original artwork, audio or executables.
+
+## Supported original data
+
+You need your own copy of the original Worms 2 data. The minimal set is these
+files, under their original directory names:
+
+- `Data/Gfx/Gfx.dir`
+- `Data/land.dat`
+- `Weapons/Worms.wep`
+
+No original executable, launcher, DLL or Wine prefix is needed. The reference
+installation is the English GOG release; retail CD layouts and other language
+editions are untested. Folder and file names are matched without regard to
+case; case collisions and symbolic links are rejected. Text is read as
+Windows-1252.
+
+The four supplied option/weapon scheme pairs (Tournament, Worms, WormsDC and
+WormsUtd) and the frontend defaults with `Worms.wep` all work in the normal
+setup.
+
+The original menus are drawn from the original frontend artwork, taken from the
+first of these that exists:
+
+1. `Data/Frontend/frontend-menu-2057.w2ui` in the data folder.
+2. A cached copy in your settings folder.
+3. A one-time import from `frontend.exe`, if present.
+
+Without the artwork the client shows plain functional menus, with a message and
+a retry button in Settings.
+
+### Choosing the data folder
+
+Start the client with the folder on the command line:
+
+```sh
+./w2-client --asset-root /absolute/path/to/your/original-data
+```
+
+`--help` prints usage. The only option is `--asset-root`, whose path must be 1
+to 4096 characters long.
+
+Without `--asset-root`, the client looks in a few fixed places, in order,
+starting with `./game` and `./Worms2`:
+
+- **Linux:** `~/Games/worms2`, `~/Games/Worms2`, `~/Games/Worms 2`,
+  `~/Games/worms2/game`, then `Worms 2` in the two usual Steam library folders.
+- **Windows:** `C:\GOG Games\Worms 2`, then `Worms 2` under GOG Galaxy and
+  Steam in `Program Files (x86)`.
+- **macOS:** `~/Games/Worms 2`, `~/Games/worms2`, `~/Games/Worms2`.
+
+It never searches subfolders, and a folder is accepted only if its terrain and
+graphics files actually load. The status line then reports whether every
+required file is present and readable, and notes when the graphics archive
+differs from the tested English GOG release.
+
+To choose manually, open **Settings → Data and controls**. Type a path and
+choose **Inspect folder**, or choose **Browse folders**, move with **Up**, and
+finish with **Use this folder**. **Cancel** keeps the current folder.
+
+## First offline match
+
+1. Start the client and confirm the data folder in **Settings**.
+2. From the Home screen choose **Play**, then **Local hotseat setup**. With no
+   saved teams the client supplies **Player 1** and **Player 2**; an empty
+   saved library offers **Create starter teams**.
+3. Choose rules. **Use ordinary defaults** uses the full frontend options and
+   your installation's weapon file. **Use preview preset** is a calm
+   two-weapon match without hazards. Neither changes your installation.
+4. Set 1 to 8 worms per team, the starting team and the grenade fuse. A
+   decimal seed repeats a match exactly; leave it blank for a new one.
+5. Choose **Start match**.
+
+For a quicker start, Home also offers **Quick 2 Player**, **Quick 1 Player**
+(against an easy computer team) and **Computer vs computer**.
+
+Results shows the winner or a draw and the seed. **Rematch with same seed**
+replays the same start, **Rematch with this seed** takes another seed, and
+**Back** returns to Setup. A series is won at two round wins.
+
+### Teams, schemes, terrain and computer players
+
+- **Teams.** **Library → Teams** and **Setup → Teams** open the same editor:
+  team name, eight worm names, computer skill and speech bank. Select up to six
+  teams and choose **Use selected teams in setup**. **Add legacy teams**
+  imports an original team pool.
+- **Computer players.** In Setup, right-click a team or press **F2**, choose
+  **Computer**, then Easy, Good, Hard or a skill from 1 to 100. Computer turns
+  ignore human input; pause, the match menu and replay still work.
+- **Schemes.** The options and weapons editors change your own copies, never
+  the original files.
+- **Terrain.** **Setup → Terrain** opens the terrain browser and editor.
+  **Apply terrain to setup** commits; **Cancel terrain edits** keeps the
+  previous choice.
+- **Saved setup.** **Save setup profile** and **Restore saved setup** keep a
+  complete Setup between runs.
+
+## Controls
+
+The client starts with the original Worms 2 keyboard layout (the **Classic
+game controls** preset) unless you have saved other controls. In a match the
+keyboard drives the battlefield directly.
+
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Walk | Left / Right | D-pad or left stick |
+| Aim | Up / Down | D-pad or left stick |
+| Forward jump | Return; press again during the wind-up for a backward jump | South |
+| Vertical jump | Backspace; press again before take-off for a backflip | East |
+| Charge and fire | Hold and release Space | Right trigger |
+| Previous / next weapon | Q / E | Shoulders |
+| Weapon category | F1 to F12 (next weapon in that category) | |
+| Weapon menu | Right mouse button | |
+| Choose a map target | Primary mouse button | |
+| Fuse or animal count | 1 to 5 directly; F cycles | Left trigger |
+| Low / high grenade bounce | Minus / Plus | |
+| Skip turn | X | North |
+| Pause | P | Start |
+| Select worm (when the rules allow) | Tab | |
+| Centre on the active worm | Home | |
+| Name and health labels | Delete (cycles both, health only, none) | |
+| Visual detail level | Insert | |
+| Action replay | R | |
+| Chat | Backtick (the key left of `1`) | |
+| Match menu | Escape | |
+
+- **Accessible command controls.** **Ctrl+F10** opens the on-screen match
+  controls. Activate **Control worm** to give the battlefield your input again;
+  Escape or the controller's Select returns to the on-screen controls.
+- **Remapping.** Settings and the in-match **Edit game controls** share one
+  map, covering keyboard, mouse and controller. Apply validates the whole map:
+  duplicate inputs and the reserved navigation inputs (Escape, Tab, Enter and
+  the controller's Select) are rejected. Cancel discards unapplied edits.
+  **Classic game controls** restores the original layout.
+- **Grenade bounce.** Minus and Plus set the active worm's bounce for weapons
+  with a variable bounce: Grenade, Cluster Bomb and Homing Cluster in the
+  supplied schemes. Banana Bomb, Super Banana Bomb and Holy Hand Grenade keep
+  their fixed bounce. The choice fires nothing, spends no ammunition, works
+  while charging and stays with the worm across turns; new worms start on low.
+- **Weapons.** The weapon panel shows categories 1 to 12. A weapon is
+  selectable once its delay has expired. Opening the panel cancels an
+  unfinished charge.
+- **Targets.** There is no mouse-following target cursor. While a weapon waits
+  for a target, click the map to choose it.
+- **Match menu.** Sudden Death, Draw Game and Quit each ask for confirmation,
+  defaulting to No. Quit returns to Setup.
+- **Surrender.** Choose Surrender in the weapon panel or the accessible
+  **Surrender team** action. It takes effect immediately.
+- **Safety.** Losing window focus, pausing, opening a menu, rebinding or
+  disconnecting a controller cancels held controls; a charged shot never
+  fires on its own.
+
+### Controllers and Steam Deck
+
+Controllers are read natively through gilrs. In menus, the D-pad or left stick
+moves focus, South activates and East goes back; a held direction repeats
+after about 400 ms and then every 100 ms. The controller that navigated the
+menus takes gameplay input, so another pad cannot interrupt it. If a controller
+disconnects, keyboard and mouse keep working, and **Retry controller input** in
+Settings reconnects without leaving the match.
+
+On Steam Deck, use Steam Input's standard gamepad template. Steam+X opens the
+on-screen keyboard for text fields; seeds are optional and team editors offer
+**Randomize**, so a match never needs typed text. At 1280×800 the menus use
+1× scale and are centred, and the match HUD stays anchored to the screen
+edges. After a suspend longer than five seconds, a local match resumes where
+it stopped instead of catching up. The client has not yet been tested on a
+physical Deck.
+
+## Accessibility
+
+- **Screen readers.** On Linux, Orca reads Setup, the match HUD (health,
+  wind, time, aim, charge and fuse), turn announcements and Results.
+- **Keyboard only.** Setup, Start, the HUD and the return to Setup are
+  reachable by keyboard at 640×480 to 1280×800, at 100% and 200% UI size.
+- **UI size and zoom.** UI size and world zoom are separate settings, and
+  neither affects gameplay.
+- **Colour.** Turns name the team and worm, so colour is never the only cue.
+
+Screen readers on Windows and macOS, physical listening and nonvisual aiming
+have not yet been tested.
+
+## Editors
+
+All editors save your own copies in the settings folder.
+
+- **Teams:** team names, worm names, computer skill and speech bank.
+- **Options and weapons:** full scheme editors. Legacy user scheme files can be
+  imported and exported.
+- **Terrain:** import original terrain, browse the five original starting
+  terrains, generate terrain from a shape code, or draw your own. **Save
+  terrain** and **Restore saved terrain** keep your work.
+- **Sound banks:** preview phrases, import your own WAV files, restore
+  defaults and assign banks to teams.
+
+## Missions
+
+Choose **Play → Missions**, pick one saved human team, then **Prepare** and
+**Start**. The 45 missions form Beginner (1 to 15), Medium (16 to 30) and
+Expert (31 to 45). A win can reveal the next password; enter it exactly and
+choose **Resume with password**. Progress is credited only for a real win at
+Results and is saved outside the game data.
+
+All 45 missions load, start, retry and replay. 42 have verified winning paths;
+missions 20, 37 and 45 have not yet been completed in testing.
+
+## Networking
+
+Choose **Multiplayer** on the Home screen and enter a player name.
+
+- **Host.** Create a game directly on UDP (default port 27215) or through a
+  [Noray](https://github.com/foxssake/noray) service, which gives a `noray://`
+  address to share.
+- **Join.** Use `enet://IP:PORT` or `noray://SERVER/ID`. **Find games** asks
+  a lobby service for hosted games.
+- **Lobby.** Claim a team and mark ready; the host starts the match when every
+  human team has a player. LAN games, rooms, passwords, spectators and players'
+  own teams follow the original lobby.
+
+Players chat in the lobby and, during a match, in the chat box opened with
+backtick. Chat supports the original `/me`, `/msg` and F-key private messages.
+
+Leaving restores your own Setup. If the host leaves, the session ends. Your
+original game files are never sent; players compare file hashes before they
+can mark ready. Traffic is not encrypted. IPX is shown but disabled.
+Networking is covered by automated tests on Linux; it has not been play-tested
+on real networks.
+
+## Replays
+
+During a match, **Replay this action (R)** replays the last action, and
+**Review completed action** shows earlier actions, also from Results. Pause or
+play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
+with Escape or **Return to live match**. Replays are muted and never change
+the match.
+
+Replays are kept in memory only; there is no replay file to save or load.
+
+## Audio and music
+
+**Settings → Audio levels and device** sets Music, Effects and Speech volume
+and mute, and retries a lost output device. The Music options page chooses
+tracks. Instead of CD audio, **Music order tools → Game music files** plays
+track N from `music/TrackNN.ogg` in the data folder; a missing track stays
+silent with a message.
+
+## Storage
+
+Your settings and edits are stored outside the game data:
+
+| Platform | Folder |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/worms2/` (if absolute), otherwise `~/.config/worms2/` |
+| Windows | `%APPDATA%\worms2\` |
+| macOS | `~/Library/Application Support/worms2/` |
+
+The working directory is never used.
+
+| File | Contents |
+| --- | --- |
+| `setup-profile.w2` | Saved Setup |
+| `teams-v1.w2lib` | Team library |
+| `schemes-v1.w2schemes` | Option and weapon scheme copies |
+| `terrain-v1.w2terrain` | Saved terrain |
+| `sound-banks-v1.w2lib` | Sound banks |
+| `missions-v1.w2progress` | Mission progress |
+| `gameplay-controls.conf`, `preview-keys-v1.conf` | Controls |
+| `audio-settings.bin`, `cd-order-v1.bin` | Audio and music order |
+| `display-v1.conf`, `video-detail-v1.conf` | Display |
+| `language.w2lang`, `logic-seed-v1.bin` | Language and seed state |
+| `ui/frontend-menu-2057.w2ui` | Cached original menu artwork |
+
+Every save writes a temporary file and renames it into place, so a failed save
+keeps the previous file. Storage inside the original data folder is rejected.
+Back up this folder to keep your teams, schemes, terrain and progress; see
+[data compatibility](DATA_COMPATIBILITY.md) for how versions are handled.

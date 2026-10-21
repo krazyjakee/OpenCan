@@ -1,0 +1,13 @@
+[package]
+name = "w2-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+w2-formats = { path = "../w2-formats" }
+
+[lints]
+workspace = true

@@ -1,0 +1,538 @@
+//! Owned synthetic resources exercising the real prepared match consumer.
+
+use super::*;
+use w2_app::{ResolvedSeed, SeedProvenance, TeamId, ValidationAcceptance, ValidationProfileId};
+use w2_assets::{AssetData, AssetError, AssetInfo, AssetSource};
+use w2_formats::game_weapon_dispatch::GameWeaponId;
+use w2_sim::hotseat_match::{
+    BallisticProfile, PlacementPool, Roster, RosterInput, SpawnProfile, TurnConfig, TurnState,
+    initialize_movement,
+};
+use w2_sim::random::GameRandomStreams;
+use w2_sim::worm_movement::{MovementEnvironment, MovementTerrain, WormControlContext};
+
+pub(in crate::hotseat_match) mod common_scene;
+
+struct Source {
+    land: Vec<u8>,
+    sprites: Vec<u8>,
+}
+impl AssetSource for Source {
+    fn read(&self, path: &str) -> Result<AssetData, AssetError> {
+        let bytes = match path {
+            "land" => self.land.clone(),
+            "sprites" => self.sprites.clone(),
+            "Water/Water.dir" => common_scene::water_archive(),
+            _ => {
+                return Err(AssetError::Missing {
+                    path: path.to_owned(),
+                });
+            }
+        };
+        Ok(AssetData {
+            info: AssetInfo {
+                path: path.to_owned(),
+                bytes: bytes.len() as u64,
+            },
+            bytes,
+        })
+    }
+}
+
+fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut bytes = b"DIR\x1a\0\0\0\0\0\0\0\0".to_vec();
+    let offsets: Vec<_> = entries
+        .iter()
+        .map(|(_, data)| {
+            let offset = bytes.len();
+            bytes.extend_from_slice(data);
+            offset
+        })
+        .collect();
+    let base = bytes.len();
+    bytes.resize(base + 4 + w2_formats::archive::BUCKETS * 4, 0);
+    bytes[base..base + 4].copy_from_slice(&10_u32.to_le_bytes());
+    for ((name, data), offset) in entries.iter().zip(offsets) {
+        let head = base + 4 + w2_formats::archive::name_bucket(name) * 4;
+        let previous = u32::from_le_bytes(bytes[head..head + 4].try_into().unwrap());
+        let record = (bytes.len() - base) as u32;
+        bytes[head..head + 4].copy_from_slice(&record.to_le_bytes());
+        for word in [previous, offset as u32, data.len() as u32] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+        while !(bytes.len() - base).is_multiple_of(4) {
+            bytes.push(0);
+        }
+    }
+    let len = bytes.len() as u32;
+    bytes[4..8].copy_from_slice(&len.to_le_bytes());
+    bytes[8..12].copy_from_slice(&(base as u32).to_le_bytes());
+    bytes
+}
+
+fn source() -> Source {
+    source_with_recovery(false)
+}
+
+///wuzibak/wshgbak/whgnbak/wmgnbak. Other follow-through targets belong to
+///their family fixtures, which already append some of the same files.
+const FIREARM_PUT_AWAY: [u32; 4] = [0x183, 0x192, 0x19e, 0x1aa];
+
+fn source_with_recovery(animated_recovery: bool) -> Source {
+    let mut land = crate::match_scene::tests::supported_walk_landscape();
+    land[20..24].copy_from_slice(&2_u32.to_le_bytes());
+    land[24..28].copy_from_slice(&800_u32.to_le_bytes());
+    land[28..32].copy_from_slice(&150_u32.to_le_bytes());
+    land.splice(
+        32..32,
+        [860_u32.to_le_bytes(), 150_u32.to_le_bytes()].concat(),
+    );
+    let len = land.len() as u32;
+    land[4..8].copy_from_slice(&len.to_le_bytes());
+    let sprite = crate::walk_preview::tests::sprite(6, 2, 1, 1);
+    let mut animated = sprite.clone();
+    let tail = w2_formats::sprite::SpriteEnvelope::parse(&animated)
+        .unwrap()
+        .opaque_tail_offset;
+    animated[tail + 14..tail + 18].copy_from_slice(&(6_u32 << 16).to_le_bytes());
+    animated[tail + 18..tail + 20].copy_from_slice(&0_u16.to_le_bytes());
+    let mut masks = b"IMG\x1a\0\0\0\0Synthetic\0".to_vec();
+    for word in [8_u16, 256, 32] {
+        masks.extend_from_slice(&word.to_le_bytes());
+    }
+    masks.extend_from_slice(&[1; 256 * 32]);
+    let len = masks.len() as u32;
+    masks[4..8].copy_from_slice(&len.to_le_bytes());
+    let mut entries = vec![(r"data\img\masks.img", masks.as_slice())];
+    for (resource, path) in resources::MOVEMENT_SPRITES
+        .into_iter()
+        .chain(resources::ACTION_SPRITES)
+        .chain(resources::WORLD_PRESENTATION_SPRITES)
+        .chain(resources::common_scene::BODY_SPRITES.iter().copied())
+        .chain(resources::common_scene::EFFECT_SPRITES.iter().copied())
+        .chain(common_scene::GRAVE_SPRITES.iter().copied())
+        .chain(super::engine::firearms::resources::SPRITES)
+        .chain(
+            super::engine::idle_pose::TARGET_SPRITES
+                .into_iter()
+                .filter(|&(resource, _)| FIREARM_PUT_AWAY.contains(&resource)),
+        )
+        .chain(
+            super::controls::inventory::utility_action::sprite_bindings()
+                .expect("checked utility registrations")
+                .iter()
+                .copied(),
+        )
+    {
+        if entries.iter().any(|(existing, _)| *existing == path) {
+            continue;
+        }
+        //Firearm put-away poses must finish before41fe40 queues breathing.
+        let bytes = if matches!(resource, 0x18 | 0xe | 0xf)
+            || (animated_recovery && matches!(resource, 0x1b0 | 0x1b3 | 0x1b6 | 0x1f | 0x22))
+            || FIREARM_PUT_AWAY.contains(&resource)
+        {
+            &animated
+        } else {
+            &sprite
+        };
+        entries.push((path, bytes.as_slice()));
+    }
+    Source {
+        land,
+        sprites: archive(&entries),
+    }
+}
+
+/// One owned filesystem fixture shared by actual normal-factory and root UI
+/// acceptance. Resource bytes come from the same checked builder as Core tests.
+pub(super) fn files() -> Vec<(&'static str, Vec<u8>)> {
+    files_from_source(source())
+}
+
+pub(super) fn playable_files() -> Vec<(&'static str, Vec<u8>)> {
+    let mut source = source_with_recovery(true);
+    // Keep the winner fixture outside the other worm's blast/fall chain.
+    // The separate close-placement case deliberately exercises a final draw.
+    source.land[32..36].copy_from_slice(&1200_u32.to_le_bytes());
+    files_from_source(source)
+}
+
+fn set_weapon_setting(
+    bytes: &mut [u8],
+    target: w2_formats::game_weapon_settings::WeaponSettingTarget,
+    value: u32,
+) {
+    use w2_formats::game_weapon_settings::{GameWeaponSettings, WeaponSettingConversion};
+    use w2_formats::weapon_projection::WeaponProjection;
+    use w2_formats::weapon_scheme::OwnedWeaponScheme;
+
+    let scheme = OwnedWeaponScheme::parse(bytes).unwrap();
+    let projection = WeaponProjection::from_scheme(scheme.as_borrowed());
+    let settings = GameWeaponSettings::from_projection(&projection).unwrap();
+    let Some(setting) = settings.settings().find(|setting| setting.target == target) else {
+        return;
+    };
+    let patch = projection
+        .patches()
+        .find(|patch| patch.game_offset() == setting.game_offset)
+        .unwrap();
+    let Some(word) = patch.source_word() else {
+        return;
+    };
+    let raw = match setting.conversion {
+        WeaponSettingConversion::Unsigned8 | WeaponSettingConversion::Unsigned16 => value,
+        WeaponSettingConversion::Signed8Milliseconds
+        | WeaponSettingConversion::Unsigned8Milliseconds => value / 1000,
+        WeaponSettingConversion::Scale50 => value / 50,
+        WeaponSettingConversion::Inverse10000 => 10000 / value,
+    };
+    let offset = 24 + (patch.source_row() * 35 + word) * 4;
+    bytes[offset..offset + 4].copy_from_slice(&raw.to_le_bytes());
+}
+
+fn files_from_source(source: Source) -> Vec<(&'static str, Vec<u8>)> {
+    use w2_formats::game_weapon_settings::WeaponSettingTarget;
+    let mut teams = vec![0; 2 * w2_formats::team::TEAM_RECORD_BYTES];
+    for team in 0..2 {
+        let base = team * w2_formats::team::TEAM_RECORD_BYTES;
+        let name = format!("Local {}", team + 1);
+        teams[base + 2..base + 2 + name.len()].copy_from_slice(name.as_bytes());
+        for worm in 0..8 {
+            let name = format!("Worm {}-{}", team + 1, worm + 1);
+            let offset = base + 0x68 + worm * 0x14;
+            teams[offset..offset + name.len()].copy_from_slice(name.as_bytes());
+        }
+    }
+    let options = SupportedMatchOptions::preview_rules(100)
+        .unwrap()
+        .raw_bytes()
+        .to_vec();
+    let mut weapons = vec![0; w2_formats::schemes::WEAPON_SCHEME_BYTES];
+    weapons[16..24].copy_from_slice(b"WEPFILE\0");
+    for word in weapons[24..].as_chunks_mut::<4>().0 {
+        word.copy_from_slice(&1_u32.to_le_bytes());
+    }
+    // Explicit synthetic finite inventories; unused numeric inverse settings
+    // stay nonzero so the complete checked projection is constructible.
+    for row in 0..38 {
+        let stock = if matches!(row, 0 | 2) { 3_u32 } else { 0 };
+        weapons[24 + row * 140..28 + row * 140].copy_from_slice(&stock.to_le_bytes());
+    }
+    // These existing fixtures intentionally exercise the accepted two-weapon
+    // baseline.51 fixtures explicitly enable their own settings and resources.
+    for row in [1, 33, 35] {
+        weapons[24 + row * 140..28 + row * 140].copy_from_slice(&0_u32.to_le_bytes());
+    }
+    for selector in [1, 5] {
+        set_weapon_setting(&mut weapons, WeaponSettingTarget::Delay { selector }, 0);
+        for (offset, value) in [
+            (0x64, 1),
+            (0x68, if selector == 1 { 3 } else { 2 }),
+            (0x6c, 2),
+            (0x74, 0),
+            (0x88, 50),
+            (0x8c, 0),
+            (0x84, 100),
+            (0x80, 0),
+            (0xac, 100),
+            (0xb0, 0),
+            (0xb4, 0),
+            (0xb8, 100),
+            (0xe0, if selector == 1 { 1 } else { 0 }),
+            (0xe4, if selector == 1 { 0 } else { 100 }),
+            (0xc0, 0),
+            (0xd0, 0),
+        ] {
+            set_weapon_setting(
+                &mut weapons,
+                WeaponSettingTarget::Descriptor { selector, offset },
+                value,
+            );
+        }
+    }
+    let mut files = vec![
+        ("Data/land.dat", source.land),
+        ("Data/Gfx/Gfx.dir", source.sprites),
+        ("Teams/Local.st1", teams),
+        ("Options/Local.opt", options),
+        ("Weapons/Worms.wep", weapons),
+        ("Water/Water.dir", common_scene::water_archive()),
+    ];
+    //External files for the actual normal factory include the indexed
+    //world and complete device-palette registration prefix. Controlled
+    //core-only Source constructors retain their original numeric profile.
+    engine::clusters::tests::upgrade_resources(&mut files);
+    runtime::presentation::environment::install_synthetic_scene_art(&mut files, 37);
+    files
+}
+
+pub(super) fn start() -> PreparedHotseatStart {
+    start_from_source(source())
+}
+
+fn start_from_source(source: Source) -> PreparedHotseatStart {
+    let selection = MatchResourceSelection {
+        landscape_path: "land".to_owned(),
+        sprite_archive_path: "sprites".to_owned(),
+    };
+    let mut resources = PreparedMatchResources::prepare(&source, &selection).unwrap();
+    resources
+        .prepare_common_scene(&source, &selection, Some(&source.land), 2)
+        .unwrap();
+    //As normal Start: 4496e0 always registers the Skip/Surrender poses.
+    resources
+        .prepare_weapon_poses(
+            &source,
+            &selection,
+            super::controls::inventory::utility_action::sprite_bindings().unwrap(),
+        )
+        .unwrap();
+    let roster_input = RosterInput {
+        counts: [1, 1, 0, 0, 0, 0],
+        health: [[100; 8]; 6],
+    };
+    let mut random = GameRandomStreams::new(123);
+    let roster = Roster::initialize(
+        roster_input,
+        &mut PlacementPool::new(resources.terrain.placement_keys().as_slice()).unwrap(),
+        &mut random,
+    )
+    .unwrap();
+    let movement = initialize_movement(
+        &roster,
+        random,
+        MovementTerrain::new(
+            resources.terrain.mask(),
+            resources.worm.mask(),
+            resources.worm.offset.0,
+            resources.worm.offset.1,
+        ),
+        SpawnProfile {
+            resources: resources.movement_metadata,
+            friction_byte: 96,
+            environment: MovementEnvironment {
+                waterline: 696,
+                force_x: 0,
+                force_y: 0,
+                context: 0,
+            },
+            control: WormControlContext {
+                input_gate_9d3a: 0,
+                boost_1148: 0,
+            },
+        },
+    )
+    .unwrap();
+    let turn = TurnConfig {
+        turn_seconds: 60,
+        retreat_seconds: 4,
+        previous_team: 2,
+    };
+    let configuration = CheckedHotseatSetup {
+        cpu: None,
+        match_menu_scope: super::MatchMenuScope::LocalHotseat,
+        weapon_selection_words: core::array::from_fn(|raw| u32::from(matches!(raw, 1 | 5))),
+        weapon_action_limits: core::array::from_fn(|raw| match raw {
+            0 => 0,
+            9 => 2,
+            _ => 1,
+        }),
+        initial_weapon_delays: [0; 49],
+        initial_inventories: core::array::from_fn(|team| {
+            let mut stock = [0; 49];
+            if team < 2 {
+                stock[1] = 255;
+                stock[5] = 255;
+            }
+            stock
+        }),
+        //This isolated baseline has only original1/5 defaults; normal fixtures
+        //obtain all three words from actual checked GAME/WEP preparation.
+        weapon_discriminators: core::array::from_fn(|raw| {
+            let row = GameWeaponId::new(raw as u32).unwrap().metadata();
+            [row.kind, row.subkind, row.mode]
+        }),
+        teams: (0..2)
+            .map(|team| MatchTeam {
+                app_id: TeamId(team as u64 + 7),
+                raw_team: team as u8 + 1,
+                selected_slot: team,
+                name: b"Synthetic team".to_vec(),
+                worms: core::array::from_fn(|_| b"Synthetic worm".to_vec()),
+                bank: b"Synthetic".to_vec(),
+            })
+            .collect(),
+        start_order: super::start_order::StartOrder::pending(1),
+        roster: roster_input,
+        turn,
+        gravity: 0,
+        wind_percent: 0,
+        friction_byte: 96,
+        fall_damage_percent: 0,
+        //Keep this neutral combat component fixture before round expiry.
+        //Zero now has its original immediate-sudden-death meaning and is
+        //covered explicitly by environment64's real normal Setup cases.
+        round_seconds: 30 * 60,
+        water_rise_pixels: 0,
+        reduce_energy: false,
+        turn_off_user_select: false,
+        hide_time: false,
+        worm_selection_mode: 0,
+        pre_action_pause_seconds: 0,
+        initial_retreat_seconds: turn.retreat_seconds,
+        scene_detail: None,
+        nuclear: super::engine::special_weapons::NuclearSettings {
+            mode: 64,
+            actions: 1,
+            retirement_ms: -1,
+        },
+        force_borders: false,
+        dud_mines: false,
+        girder_restrict_word: 4000,
+        initial_fuse_seconds: 3,
+        secret_weapons: false,
+        weapons: [1, 5]
+            .map(|raw| MatchWeapon {
+                terrain_tool: None,
+                animal: None,
+                strike: None,
+                placed: None,
+                mobility: None,
+                rope: None,
+                fire: None,
+                fire_retreat_ms: 0,
+                fire_selection_word: 0,
+                id: GameWeaponId::new(raw).unwrap(),
+                blast_power: 50,
+                blast_variation_percent: 0,
+                impulse_percent: 100,
+                blast_y_offset_percent: 0,
+                fixed_power_percent: 0,
+                ammo: [255, 255, 0, 0, 0, 0],
+                body_mode: 3,
+                homing: None,
+                children: None,
+                firearm: None,
+                melee: None,
+                melee_actions: 0,
+                melee_retreat_ms: 0,
+                remote: w2_sim::cluster_weapons::RemoteSelector::None,
+                ballistic: BallisticProfile {
+                    force_velocity_percent: 100,
+                    force_wind_percent: 0,
+                    force_random_percent: 0,
+                    force_gravity_percent: 0,
+                    bounce_percent: 30,
+                    friction_percent: 100,
+                    collision_mask: 0xe44e00,
+                    impact_detonation_mask: 0,
+                    primary_fuse_ms: 0,
+                    secondary_fuse_ms: 0,
+                    late_fuse_notice: false,
+                },
+            })
+            .to_vec(),
+    };
+    PreparedHotseatStart {
+        acceptance: ValidationAcceptance {
+            seed: ResolvedSeed {
+                value: 123,
+                provenance: SeedProvenance::ExplicitRequest,
+            },
+            profile: ValidationProfileId(1),
+        },
+        world: super::engine::world_objects::PreparedWorld::empty(movement.random()),
+        configuration,
+        resources,
+        movement: Box::new(movement),
+        turn: TurnState::new(turn).unwrap(),
+    }
+}
+
+#[test]
+fn prepared_resources_feed_actual_spawn_projectile_damage_and_collision_mutation() {
+    let mut core = MatchCore::new(start());
+    let actor = core.movement().actors()[0].unwrap();
+    let position = actor.words().body.contact.landing.position;
+    assert_eq!(position.y >> 16, 193);
+    assert_eq!(core.roster().team_health(1), 100);
+    let packet = [
+        1,
+        1,
+        position.x as u32,
+        position.y as u32,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30,
+        20,
+    ];
+    core.launch(1, packet).unwrap();
+    assert!(core.advance(&[]).unwrap().blasts.is_empty());
+    let receipt = core.advance(&[]).unwrap();
+    assert_eq!(receipt.blasts.len(), 1);
+    assert_eq!(receipt.blasts[0].power, 50);
+    assert!(
+        core.projectiles()
+            .iter()
+            .flatten()
+            .all(|entry| !entry.body.enabled)
+    );
+    assert_eq!(core.roster().team_health(1), 50);
+    assert!(core.roster().team_health(2) < 100);
+    assert_eq!(core.resources.terrain.mask().get(position.x >> 16, 200), 0);
+}
+
+#[test]
+fn unavailable_blast_rolls_back_complete_accepted_tick_and_retains_collision_rows() {
+    let mut core = MatchCore::new(start());
+    core.configuration.weapons[1].blast_power = 75;
+    let position = core.movement().actors()[0]
+        .unwrap()
+        .words()
+        .body
+        .contact
+        .landing
+        .position;
+    core.launch(
+        1,
+        [
+            1,
+            1,
+            position.x as u32,
+            position.y as u32,
+            0,
+            0,
+            0,
+            0,
+            0,
+            30,
+            20,
+        ],
+    )
+    .unwrap();
+    core.advance(&[]).unwrap();
+    let before = (
+        boxed_snapshot(core.movement()),
+        Box::new(core.projectiles().clone()),
+        core.resources.terrain.mask().rows().to_vec(),
+    );
+    let error = core.advance(&[]).unwrap_err();
+    assert!(
+        error.contains("AdditionalComposition"),
+        "missing full terrain planes must reject high-power composition: {error}"
+    );
+    assert_eq!(core.movement(), before.0.as_ref());
+    assert_eq!(core.projectiles(), before.1.as_ref());
+    assert_eq!(core.resources.terrain.mask().rows(), before.2);
+}
+
+#[inline(never)]
+fn boxed_snapshot<T: Copy>(owner: &T) -> Box<T> {
+    Box::new(*owner)
+}
