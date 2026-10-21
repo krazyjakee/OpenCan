@@ -87,7 +87,10 @@ pub struct Nav {
     scope: u32,
     top_scope: u32,
     remembered: HashMap<u32, Id>,
-    preferred: Option<Id>,
+    /// Autofocus asked for during the last frame, the first per scope.
+    preferred: HashMap<u32, Id>,
+    /// The same, being collected this frame.
+    preferring: HashMap<u32, Id>,
     pub actions: Actions,
     pub device: Device,
     pointer_moved: bool,
@@ -145,19 +148,20 @@ impl Nav {
 
     /// Prefer `id` when the scope has no remembered focus (autofocus).
     pub fn prefer(&mut self, id: Id) {
-        self.preferred.get_or_insert(id);
+        self.preferring.entry(self.scope).or_insert(id);
     }
 
     /// Forget every remembered focus (a new screen).
     pub fn reset(&mut self) {
         self.remembered.clear();
         self.focus = None;
-        self.preferred = None;
+        self.preferred.clear();
     }
 
     /// Read input and move focus. Call once per frame before any item.
     pub fn begin(&mut self, ctx: &ui::Context) {
         self.previous = std::mem::take(&mut self.items);
+        self.preferred = std::mem::take(&mut self.preferring);
         self.top_scope = self
             .previous
             .iter()
@@ -266,6 +270,8 @@ impl Nav {
                 .filter(|id| candidates.iter().any(|item| item.id == *id))
                 .or(self
                     .preferred
+                    .get(&self.top_scope)
+                    .copied()
                     .filter(|id| candidates.iter().any(|item| item.id == *id)))
                 .unwrap_or(candidates[0].id);
             self.set_focus(pick);
