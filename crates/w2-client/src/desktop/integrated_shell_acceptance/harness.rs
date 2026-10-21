@@ -39,17 +39,6 @@ impl Frame {
             })
     }
 
-    fn value(&self, value: &str) -> bool {
-        self.info.as_ref().is_some_and(|info| {
-            info.typ == ui::WidgetType::TextEdit
-                && info.current_text_value.as_deref() == Some(value)
-        }) || self.tree.nodes.iter().any(|(id, node)| {
-            *id == self.tree.focus
-                && node.role() == ui::accesskit::Role::TextInput
-                && node.value() == Some(value)
-        })
-    }
-
     pub fn visible(&self) -> bool {
         self.response.as_ref().is_some_and(|response| {
             response.has_focus()
@@ -154,6 +143,11 @@ impl Harness {
         }
     }
 
+    /// Close the native file dialog with `result`, as the host would.
+    pub fn answer_file_dialog(&mut self, result: ui::FileDialogResult) {
+        self.h.file_dialog = Some(result);
+    }
+
     pub fn settle(&mut self, desktop: &mut DesktopShell) -> Frame {
         let mut frame = self.frame(desktop, vec![]);
         // Scrolling is immediate. Allow the focus-driven scroll request to
@@ -222,10 +216,6 @@ impl Harness {
 
     pub fn named(&mut self, desktop: &mut DesktopShell, label: &str) -> Frame {
         self.find(desktop, label, |frame| frame.named(label))
-    }
-
-    pub fn value(&mut self, desktop: &mut DesktopShell, value: &str) -> Frame {
-        self.find(desktop, value, |frame| frame.value(value))
     }
 
     pub fn activate(&mut self, desktop: &mut DesktopShell, label: &str) -> Frame {

@@ -19,8 +19,7 @@ impl DesktopShell {
                 self.discovery_pending = true;
                 self.discovery_inflight = true;
                 self.data_message =
-                    "Looking for your game-data folder… You can enter a folder in Settings."
-                        .to_owned();
+                    "Looking for your game-data folder… You can also locate the game.".to_owned();
             }
             Ok(DiscoveryStart::Suppressed) => {}
             Err(error) => self.data_message = error,
@@ -81,16 +80,16 @@ impl DesktopShell {
                             .find(|failure| failure.diagnostic != crate::data_detection::ABSENT_ROOT)
                         {
                             Some(failure) => format!(
-                                "No usable game-data folder found. {}: {} Choose your folder in Settings.",
+                                "No usable game-data folder found. {}: {} Locate your game to continue.",
                                 failure.root.display(),
                                 failure.diagnostic
                             ),
-                            None => "No game-data folder found in the usual locations. Choose your folder in Settings.".to_owned(),
+                            None => "No game-data folder found in the usual locations. Locate your game to continue.".to_owned(),
                         };
                     }
                     Ok(Outcome::InvalidPlan(error)) => {
                         self.data_message = format!(
-                            "Could not check game-data folders: {error:?}. Choose your folder in Settings."
+                            "Could not check game-data folders: {error:?}. Locate your game to continue."
                         );
                     }
                     Err(error) => self.data_message = error,
@@ -112,35 +111,55 @@ impl DesktopShell {
         }
     }
 
-    pub(super) fn open_folder_browser(&mut self) {
-        self.invalidate_data_discovery(true);
-        let path = if !self.root_text.is_empty() {
-            PathBuf::from(&self.root_text)
-        } else if let Some(path) = &self.selected_root {
-            path.clone()
-        } else {
-            match std::env::current_dir() {
-                Ok(path) => path,
-                Err(error) => {
-                    self.data_message = format!("Could not choose a starting folder: {error}");
-                    return;
-                }
-            }
-        };
-        self.browse_folder(path);
-    }
-
-    pub(super) fn browse_folder(&mut self, path: PathBuf) {
-        self.folder_browser_open = true;
-        match self.worker.folders(path) {
-            Ok(()) => self.data_message = "Reading folder names…".to_owned(),
-            Err(error) => self.data_message = error,
+    /// Ask for the game's executable in a native dialog; its folder is the
+    /// game-data root. The executable itself is never opened or launched.
+    pub(super) fn locate_game(&mut self, ctx: &ui::Context) {
+        if self.game_pick_pending {
+            return;
         }
+        self.invalidate_data_discovery(true);
+        let directory = if !self.root_text.is_empty() {
+            Some(PathBuf::from(&self.root_text))
+        } else {
+            self.selected_root.clone()
+        };
+        ctx.send_viewport_cmd(ui::ViewportCommand::PickFile(ui::FilePickRequest {
+            title: "Locate your Worms 2 game".to_owned(),
+            filter_name: "Game executable".to_owned(),
+            extensions: vec!["exe".to_owned(), "EXE".to_owned()],
+            directory: directory.filter(|path| path.is_dir()),
+        }));
+        self.game_pick_pending = true;
+        self.data_message = "Choose the game's .exe file in the dialog.".to_owned();
     }
 
-    pub(super) fn close_folder_browser(&mut self) {
-        self.folder_browser_open = false;
-        self.worker.cancel();
+    pub(super) fn poll_game_pick(&mut self, ctx: &ui::Context) {
+        if !self.game_pick_pending {
+            return;
+        }
+        let Some(result) = ctx.input(|input| input.file_dialog.clone()) else {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        };
+        self.game_pick_pending = false;
+        let ui::FileDialogResult::Chosen(path) = result else {
+            self.data_message = "No game selected.".to_owned();
+            return;
+        };
+        let is_exe = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+        match (is_exe, path.parent().and_then(|folder| folder.to_str())) {
+            (true, Some(folder)) => {
+                self.root_text = folder.to_owned();
+                self.index_root();
+            }
+            (false, _) => self.data_message = "Choose the game's .exe file.".to_owned(),
+            (true, None) => {
+                self.data_message =
+                    "That game folder's path cannot be used. Type it below instead.".to_owned();
+            }
+        }
     }
 
     pub(super) fn read_file(&mut self) {
@@ -466,13 +485,6 @@ impl DesktopShell {
                     Err(error) => error.to_string(),
                 };
             }
-            WorkerPoll::Finished(Ok(Inspection::Folders(snapshot))) => {
-                if self.shell.view() != View::Settings || !self.folder_browser_open {
-                    return;
-                }
-                self.data_message = "Choose the folder containing your game data.".to_owned();
-                self.folder_snapshot = Some(snapshot);
-            }
             WorkerPoll::Finished(Ok(Inspection::Directory {
                 source,
                 root,
@@ -488,7 +500,6 @@ impl DesktopShell {
                 self.source = Some(source);
                 self.selected_root = Some(root);
                 self.file_count = files;
-                self.folder_browser_open = false;
                 self.scene_data_report = None;
                 self.preview_texture = None;
                 self.preview_pixels = None;
@@ -736,77 +747,6 @@ impl DesktopShell {
                 self.scene_sources_open = false;
                 self.data_message = "Terrain and worm loaded.".to_owned();
             }
-        }
-    }
-
-    pub(super) fn folder_browser(&mut self, ui: &mut ui::Ui) {
-        let mut browse = None;
-        let mut selected = None;
-        let mut close = false;
-        ui.group(|ui| {
-            ui.heading("Choose game-data folder");
-            if let Some(snapshot) = &self.folder_snapshot {
-                ui.label(snapshot.path.display().to_string());
-                ui.horizontal(|ui| {
-                    let parent = snapshot.path.parent();
-                    if ui
-                        .add_enabled(
-                            !self.worker.busy() && parent.is_some(),
-                            ui::Button::new("Up"),
-                        )
-                        .clicked()
-                    {
-                        browse = parent.map(PathBuf::from);
-                    }
-                    if ui
-                        .add_enabled(!self.worker.busy(), ui::Button::new("Use this folder"))
-                        .clicked()
-                    {
-                        selected = Some(snapshot.path.clone());
-                    }
-                });
-                ui::ScrollArea::vertical()
-                    .id_salt("data-folder-choices")
-                    .max_height(200.0)
-                    .show(ui, |ui| {
-                        if snapshot.directories.is_empty() {
-                            ui.label("No subfolders");
-                        }
-                        for name in &snapshot.directories {
-                            if ui
-                                .add_enabled(!self.worker.busy(), ui::Button::new(name))
-                                .clicked()
-                            {
-                                browse = Some(snapshot.path.join(name));
-                            }
-                        }
-                    });
-                if snapshot.skipped_links != 0 {
-                    ui.label("Linked folders are omitted. Choose their actual location.");
-                }
-                if snapshot.skipped_names != 0 {
-                    ui.label("Some folder names are unavailable.");
-                }
-            } else {
-                ui.label(if self.worker.busy() {
-                    "Reading the starting folder…"
-                } else {
-                    "Cancel browsing to enter another folder path."
-                });
-            }
-            if ui.button("Cancel browsing").clicked() {
-                close = true;
-            }
-        });
-        if close {
-            self.close_folder_browser();
-        } else if let Some(path) = selected {
-            if let Some(path) = path.to_str() {
-                self.root_text = path.to_owned();
-                self.index_root();
-            }
-        } else if let Some(path) = browse {
-            self.browse_folder(path);
         }
     }
 }

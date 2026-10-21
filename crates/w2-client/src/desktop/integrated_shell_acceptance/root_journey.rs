@@ -286,13 +286,14 @@ fn terrain(harness: &mut Harness, desktop: &mut DesktopShell) {
 /// Launch → asset selection through Settings, then Setup's real imports.
 fn launch_and_setup(harness: &mut Harness, desktop: &mut DesktopShell, files: &Workspace) {
     eprintln!("JOURNEY81_STEP=launch_and_setup");
-    harness.activate(desktop, "Settings");
-    harness.value(desktop, "");
-    harness.replace(desktop, files.path("original").to_str().unwrap());
-    harness.activate(desktop, "Inspect folder");
+    // Without game data, Home asks only for the game's executable.
+    assert!(idle(harness, desktop).has_text("Set up game data"));
+    harness.activate(desktop, "Locate game…");
+    assert!(desktop.game_pick_pending);
+    let exe = files.path("original").join("FRONTEND.EXE");
+    harness.answer_file_dialog(ui::FileDialogResult::Chosen(exe));
     finish(harness, desktop, |d| d.source.is_some());
     assert_eq!(desktop.selected_root, Some(files.path("original")));
-    harness.activate(desktop, "Back");
     assert_eq!(desktop.shell.view(), View::Home);
     harness.activate(desktop, "Play");
     harness.activate(desktop, "Local hotseat setup");

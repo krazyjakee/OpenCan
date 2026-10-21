@@ -20,7 +20,6 @@ impl DesktopShell {
             self.weapon_back = None;
             self.weapon_restore_focus = None;
             self.weapon_editor_focus = None;
-            self.folder_browser_open = false;
             self.worker.cancel();
             self.focus_scene = false;
             self.focus_editor = Some(EditorKind::Weapons);

@@ -9,11 +9,11 @@ load, save or import keeps what you had before. The
 
 | Message | Meaning |
 | --- | --- |
-| "No game-data folder found in the usual locations. Choose your folder in Settings." | None of the usual install folders exists. |
-| "No usable game-data folder found. *folder*: *reason* Choose your folder in Settings." | A usual folder exists but its terrain or graphics would not load; the reason names the file. |
+| "No game-data folder found in the usual locations. Choose your game-data folder." | None of the usual install folders exists. |
+| "No usable game-data folder found. *folder*: *reason* Choose your game-data folder." | A usual folder exists but its terrain or graphics would not load; the reason names the file. |
 | "*file* is missing", "*file* cannot be read (…)" or "*file* is damaged (…)" | That required file needs replacing. Every affected file is listed. |
 | "… differs from the tested English GOG release …" | The data loads but comes from another edition; some content may not display correctly. |
-| "Could not check game-data folders: … Choose your folder in Settings." | The candidate list itself was invalid. |
+| "Could not check game-data folders: … Choose your game-data folder." | The candidate list itself was invalid. |
 | "Enter a game-data folder path containing 1 through 4096 characters." | The typed path is empty or too long. |
 | "Original frontend samples are missing. Retry artwork import in Data and controls." | The original menu sound samples are unavailable. |
 | "Menu artwork loading was cancelled. Retry from Settings." | The menu artwork import was cancelled. |
@@ -23,10 +23,12 @@ To recover:
 1. Find the folder that contains `Data/Gfx/Gfx.dir`, `Data/land.dat` and
    `Weapons/Worms.wep`, under their original directory names
    ([supported original data](PLAYER_GUIDE.md#supported-original-data)).
-2. Start the client with `--asset-root /absolute/path/to/that/folder`, or open
-   **Settings → Data and controls**, choose **Browse folders**, select the
-   folder and choose **Use this folder**.
-3. Choose **Inspect folder**. The status line names every required file that
+2. Start the client with `--asset-root /absolute/path/to/that/folder`, or
+   choose **Locate game…** on the Home screen (or in
+   **Settings → Data and controls**) and select the game's `.exe` file in
+   that folder. You can also type the folder path and choose
+   **Inspect folder**.
+3. The folder is inspected. The status line names every required file that
    is missing, unreadable or damaged; a folder that cannot be opened reports an
    error and keeps the previous listing.
 4. If menus appear without the original artwork, retry the artwork import from

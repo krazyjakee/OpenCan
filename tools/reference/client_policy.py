@@ -44,8 +44,8 @@ DEPENDENCIES = {
     },
 }
 # Native UI owns window/input, GPU presentation, local system font reads,
-# clipboard and native accessibility. No executable launch/network/game rule
-# capability is added. The simulation and CPU rendering crates stay pure.
+# clipboard, native accessibility and a file dialog. No game-executable
+# launch, network or game-rule capability is added. The simulation and CPU rendering crates stay pure.
 DEPENDENCIES["w2-ui"] = {
     "accesskit": "=0.24.1",
     "accesskit_winit": "=0.32.2",
@@ -54,6 +54,11 @@ DEPENDENCIES["w2-ui"] = {
     "pollster": "=0.4.0",
     "ab_glyph": "=0.2.32",
     "arboard": {"version": "=3.6.1", "default-features": False},
+    # Native open-file dialog for locating the game: Win32 IFileOpenDialog,
+    # AppKit NSOpenPanel or the xdg-desktop-portal FileChooser over D-Bus. When
+    # no portal is running, rfd itself falls back to the system `zenity`
+    # dialog. Only the chosen path is returned; nothing selected is executed.
+    "rfd": "=0.17.2",
 }
 # #96: already transitive through accesskit_winit. The native Windows host
 # applies UIA trees in callbacks and raises notifications between event pumps,

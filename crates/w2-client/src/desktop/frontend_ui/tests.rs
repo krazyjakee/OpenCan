@@ -55,6 +55,8 @@ pub(in crate::desktop) struct Harness {
     pub(in crate::desktop) viewport: ui::Vec2,
     /// Native scale reported for the root viewport; `None` leaves it unset.
     pub(in crate::desktop) native_pixels_per_point: Option<f32>,
+    /// Native file dialog outcome delivered with the next frame.
+    pub(in crate::desktop) file_dialog: Option<ui::FileDialogResult>,
 }
 
 impl Harness {
@@ -70,6 +72,7 @@ impl Harness {
             tree: None,
             viewport: ui::vec2(800.0, 600.0),
             native_pixels_per_point: None,
+            file_dialog: None,
         }
     }
 
@@ -102,6 +105,7 @@ impl Harness {
             time: Some(self.time),
             focused: true,
             events,
+            file_dialog: self.file_dialog.take(),
             ..Default::default()
         };
         if self.native_pixels_per_point.is_some() {

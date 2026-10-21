@@ -63,13 +63,17 @@ graphics files actually load. The status line then reports whether every
 required file is present and readable, and notes when the graphics archive
 differs from the tested English GOG release.
 
-To choose manually, open **Settings → Data and controls**. Type a path and
-choose **Inspect folder**, or choose **Browse folders**, move with **Up**, and
-finish with **Use this folder**. **Cancel** keeps the current folder.
+Until a folder is accepted, the Home screen offers only **Locate game…**,
+**Exit** and **Help**. **Locate game…** opens your system's file dialog: choose
+the game's `.exe` file (for example `FRONTEND.EXE`) and its folder is
+inspected. The executable is never opened or run. To type a path instead,
+expand **Type the folder path instead** on Home, or use
+**Settings → Data and controls**, and choose **Inspect folder**. Cancelling the
+dialog keeps the current folder.
 
 ## First offline match
 
-1. Start the client and confirm the data folder in **Settings**.
+1. Start the client and, if asked, choose **Locate game…** on the Home screen.
 2. From the Home screen choose **Play**, then **Local hotseat setup**. With no
    saved teams the client supplies **Player 1** and **Player 2**; an empty
    saved library offers **Create starter teams**.

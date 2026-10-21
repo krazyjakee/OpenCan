@@ -10,7 +10,6 @@ use w2_assets::{AssetInfo, AssetSource, DirectoryLimits, NativeDirectory};
 
 use crate::bank_catalogue::BankCatalogue;
 use crate::data_detection::{self, Discovery, Gate, Outcome};
-use crate::folder_browser::FolderSnapshot;
 use crate::legacy_inspection::{LegacyFileKind, LegacyInspection};
 use crate::match_scene::{SceneAnchor, WorldScene};
 use crate::preview::{ResourcePreview, decode_preview};
@@ -121,7 +120,6 @@ pub enum Inspection {
         input: AudioInput,
         info: AssetInfo,
     },
-    Folders(FolderSnapshot),
     Directory {
         source: Arc<NativeDirectory>,
         root: PathBuf,
@@ -707,14 +705,6 @@ impl SourceWorker {
                 source,
                 migrated,
             })
-        })
-    }
-
-    pub fn folders(&mut self, path: PathBuf) -> Result<(), String> {
-        self.start(move || {
-            crate::folder_browser::list_folders(&path)
-                .map(Inspection::Folders)
-                .string_err()
         })
     }
 
