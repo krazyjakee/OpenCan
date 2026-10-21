@@ -272,6 +272,7 @@ fn selected_external_bitmap_font_matches_all_retained_setup_advances_and_baselin
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn linux_discovery_checks_the_users_font_directories_before_the_system_ones() {
     let paths = linux_paths(Some("/home/player".into()), None, "sserife.fon");
@@ -316,6 +317,7 @@ fn system_raster_profile_reads_its_own_16_pixel_weight_700_face_and_not_the_dial
     assert_eq!(selection.source_size('a'), [5, 16]);
     assert!(selection.pixel('a', 4, 10) && !selection.pixel('a', 4, 15));
     // Discovery looks for the System file in the same directories.
+    #[cfg(target_os = "linux")]
     assert_eq!(
         linux_paths(Some("/home/player".into()), None, SYSTEM.file)[0],
         PathBuf::from("/home/player/.local/share/fonts/vgasys.fon")

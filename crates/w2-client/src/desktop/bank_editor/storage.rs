@@ -204,6 +204,15 @@ impl DesktopShell {
             _ => false,
         }
     }
+    /// A saved-library load superseded by a later edit or navigation is
+    /// started again when banks are next needed; otherwise the run would
+    /// continue without the user's saved banks.
+    pub(in crate::desktop) fn retry_cancelled_bank_load(&mut self) {
+        if matches!(self.bank_panel.pending, Some(Operation::Load)) {
+            self.bank_panel.pending = None;
+            self.bank_panel.initialized = false;
+        }
+    }
     pub(super) fn finish_bank_job_error(&mut self) {
         if self.bank_panel.pending.is_some() && !self.worker.busy() {
             if !self.bank_operation_current() {
