@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="docs/art/wormies-banner.svg" alt="Wormies: a modern port of Worms 2" width="720">
+  <img src="docs/art/opencan-banner.svg" alt="OpenCan: a modern port of Worms 2" width="720">
 </p>
 
-# Wormies
+# OpenCan
 
-A modern port of Worms 2 (1997), written in Rust. One desktop client covers
-the frontend, setup, hotseat and computer matches, missions, editors, action
-replay and networked play.
+A modern port of Worms 2 (1997), written in Rust, named for opening a can of
+worms. One desktop client covers the frontend, setup, hotseat and computer
+matches, missions, editors, action replay and networked play.
 
 > [!IMPORTANT]
-> **No copyrighted art or assets are in this repository.** Wormies is an
+> **No copyrighted art or assets are in this repository.** OpenCan is an
 > engine only. You need your own original copy of Worms 2: the client reads
 > the game data from your installation and does not work without it.
 
@@ -112,16 +112,16 @@ python3 tools/reference/doc_links.py
 
 ## Original game data and licences
 
-Wormies is not affiliated with or endorsed by Team17. Worms 2 and its data
+OpenCan is not affiliated with or endorsed by Team17. Worms 2 and its data
 belong to their rights holders.
 
 This repository and its releases contain no original binaries, artwork,
 audio, levels or decoded assets, and the release tools reject them. Everything
 you see and hear in a match comes from the copy of Worms 2 you point the client
-at. The only artwork here is the Wormies [logo](docs/art/wormies-banner.svg)
-and [icon](docs/art/wormies-icon.svg), which are original to this project.
+at. The only artwork here is the OpenCan [logo](docs/art/opencan-banner.svg)
+and [icon](docs/art/opencan-icon.svg), which are original to this project.
 
-The Wormies source code and artwork are released under the
+The OpenCan source code and artwork are released under the
 [MIT License](LICENSE).
 
 Every client package includes

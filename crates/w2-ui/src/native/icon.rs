@@ -1,5 +1,5 @@
-//! The Wormies window icon, drawn at startup from the shapes in
-//! `docs/art/wormies-icon.svg` so the client ships no image files.
+//! The OpenCan window icon, drawn at startup from the shapes in
+//! `docs/art/opencan-icon.svg` so the client ships no image files.
 
 /// Icon edge in pixels.
 pub(super) const SIZE: u32 = 64;

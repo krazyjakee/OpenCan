@@ -141,7 +141,7 @@ impl DesktopShell {
         ui.heading("Set up game data");
         ui.add(
             ui::Label::new(
-                "Wormies plays using your original Worms 2 data. Locate the game's .exe file to begin.",
+                "OpenCan plays using your original Worms 2 data. Locate the game's .exe file to begin.",
             )
             .wrap(),
         );

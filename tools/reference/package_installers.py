@@ -25,7 +25,7 @@ import release_policy
 
 FORMATS = {"deb": "linux", "rpm": "linux", "msi": "windows", "dmg": "macos"}
 PACKAGE = "worms2"
-TITLE = "Wormies"
+TITLE = "OpenCan"
 MAINTAINER = "Jake Cattrall <krazyjakee@gmail.com>"
 SUMMARY = "A modern port of Worms 2 (1997)"
 DESCRIPTION = ("One desktop client covers the frontend, hotseat and computer matches,\n"

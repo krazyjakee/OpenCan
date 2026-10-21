@@ -36,10 +36,11 @@ jobs:
               - '!**/*.md'
               - '!docs/**'
 
-  # The self-hosted `wormies` runners from #7 are back to GitHub-hosted until
-  # their VM is fixed: on 21 Oct their checkout took ~50 s and apt-get update
-  # over 15 minutes. To return, set `runs-on: [self-hosted, wormies]` and
-  # restore #7's rustup install and CARGO_TARGET_DIR steps.
+  # The self-hosted runners from #7 are back to GitHub-hosted until their VM
+  # is fixed: on 21 Oct their checkout took ~50 s and apt-get update over 15
+  # minutes. To return, label the runners `opencan`, set
+  # `runs-on: [self-hosted, opencan]` and restore #7's rustup install and
+  # CARGO_TARGET_DIR steps.
   rust:
     needs: changes
     # Runs unless the filter positively found a docs-only change.

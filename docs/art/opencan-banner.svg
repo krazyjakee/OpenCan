@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="title">
-  <title id="title">Wormies</title>
-  <!-- Original Wormies artwork. MIT licensed with the rest of the repository. -->
+  <title id="title">OpenCan</title>
+  <!-- Original OpenCan artwork. MIT licensed with the rest of the repository. -->
   <defs>
     <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffe680"/>
@@ -35,8 +35,11 @@
     </g>
   </g>
   <g font-family="'Arial Rounded MT Bold', 'Nunito', 'Verdana', sans-serif" font-weight="900">
-    <text x="392" y="208" font-size="168" fill="#1d1446" opacity="0.45" transform="translate(8 10)">Wormies</text>
-    <text x="392" y="208" font-size="168" fill="url(#word)" stroke="#7a3d00" stroke-width="6" paint-order="stroke">Wormies</text>
+    <!-- textLength pins the wordmark to the same width whichever font is found -->
+    <text x="392" y="208" font-size="160" textLength="700" lengthAdjust="spacingAndGlyphs"
+          fill="#1d1446" opacity="0.45" transform="translate(8 10)">OpenCan</text>
+    <text x="392" y="208" font-size="160" textLength="700" lengthAdjust="spacingAndGlyphs"
+          fill="url(#word)" stroke="#7a3d00" stroke-width="6" paint-order="stroke">OpenCan</text>
     <text x="398" y="262" font-size="34" font-weight="700" fill="#ffffff">A modern port of Worms 2</text>
   </g>
 </svg>
