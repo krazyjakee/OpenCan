@@ -364,6 +364,8 @@ impl DesktopShell {
             View::Home if !self.frontend_document_open() => None,
             View::Setup if self.menu_play_owns() => Some(Screen::Play),
             View::Multiplayer if self.menu_online_owns() => Some(Screen::Online),
+            // Missions: the original page lives in the Play view (missions.rs).
+            View::Play if self.menu_missions_owns() => Some(Screen::Missions),
             _ => return false,
         };
         if let Some(screen) = shell_screen
