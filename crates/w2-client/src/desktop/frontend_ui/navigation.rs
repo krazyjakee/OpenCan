@@ -361,7 +361,7 @@ impl DesktopShell {
                 || self.menu_panel.modal.is_some()
                 || self.menu_panel.about.open
                 || self.frontend_help_open()
-                || self.folder_browser_open
+                || self.game_pick_pending
             {
                 self.menu_panel.attract.idle_since = None;
                 return false;

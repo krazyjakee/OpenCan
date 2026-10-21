@@ -1,5 +1,6 @@
 //! Native event loop and GPU presentation. This layer owns no gameplay rules.
 use crate::*;
+mod file_dialog;
 mod icon;
 #[cfg(windows)]
 mod windows;
@@ -94,6 +95,7 @@ struct Host {
     modifiers: Modifiers,
     occluded: bool,
     clipboard: Option<arboard::Clipboard>,
+    file_dialog: file_dialog::FileDialog,
     /// Last pointer role applied to the current window; None forces a reapply.
     cursor: Option<CursorIcon>,
 }
@@ -131,6 +133,7 @@ pub fn run_native(_application_id: &str, options: NativeOptions, creator: AppCre
         modifiers: Modifiers::NONE,
         occluded: false,
         clipboard: arboard::Clipboard::new().ok(),
+        file_dialog: Default::default(),
     };
     #[cfg(windows)]
     windows::run(event_loop, &mut host)?;
@@ -237,6 +240,7 @@ impl Host {
         self.ctx.begin_ui_scale_surface([size.width, size.height]);
         let ppp = self.ctx.pixels_per_point();
         let mut input = self.input.take();
+        input.file_dialog = self.file_dialog.poll();
         crate::scale::reproject_queued_pointer_input(&mut input, previous_ppp, ppp);
         if self.pointer_present {
             input.events.push(Event::PointerMoved(logical_pointer(
@@ -317,6 +321,7 @@ impl Host {
                 }
                 ViewportCommand::Fullscreen(value) => window
                     .set_fullscreen(value.then_some(winit::window::Fullscreen::Borderless(None))),
+                ViewportCommand::PickFile(request) => self.file_dialog.open(&window, request),
             }
         }
         let render = &frame.render;

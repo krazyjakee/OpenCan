@@ -26,7 +26,6 @@ impl DesktopShell {
         }
         self.weapon_back = None;
         self.weapon_restore_focus = None;
-        self.folder_browser_open = false;
         self.worker.cancel();
         let previous = self.shell.view();
         if previous == View::Setup {
@@ -136,6 +135,23 @@ impl DesktopShell {
             ui.add(ui::Label::new(destination.description()).wrap());
             ui.add_space(ui.spacing().item_spacing.y * 3.0);
         });
+    }
+
+    pub(super) fn home_data_setup(&mut self, ui: &mut ui::Ui) {
+        ui.heading("Set up game data");
+        ui.add(
+            ui::Label::new(
+                "Wormies plays using your original Worms 2 data. Locate the game's .exe file to begin.",
+            )
+            .wrap(),
+        );
+        ui.add_space(ui.spacing().item_spacing.y * 4.0);
+        self.locate_game_button(ui, Some([240.0, 44.0]));
+        self.data_status(ui);
+        ui.collapsing("Type the folder path instead", |ui| {
+            self.data_path_entry(ui)
+        });
+        ui.add_space(ui.spacing().item_spacing.y * 4.0);
     }
 
     pub(super) fn home(&mut self, ui: &mut ui::Ui) {

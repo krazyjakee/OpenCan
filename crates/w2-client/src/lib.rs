@@ -12,7 +12,6 @@ mod data_detection;
 mod data_health;
 mod editor_history;
 pub mod fixed_step;
-pub mod folder_browser;
 pub mod frontend_cd;
 pub mod frontend_menu;
 pub mod hotseat_match;
