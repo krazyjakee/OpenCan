@@ -531,24 +531,6 @@ impl DesktopShell {
         }
     }
 
-    /// Screens that are not ported yet hand over to their original view.
-    fn menu_placeholder(&mut self, kit: &mut Kit, area: Rect, screen: Screen) {
-        let painter = kit.painter();
-        let rect = Rect::from_center_size(
-            area.center(),
-            vec2(area.width().min(40.0 * kit.rem), 12.0 * kit.rem),
-        );
-        let inner = kit.panel(rect, Some(screen.crumb()), 3);
-        theme::paragraph(
-            &painter,
-            inner.min,
-            inner.width(),
-            "This screen is on its way.",
-            1.0 * kit.rem,
-            theme::INK,
-        );
-    }
-
     /// Open a screen from the hub. Play and Online enter the shell's own
     /// views (Setup, Multiplayer), drawn here once those screens own them.
     fn menu_open(&mut self, kit: &mut Kit, screen: Screen) {

@@ -68,10 +68,6 @@ impl Anim {
             theme::ease_out(raw)
         }
     }
-
-    pub fn animating(&self) -> bool {
-        false
-    }
 }
 
 /// Everything a screen needs to draw one frame.
@@ -221,10 +217,6 @@ impl Kit<'_> {
             tint,
         );
         Some(at)
-    }
-
-    pub fn has_art(&self, name: &str) -> bool {
-        self.art.get(name).is_some()
     }
 
     /// A crimson (or styled) button.

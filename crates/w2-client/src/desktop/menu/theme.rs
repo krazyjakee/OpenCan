@@ -21,9 +21,6 @@ pub const SKY: Color32 = Color32::from_rgb(0x0d, 0x16, 0x30);
 pub const WHITE: Color32 = Color32::from_rgb(0xff, 0xfa, 0xf0);
 pub const INPUT_BORDER: Color32 = Color32::from_rgb(0x9c, 0x74, 0x3d);
 pub const DIVIDER: Color32 = Color32::from_rgb(0xb7, 0x8d, 0x48);
-pub const PING_GOOD: Color32 = Color32::from_rgb(0x2e, 0x9b, 0x3a);
-pub const PING_FAIR: Color32 = Color32::from_rgb(0xd6, 0x73, 0x1f);
-pub const ONLINE: Color32 = Color32::from_rgb(0x61, 0xe3, 0x6b);
 pub const TEAM_COLOURS: [Color32; 6] = [
     Color32::from_rgb(0xe8, 0x31, 0x3f),
     Color32::from_rgb(0x2f, 0x7f, 0xe6),

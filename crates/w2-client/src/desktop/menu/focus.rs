@@ -29,12 +29,6 @@ pub enum Device {
     PlayStation,
 }
 
-impl Device {
-    pub fn is_pad(self) -> bool {
-        matches!(self, Self::Xbox | Self::PlayStation)
-    }
-}
-
 /// What the player asked for this frame, after focus movement.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Actions {
@@ -81,7 +75,6 @@ pub struct ItemState {
     pub gained: bool,
     /// Where a click landed, relative to the item (0..1), if clicked.
     pub click_at: Option<(f32, f32)>,
-    pub secondary: bool,
     pub enabled: bool,
 }
 

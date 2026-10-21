@@ -79,14 +79,6 @@ impl MenuArt {
         });
     }
 
-    pub fn ready(&self) -> bool {
-        self.loaded
-    }
-
-    pub fn pending(&self) -> bool {
-        self.receiver.is_some()
-    }
-
     /// Upload finished results. Call every frame.
     pub fn poll(&mut self, ctx: &ui::Context) {
         let Some(receiver) = &self.receiver else {
