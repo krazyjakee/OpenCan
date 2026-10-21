@@ -39,6 +39,19 @@ impl Frame {
             })
     }
 
+    /// The focused control's semantic name, for failure messages.
+    fn focus_label(&self) -> String {
+        if let Some(label) = self.info.as_ref().and_then(|info| info.label.clone()) {
+            return label;
+        }
+        self.tree
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == self.tree.focus)
+            .and_then(|(_, node)| node.label().map(str::to_owned))
+            .unwrap_or_else(|| format!("{:?}", self.focus))
+    }
+
     pub fn visible(&self) -> bool {
         self.response.as_ref().is_some_and(|response| {
             response.has_focus()
@@ -191,7 +204,9 @@ impl Harness {
         matches: impl Fn(&Frame) -> bool,
     ) -> Frame {
         let mut frame = self.settle(desktop);
+        let mut seen = Vec::new();
         for _ in 0..128 {
+            seen.push(frame.focus_label());
             if matches(&frame) {
                 assert!(
                     frame.visible(),
@@ -205,12 +220,15 @@ impl Harness {
             self.key(desktop, ui::Key::Tab);
             frame = self.settle(desktop);
         }
+        seen.dedup();
+        let painted: Vec<_> = frame.labels.iter().map(|(text, _, _)| text).collect();
         panic!(
-            "actual root cannot focus {description} in {:?} at {:?}/{}x{}",
+            "actual root cannot focus {description} in {:?} at {:?}/{}x{}; Tab focused {seen:?}; painted {painted:?}; data message {:?}",
             desktop.shell.view(),
             self.window,
             self.zoom,
-            self.native_scale
+            self.native_scale,
+            desktop.data_message
         );
     }
 
