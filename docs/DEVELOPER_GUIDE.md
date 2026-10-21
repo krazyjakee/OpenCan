@@ -16,8 +16,10 @@ Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), and the
 - **Windows.** Install Rust with `rustup-init.exe` and accept its default
   `x86_64-pc-windows-msvc` host; it offers the Visual Studio Build Tools, whose
   linker and Windows SDK are the only native requirement. No other C compiler
-  or system library is needed, and every command in this guide works unchanged
-  (use `py -3` or `python` for `python3`). The `x86_64-pc-windows-gnu`
+  or system library is needed, and the build, Clippy, test and policy commands
+  in this guide work unchanged (use `py -3` or `python` for `python3`). The
+  release-tool unit tests model the Linux and macOS release hosts and run on
+  Linux only. The `x86_64-pc-windows-gnu`
   toolchain also builds. Clone with Git as usual: `.gitattributes` keeps LF
   line endings, which the policy and release checks compare byte for byte.
   Tests that need Unix symlinks or FIFOs are compiled out.
