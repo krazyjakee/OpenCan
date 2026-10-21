@@ -14,8 +14,7 @@ replay and networked play.
 > the game data from your installation and does not work without it.
 
 The port covers the original game, frontend, terrain generator and sound bank
-editor. The GOG launcher, installer, GOG integrations and bundled shims are
-out of scope.
+editor.
 
 ## What you need
 

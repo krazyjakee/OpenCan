@@ -8,11 +8,42 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to a pull request supersedes its running checks; main keeps every run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Pull requests that only change Markdown or docs/ skip the Rust jobs; the
+  # policy job still checks their links.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            rust:
+              - '!**/*.md'
+              - '!docs/**'
+
+  # The self-hosted `wormies` runners from #7 are back to GitHub-hosted until
+  # their VM is fixed: on 21 Oct their checkout took ~50 s and apt-get update
+  # over 15 minutes. To return, set `runs-on: [self-hosted, wormies]` and
+  # restore #7's rustup install and CARGO_TARGET_DIR steps.
   rust:
+    needs: changes
+    # Runs unless the filter positively found a docs-only change.
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -20,20 +51,32 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
       # rustup installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup show active-toolchain
+      # Restores compiled dependencies; only main saves, so pull requests
+      # cannot evict main's cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      # The ci profile (Cargo.toml) builds the workspace unoptimised and
+      # without debuginfo, about four times faster than dev.
+      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      - run: cargo test --locked --workspace --profile ci
 
   # Native Windows developer build: rustup's default MSVC host needs only the
   # runner's Visual Studio Build Tools, with no C compiler or system libraries.
   windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
       - run: rustup show active-toolchain
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
       # Report every Windows-only failure in one run.
-      - run: cargo test --locked --workspace --no-fail-fast
+      - run: cargo test --locked --workspace --profile ci --no-fail-fast
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

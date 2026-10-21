@@ -100,12 +100,15 @@ audio device. The first run still compiles the desktop dependencies.
 
 These are the checks CI runs (see `.github/workflows/ci.yml`). On Linux they
 need the system libraries listed above. CI also runs Clippy and the tests
-natively on Windows with the MSVC toolchain.
+natively on Windows with the MSVC toolchain. The `ci` profile is the dev
+profile without debuginfo or the optimised `w2-sim`, `w2-ui` and `w2-client`
+builds that the dev launch needs, so the workspace tests build about four times
+faster with the same assertions.
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+cargo test --locked --workspace --profile ci
 python3 -m unittest discover -s tools/reference/tests
 python3 tools/reference/client_policy.py
 python3 tools/reference/doc_links.py
