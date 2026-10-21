@@ -69,8 +69,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
       - run: cargo test --locked --workspace --profile ci
 
+  # Plain Python with no build cache; keeps the self-hosted slots for Rust.
   policy:
-    runs-on: [self-hosted, wormies]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
