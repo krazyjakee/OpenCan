@@ -13,6 +13,12 @@ pub(in crate::desktop::scheme_editor) struct SaveConfirmation {
     directory: Option<PathBuf>,
 }
 
+impl SaveConfirmation {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 impl DesktopShell {
     pub(super) fn cancel_original_scheme_save(&mut self) {
         if self.scheme_panel.frontend_save_wait.take().is_some()
@@ -110,7 +116,10 @@ impl DesktopShell {
         }
     }
 
-    fn submit_original_scheme_save(&mut self, request: SaveConfirmation) -> Result<(), String> {
+    pub(super) fn submit_original_scheme_save(
+        &mut self,
+        request: SaveConfirmation,
+    ) -> Result<(), String> {
         if !self.original_scheme_save_current(&request) {
             return Err(
                 "Scheme, name or source changed. Previous user scheme retained.".to_owned(),

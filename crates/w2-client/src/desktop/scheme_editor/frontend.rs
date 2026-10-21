@@ -12,6 +12,9 @@ mod options;
 
 mod weapons;
 
+/// The scheme editors as data, for the modern menu's Workshop.
+pub(in crate::desktop) mod modern;
+
 fn rect(origin: ui::Pos2, x: f32, y: f32, w: f32, h: f32) -> ui::Rect {
     ui::Rect::from_min_size(origin + ui::vec2(x, y), ui::vec2(w, h))
 }

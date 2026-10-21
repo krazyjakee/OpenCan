@@ -9,6 +9,9 @@ mod metadata;
 mod ownership;
 mod samples;
 
+/// The bank editor as data, for the modern menu's Workshop.
+pub(in crate::desktop) mod modern;
+
 #[derive(Default)]
 pub(super) struct OriginalBank {
     more: bool,

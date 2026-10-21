@@ -359,6 +359,8 @@ impl DesktopShell {
         {
             self.menu_enter(screen);
         }
+        // Workshop: an original-screen editor that went back resumes Home.
+        self.menu_workshop_resume();
         // Play and Online draw views the shell owns; the rest stack on Home.
         let shell_screen = match self.shell.view() {
             View::Home if !self.frontend_document_open() => None,
@@ -366,6 +368,8 @@ impl DesktopShell {
             View::Multiplayer if self.menu_online_owns() => Some(Screen::Online),
             // Missions: the original page lives in the Play view (missions.rs).
             View::Play if self.menu_missions_owns() => Some(Screen::Missions),
+            // Workshop: its editor modals draw over the shell's Library features.
+            View::LibraryFeature(kind) if self.menu_workshop_owns(kind) => Some(Screen::Workshop),
             _ => return false,
         };
         if let Some(screen) = shell_screen

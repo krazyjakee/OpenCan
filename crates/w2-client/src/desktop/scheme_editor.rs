@@ -9,6 +9,7 @@ use w2_formats::weapon_scheme::WeaponWordId;
 mod frontend;
 mod navigation;
 mod storage;
+pub(in crate::desktop) use frontend::modern as modern_schemes;
 
 #[derive(Default)]
 pub(super) struct SchemePanel {

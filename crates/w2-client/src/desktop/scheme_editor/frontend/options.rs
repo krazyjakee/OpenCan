@@ -183,6 +183,53 @@ const CAPTIONS: [u16; 32] = [
     2068, 0, 2083, 0, 2088, 2091, 2094, 0, 0, 2078, 0, 0, 0,
 ];
 
+/// Dialog154's group boxes: units, caption ID and English fallback.
+const GROUPS: [([i32; 4], u16, &str); 7] = [
+    ([8, 6, 184, 154], 2086, "Weapons menu"),
+    ([8, 165, 184, 194], 2244, "Timing"),
+    ([8, 363, 184, 103], 2043, "Land mines"),
+    ([199, 6, 184, 192], 2069, "General options"),
+    ([199, 203, 184, 80], 2058, "Sudden death"),
+    ([199, 288, 184, 88], 2061, "Action replays"),
+    ([199, 380, 184, 86], 2051, "Environment"),
+];
+
+/// The option words inside each dialog154 group box, top to bottom, with
+/// the group's caption ID and English fallback (the modern menu's layout).
+pub(super) fn option_group_words() -> Vec<(u16, &'static str, Vec<usize>)> {
+    GROUPS
+        .iter()
+        .map(|(units, id, fallback)| {
+            let mut words: Vec<usize> = OPTION_CONTROLS
+                .iter()
+                .map(|control| control.word)
+                .filter(|word| {
+                    let [x, y, ..] = FIELDS[*word].input;
+                    (units[0]..units[0] + units[2]).contains(&x)
+                        && (units[1]..units[1] + units[3]).contains(&y)
+                })
+                .collect();
+            words.sort_by_key(|word| {
+                let field = FIELDS[*word];
+                (
+                    field.label.map_or(field.input[1], |label| label[1]),
+                    field.input[0],
+                )
+            });
+            (*id, *fallback, words)
+        })
+        .collect()
+}
+
+/// The resource string captioning `word` (checkboxes caption themselves).
+pub(super) fn caption_id(word: usize, control_id: u16) -> u16 {
+    if CAPTIONS[word] == 0 {
+        control_id
+    } else {
+        CAPTIONS[word]
+    }
+}
+
 ///458284 formats the full signed value and chooses the original singular/
 ///plural resource. The external word remains presentation-only.
 pub(super) fn option_readout(
@@ -224,15 +271,7 @@ impl DesktopShell {
             origin,
         );
         layout.apply_font(ui);
-        for (units, id, fallback) in [
-            ([8, 6, 184, 154], 2086, "Weapons menu"),
-            ([8, 165, 184, 194], 2244, "Timing"),
-            ([8, 363, 184, 103], 2043, "Land mines"),
-            ([199, 6, 184, 192], 2069, "General options"),
-            ([199, 203, 184, 80], 2058, "Sudden death"),
-            ([199, 288, 184, 88], 2061, "Action replays"),
-            ([199, 380, 184, 86], 2051, "Environment"),
-        ] {
+        for (units, id, fallback) in GROUPS {
             let title = self.menu_panel.original_string(id).unwrap_or(fallback);
             dialog_layout::group(ui, layout.control(u32::from(id), units), title);
         }
@@ -458,7 +497,7 @@ impl DesktopShell {
     }
 }
 
-fn option_choice(word: usize, value: i32) -> Option<&'static str> {
+pub(super) fn option_choice(word: usize, value: i32) -> Option<&'static str> {
     if word == 31 {
         return match value {
             0 => Some("Mines"),
