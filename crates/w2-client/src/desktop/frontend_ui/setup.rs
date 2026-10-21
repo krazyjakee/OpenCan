@@ -4,6 +4,8 @@ use super::*;
 use crate::scheme_library::SchemeKind;
 use w2_app::ProfileId;
 mod list_layout;
+// The modern Play screen's view of this Setup.
+pub(in crate::desktop) mod modern;
 
 #[derive(Default)]
 pub(super) struct SetupPanel {
