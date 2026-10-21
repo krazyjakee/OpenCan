@@ -2,7 +2,7 @@
 //! Child deadlines ensure a FIFO regression fails without hanging the suite.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -84,6 +84,7 @@ mod unix {
     use super::*;
     use std::os::unix::fs::{FileTypeExt, MetadataExt, symlink};
     use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
 
     // Identity, permissions, link count, size and write/change timestamps.
     // Access timestamps are irrelevant to whether inspection mutates a node.

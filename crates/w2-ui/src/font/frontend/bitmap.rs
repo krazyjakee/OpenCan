@@ -255,7 +255,7 @@ fn known_paths(file: &str) -> Vec<PathBuf> {
 /// The user's own font directories (XDG data home, else ~/.local/share, then
 /// the legacy ~/.fonts) precede the system ones, in fontconfig's order.
 /// Relative environment values are ignored rather than resolved.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn linux_paths(home: Option<PathBuf>, data_home: Option<PathBuf>, file: &str) -> Vec<PathBuf> {
     let home = home.filter(|path| path.is_absolute());
     let data_home = data_home
