@@ -758,7 +758,9 @@ fn text_run_bounds_use_logical_coordinates_at_enlarged_interface_scale() {
     let output = context.run_ui(raw(vec![]), |ui| {
         ui.add(TextEdit::singleline(&mut value).id(id));
     });
-    let text = text_shape(&output, &value).1.visual_bounding_rect();
+    // Logical layout, not ink: glyph overhang depends on the installed font.
+    let shape = text_shape(&output, &value).1;
+    let text = shape.galley.rect.translate(shape.pos.to_vec2());
     let bounds = node(&output, id.with(("text-run", 0_usize)))
         .bounds()
         .unwrap();

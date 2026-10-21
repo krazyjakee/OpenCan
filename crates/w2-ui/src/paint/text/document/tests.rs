@@ -404,6 +404,14 @@ fn fs40_blank_line_and_group_restoration_keep_the_final_empty_paragraph_terminal
     assert_eq!(galley.rows[2].characters, 7..7);
     let small = row_height(8.0);
     let fs40 = row_height(20.0);
+    eprintln!(
+        "rows (top, height): {:?}; expected small {small}, fs40 {fs40}",
+        galley
+            .rows
+            .iter()
+            .map(|row| (row.top, row.height))
+            .collect::<Vec<_>>()
+    );
     for (row, (top, height)) in
         galley
             .rows
