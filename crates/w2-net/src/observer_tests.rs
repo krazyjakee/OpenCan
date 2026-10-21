@@ -58,10 +58,8 @@ fn a_spectator_follows_host_batches_without_readying_framing_or_being_awaited() 
         };
         let left = peers[0].make_frame(Some(owner), vec![vec![tick]]).unwrap();
         let right = peers[1].make_frame(None, Vec::new()).unwrap();
-        peers[0]
-            .queue_frame(PeerId(20), right, Some(owner))
-            .unwrap();
-        peers[0].queue_frame(PeerId(10), left, Some(owner)).unwrap();
+        peers[0].queue_frame(PeerId(20), right).unwrap();
+        peers[0].queue_frame(PeerId(10), left).unwrap();
         let batch = peers[0].prepare_tick().unwrap();
         // Only the host can advance a spectator.
         assert!(spectator.acknowledge_tick(PeerId(20), &batch).is_err());

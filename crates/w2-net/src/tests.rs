@@ -70,18 +70,10 @@ fn host_orders_complete_delayed_frames_independently_of_arrival_or_presentation_
         for _ in 0..17 {
             assert_eq!(peers[0].checkpoint_digest(), peers[1].checkpoint_digest());
         }
-        peers[0]
-            .queue_frame(PeerId(20), right.clone(), Some(owner()))
-            .unwrap();
-        peers[0]
-            .queue_frame(PeerId(10), left.clone(), Some(owner()))
-            .unwrap();
-        alternative_host
-            .queue_frame(PeerId(10), left, Some(owner()))
-            .unwrap();
-        alternative_host
-            .queue_frame(PeerId(20), right, Some(owner()))
-            .unwrap();
+        peers[0].queue_frame(PeerId(20), right.clone()).unwrap();
+        peers[0].queue_frame(PeerId(10), left.clone()).unwrap();
+        alternative_host.queue_frame(PeerId(10), left).unwrap();
+        alternative_host.queue_frame(PeerId(20), right).unwrap();
         let batch = peers[0].prepare_tick().unwrap();
         assert_eq!(batch, alternative_host.prepare_tick().unwrap());
         if tick < 2 {
@@ -108,40 +100,27 @@ fn malformed_spoofed_out_of_turn_duplicate_and_out_of_window_frames_never_mutate
     let frame = host.make_frame(Some(owner()), vec![vec![1, 0]]).unwrap();
     let before = host.clone();
     assert_eq!(
-        host.queue_frame(PeerId(20), frame.clone(), Some(owner())),
+        host.queue_frame(PeerId(20), frame.clone()),
         Err(Error::UnauthenticatedPeer)
     );
     assert_eq!(host, before);
     let mut wrong = frame.clone();
     wrong.owner.as_mut().unwrap().team = 2;
-    assert_eq!(
-        host.queue_frame(PeerId(10), wrong, Some(owner())),
-        Err(Error::OutOfTurn)
-    );
+    assert_eq!(host.queue_frame(PeerId(10), wrong), Err(Error::OutOfTurn));
     assert_eq!(host, before);
     let mut wrong = frame.clone();
     wrong.actions[0] = vec![0; MAX_ACTION_BYTES + 1];
-    assert_eq!(
-        host.queue_frame(PeerId(10), wrong, Some(owner())),
-        Err(Error::Bounds)
-    );
+    assert_eq!(host.queue_frame(PeerId(10), wrong), Err(Error::Bounds));
     assert_eq!(host, before);
     let mut wrong = frame.clone();
     wrong.observed_tick = TickIndex(32);
     wrong.tick = TickIndex(32);
     wrong.sequence = 33;
-    assert_eq!(
-        host.queue_frame(PeerId(10), wrong, Some(owner())),
-        Err(Error::OutOfWindow)
-    );
+    assert_eq!(host.queue_frame(PeerId(10), wrong), Err(Error::OutOfWindow));
     assert_eq!(host, before);
-    host.queue_frame(PeerId(10), frame.clone(), Some(owner()))
-        .unwrap();
+    host.queue_frame(PeerId(10), frame.clone()).unwrap();
     let before = host.clone();
-    assert_eq!(
-        host.queue_frame(PeerId(10), frame, Some(owner())),
-        Err(Error::Duplicate)
-    );
+    assert_eq!(host.queue_frame(PeerId(10), frame), Err(Error::Duplicate));
     assert_eq!(host, before);
     assert_eq!(host.prepare_tick(), Err(Error::WaitingFor(PeerId(20))));
 }
@@ -152,9 +131,9 @@ fn peer_rejects_nonhost_malformed_order_and_duplicate_commits_before_advancement
     let f = peers[0]
         .make_frame(Some(owner()), vec![vec![1, 0]])
         .unwrap();
-    peers[0].queue_frame(PeerId(10), f, Some(owner())).unwrap();
+    peers[0].queue_frame(PeerId(10), f).unwrap();
     let f = peers[1].make_frame(None, vec![]).unwrap();
-    peers[0].queue_frame(PeerId(20), f, Some(owner())).unwrap();
+    peers[0].queue_frame(PeerId(20), f).unwrap();
     let batch = peers[0].prepare_tick().unwrap();
     let before = peers[1].clone();
     assert_eq!(
@@ -186,9 +165,7 @@ fn delay_requires_every_future_commit_and_late_or_rewritten_inputs_cannot_bypass
         .make_frame(Some(owner()), vec![vec![1, 0]])
         .unwrap();
     for frame in [original.clone(), peers[1].make_frame(None, vec![]).unwrap()] {
-        peers[0]
-            .queue_frame(frame.peer, frame, Some(owner()))
-            .unwrap();
+        peers[0].queue_frame(frame.peer, frame).unwrap();
     }
     let batch = peers[0].prepare_tick().unwrap();
     assert!(batch.work.command.is_empty());
@@ -200,7 +177,7 @@ fn delay_requires_every_future_commit_and_late_or_rewritten_inputs_cannot_bypass
     let mut late = original;
     late.actions[0][0] ^= 1;
     assert_eq!(
-        peers[0].queue_frame(PeerId(10), late, Some(owner())),
+        peers[0].queue_frame(PeerId(10), late),
         Err(Error::OutOfWindow)
     );
     assert_eq!(peers[0], before);
@@ -209,9 +186,7 @@ fn delay_requires_every_future_commit_and_late_or_rewritten_inputs_cannot_bypass
             peers[0].make_frame(None, vec![]).unwrap(),
             peers[1].make_frame(None, vec![]).unwrap(),
         ] {
-            peers[0]
-                .queue_frame(frame.peer, frame, Some(owner()))
-                .unwrap();
+            peers[0].queue_frame(frame.peer, frame).unwrap();
         }
         let batch = peers[0].prepare_tick().unwrap();
         if batch.work.tick == TickIndex(2) {
@@ -280,9 +255,7 @@ fn checkpoint_binds_agreed_future_bytes_but_excludes_uncommitted_packet_arrival(
                 .unwrap(),
         ];
         for frame in frames {
-            peers[0]
-                .queue_frame(frame.peer, frame, Some(owner()))
-                .unwrap();
+            peers[0].queue_frame(frame.peer, frame).unwrap();
             assert_eq!(peers[0].checkpoint_digest().unwrap(), initial);
         }
         let batch = peers[0].prepare_tick().unwrap();
@@ -334,13 +307,9 @@ fn wire_roundtrips_every_packet_and_rejects_every_truncation_trailing_version_an
     let frame = peers[0]
         .make_frame(Some(owner()), vec![vec![1, 0]])
         .unwrap();
-    peers[0]
-        .queue_frame(PeerId(10), frame.clone(), Some(owner()))
-        .unwrap();
+    peers[0].queue_frame(PeerId(10), frame.clone()).unwrap();
     let other = peers[1].make_frame(None, vec![]).unwrap();
-    peers[0]
-        .queue_frame(PeerId(20), other, Some(owner()))
-        .unwrap();
+    peers[0].queue_frame(PeerId(20), other).unwrap();
     let messages = [
         Message::Offer(c.clone()),
         Message::Ready(Ready {
@@ -420,4 +389,76 @@ fn finished_notice_is_bounded_versioned_metadata_without_commands() {
         .encode()
         .is_err()
     );
+}
+
+#[test]
+fn frames_sent_ahead_let_the_host_order_ticks_without_a_round_trip_each() {
+    let mut peers = started(2);
+    assert_eq!(
+        peers[1].make_frame_at(TickIndex(1), None, vec![]),
+        Err(Error::OutOfWindow)
+    );
+    assert_eq!(
+        peers[1].make_frame_at(TickIndex(FUTURE_TICKS), None, vec![]),
+        Err(Error::OutOfWindow)
+    );
+    // The joiner frames six open ticks before the host orders any of them.
+    for tick in 2..8 {
+        let frame = peers[1]
+            .make_frame_at(TickIndex(tick), None, vec![])
+            .unwrap();
+        peers[0].queue_frame(PeerId(20), frame).unwrap();
+    }
+    for _ in 0..6 {
+        let own = peers[0].make_frame(None, vec![]).unwrap();
+        peers[0].queue_frame(PeerId(10), own).unwrap();
+        let batch = peers[0].prepare_tick().unwrap();
+        for peer in &mut peers {
+            peer.acknowledge_tick(PeerId(10), &batch).unwrap();
+        }
+        // Frames queued ahead stay out of the shared session digest.
+        assert_eq!(peers[0].checkpoint_digest(), peers[1].checkpoint_digest());
+    }
+    let own = peers[0].make_frame(None, vec![]).unwrap();
+    peers[0].queue_frame(PeerId(10), own).unwrap();
+    assert_eq!(peers[0].prepare_tick(), Err(Error::WaitingFor(PeerId(20))));
+}
+
+#[test]
+fn a_departed_players_unagreed_frames_are_forgotten_so_it_frames_afresh() {
+    let mut peers = started(1);
+    for tick in 1..4 {
+        let frame = peers[1]
+            .make_frame_at(TickIndex(tick), None, vec![])
+            .unwrap();
+        peers[0].queue_frame(PeerId(20), frame).unwrap();
+    }
+    let own = peers[0].make_frame(None, vec![]).unwrap();
+    peers[0].queue_frame(PeerId(10), own).unwrap();
+    let batch = peers[0].prepare_tick().unwrap();
+    for peer in &mut peers {
+        peer.acknowledge_tick(PeerId(10), &batch).unwrap();
+    }
+    for action in [
+        SessionControl::PeerDisconnected {
+            peer: PeerId(20),
+            timeout: true,
+        },
+        SessionControl::PeerReconnected(PeerId(20)),
+    ] {
+        let control = peers[0].control_message(action).unwrap();
+        for peer in &mut peers {
+            peer.accept_control(PeerId(10), control).unwrap();
+        }
+        assert_eq!(peers[0].checkpoint_digest(), peers[1].checkpoint_digest());
+    }
+    // The agreed frame for tick 1 survives; ticks 2 and 3 are open again.
+    assert_eq!(peers[0].agreed_pending(), peers[1].agreed_pending());
+    assert_eq!(peers[0].agreed_pending().len(), 2);
+    for tick in 2..4 {
+        let frame = peers[1]
+            .make_frame_at(TickIndex(tick), None, vec![])
+            .unwrap();
+        peers[0].queue_frame(PeerId(20), frame).unwrap();
+    }
 }

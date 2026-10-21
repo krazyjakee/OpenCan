@@ -135,6 +135,15 @@ impl NetworkMatch {
         Ok(self.coordinator.accept_start(authenticated, start)?)
     }
     pub fn make_frame(&self, actions: &[w2_replay::Action]) -> Result<PeerFrame, NetworkError> {
+        self.make_frame_at(self.coordinator.first_open_tick()?, actions)
+    }
+    /// This player's frame for a later open `tick` (see
+    /// [`Coordinator::make_frame_at`]).
+    pub fn make_frame_at(
+        &self,
+        tick: w2_net::TickIndex,
+        actions: &[w2_replay::Action],
+    ) -> Result<PeerFrame, NetworkError> {
         if actions.len() > w2_net::MAX_ACTIONS {
             return Err(w2_net::Error::Bounds.into());
         }
@@ -146,7 +155,8 @@ impl NetworkMatch {
             checked_action(&packet)?;
             bytes.push(packet);
         }
-        Ok(self.coordinator.make_frame(
+        Ok(self.coordinator.make_frame_at(
+            tick,
             if actions.is_empty() {
                 None
             } else {
@@ -184,9 +194,7 @@ impl NetworkMatch {
         for action in &frame.actions {
             checked_action(action)?;
         }
-        Ok(self
-            .coordinator
-            .queue_frame(authenticated, frame, self.owner())?)
+        Ok(self.coordinator.queue_frame(authenticated, frame)?)
     }
     pub fn prepare_tick(&self) -> Result<TickBatch, NetworkError> {
         Ok(self.coordinator.prepare_tick()?)
