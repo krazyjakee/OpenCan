@@ -196,7 +196,7 @@ impl DesktopShell {
             self.menu_panel.paint_background(ui.painter(), 227, canvas.min);
             // These portable172 controls and their white diagnostic text lived
             // on the black backdrop below the original canvas. Retain that
-            // exact region/palette while extending only its surrounding art.
+            // exact region/palette below the single background image.
             ui.painter().rect_filled(
                 ui::Rect::from_min_max(canvas.left_bottom(), container.right_bottom()),
                 0.0,
