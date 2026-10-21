@@ -286,8 +286,12 @@ class VerificationTests(unittest.TestCase):
 class EnvironmentTests(unittest.TestCase):
     def test_cargo_environment_requires_one_job_and_remaps_paths(self):
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4"}):
+            # CI runs this suite on a hosted runner, which is exempt from the slot rule.
+            os.environ.pop("RUNNER_ENVIRONMENT", None)
             with self.assertRaisesRegex(ValueError, "CARGO_BUILD_JOBS=1"):
                 release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
+        with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4", "RUNNER_ENVIRONMENT": "github-hosted"}):
+            release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "1", "CARGO_HOME": "/cargo-home"}):
             env = release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
         self.assertEqual(env["CARGO_TARGET_DIR"], "/t")
