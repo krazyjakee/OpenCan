@@ -31,7 +31,7 @@ pub struct ViewportBuilder {
 impl Default for ViewportBuilder {
     fn default() -> Self {
         Self {
-            title: "Wormies".to_owned(),
+            title: "OpenCan".to_owned(),
             inner_size: [960.0, 720.0],
             min_inner_size: [480.0, 360.0],
         }

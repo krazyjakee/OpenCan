@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
-  <title id="title">Wormies</title>
-  <!-- Original Wormies artwork. MIT licensed with the rest of the repository. -->
+  <title id="title">OpenCan</title>
+  <!-- Original OpenCan artwork. MIT licensed with the rest of the repository. -->
   <defs>
     <clipPath id="tile">
       <rect width="512" height="512" rx="112"/>

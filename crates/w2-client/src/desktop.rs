@@ -669,7 +669,7 @@ impl DesktopShell {
         // Without game data, Home offers only the folder setup, Exit and Help.
         let needs_data = self.shell.view() == View::Home && self.source.is_none();
         if self.shell.view() != View::ScenePreview {
-            ui.heading("Wormies");
+            ui.heading("OpenCan");
             if !needs_data {
                 ui.label("Hotseat preview · original data required · networking unavailable");
             }
@@ -889,7 +889,7 @@ fn weapon_setting_label(field: w2_formats::weapon_scheme::WeaponControlField) ->
 pub fn run(asset_root: Option<String>) -> w2_ui::native::Result {
     let options = w2_ui::native::NativeOptions {
         viewport: ui::ViewportBuilder::default()
-            .with_title("Wormies")
+            .with_title("OpenCan")
             .with_inner_size([960.0, 720.0])
             .with_min_inner_size([480.0, 360.0]),
         renderer: w2_ui::native::Renderer::Wgpu,
