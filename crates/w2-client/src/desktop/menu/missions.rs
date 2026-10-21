@@ -260,7 +260,10 @@ impl DesktopShell {
             self.menu.missions.opened = true;
             self.menu.missions.synced = false;
             self.menu.missions.asked = 0;
-            if let Err(error) = self.menu_missions_enter() {
+            // Setup's one-human Go has already opened the owner for its team.
+            if !self.menu_missions_open()
+                && let Err(error) = self.menu_missions_enter()
+            {
                 self.menu.missions.notice = Some(error);
             }
         }
