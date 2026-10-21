@@ -28,6 +28,20 @@ impl DesktopShell {
                     .to_owned(),
             );
         }
+        self.roll_original_team_names(fields, worm)?;
+        self.team_panel.message =
+            "Random names chosen. Keep or save the team edits to accept them.".to_owned();
+        Ok(())
+    }
+
+    /// Draw names from the original random list into `fields` (the team name
+    /// and all eight worms, or one worm). Shared by the original form and the
+    /// modern Teams screen.
+    pub(in crate::desktop) fn roll_original_team_names(
+        &mut self,
+        fields: &mut TeamFields,
+        worm: Option<usize>,
+    ) -> Result<(), String> {
         if worm.is_some_and(|index| index >= 8) {
             return Err("Choose one of the eight stored worm names.".to_owned());
         }
@@ -48,8 +62,6 @@ impl DesktopShell {
             return Err("Another frontend action changed the random stream. Retry; your names are retained.".to_owned());
         }
         *fields = next;
-        self.team_panel.message =
-            "Random names chosen. Keep or save the team edits to accept them.".to_owned();
         Ok(())
     }
 

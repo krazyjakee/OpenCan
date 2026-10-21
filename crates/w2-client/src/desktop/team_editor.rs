@@ -8,6 +8,7 @@ use crate::team_library::{TeamEditor, TeamFields, TeamLibrary, display_narrow};
 pub(in crate::desktop) mod ai_games;
 mod competition;
 mod frontend;
+pub(in crate::desktop) mod menu_access;
 pub(super) mod rankings;
 mod starters;
 mod storage;
