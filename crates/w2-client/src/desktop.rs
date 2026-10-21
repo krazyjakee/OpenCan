@@ -74,7 +74,7 @@ pub struct DesktopShell {
     shell: Shell,
     menu_panel: frontend_ui::MenuPanel,
     /// The modern full-window menu.
-    menu: menu::MenuUi,
+    menu: Box<menu::MenuUi>,
     quick_start: quick_start::QuickStart,
     missions: missions::MissionUi,
     team_panel: team_editor::TeamPanel,
@@ -406,7 +406,7 @@ impl DesktopShell {
         let mut result = Self {
             shell: Shell::default(),
             menu_panel: frontend_ui::MenuPanel::default(),
-            menu: menu::MenuUi::default(),
+            menu: Box::default(),
             quick_start: quick_start::QuickStart::default(),
             missions: missions::MissionUi::default(),
             team_panel: team_editor::TeamPanel::default(),
