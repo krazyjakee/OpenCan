@@ -319,7 +319,8 @@ def msi(stage, version, base, workspace, wix=None):
     subprocess.run([str(tools / "candle.exe"), "-nologo", "-arch", "x64", str(source), "-out", str(obj)],
                    check=True)
     result = base.with_name(base.name + ".msi")
-    subprocess.run([str(tools / "light.exe"), "-nologo", str(obj), "-out", str(result)], check=True)
+    # -spdb: light otherwise leaves a .wixpdb beside the MSI, which is not a release file.
+    subprocess.run([str(tools / "light.exe"), "-nologo", "-spdb", str(obj), "-out", str(result)], check=True)
     return result
 
 
