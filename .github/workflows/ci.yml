@@ -36,40 +36,32 @@ jobs:
               - '!**/*.md'
               - '!docs/**'
 
-  # Linux jobs run on the project's self-hosted runners (myoung34 Ubuntu 22.04
-  # images labelled `wormies`), which keep CARGO_HOME and RUSTUP_HOME in
-  # persistent volumes. Windows stays on GitHub-hosted runners.
+  # The self-hosted `wormies` runners from #7 are back to GitHub-hosted until
+  # their VM is fixed: on 21 Oct their checkout took ~50 s and apt-get update
+  # over 15 minutes. To return, set `runs-on: [self-hosted, wormies]` and
+  # restore #7's rustup install and CARGO_TARGET_DIR steps.
   rust:
     needs: changes
     # Runs unless the filter positively found a docs-only change.
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
-    runs-on: [self-hosted, wormies]
-    env:
-      # Outside the workspace so checkout's clean keeps the build cache.
-      CARGO_TARGET_DIR: /tmp/runner/cargo-target
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # The client links ALSA (rodio) and udev (gilrs).
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
-      # The runner image has no Rust; install rustup into the cached CARGO_HOME.
-      - name: Install rustup
-        run: |
-          bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-          if [ ! -x "$bin/rustup" ]; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
-              sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
-          fi
-          echo "$bin" >> "$GITHUB_PATH"
-      # Installs the toolchain pinned in rust-toolchain.toml.
-      - run: rustup toolchain install
+      # rustup installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup show active-toolchain
+      # Restores compiled dependencies; only main saves, so pull requests
+      # cannot evict main's cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       # The ci profile (Cargo.toml) builds the workspace unoptimised and
       # without debuginfo, about four times faster than dev.
       - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
       - run: cargo test --locked --workspace --profile ci
 
-  # Plain Python with no build cache; keeps the self-hosted slots for Rust.
   policy:
     runs-on: ubuntu-24.04
     steps:
