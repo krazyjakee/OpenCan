@@ -106,6 +106,9 @@ pub(in crate::desktop) struct MenuAudio {
     lines: HashMap<Line, Arc<[u8]>>,
     last_line: Option<std::time::Instant>,
     pub muted: bool,
+    /// The menu's music is playing; cleared when a match or a preview takes
+    /// over the music channel, so the menu restarts it on return.
+    pub music_on: bool,
 }
 
 impl MenuAudio {
@@ -191,6 +194,28 @@ impl MenuAudio {
         if let Some(bytes) = self.lines.get(&line) {
             self.last_line = Some(now);
             play(service, AudioChannel::Speech, bytes.clone());
+        }
+    }
+}
+
+impl MenuAudio {
+    /// Loop the menu music (Track 03) on the music channel.
+    pub fn start_music<B: AudioBackend>(
+        &mut self,
+        service: &mut AudioService<B>,
+        path: &w2_assets::AssetPath,
+    ) {
+        self.music_on = true;
+        let Some(source) = &self.source else {
+            return;
+        };
+        let Ok(data) = source.read(path.as_str()) else {
+            return;
+        };
+        let bytes: Arc<[u8]> = Arc::from(data.bytes);
+        let length = bytes.len() as u64;
+        if let Ok(input) = AudioInput::new(Cursor::new(bytes), length, AudioFormat::Vorbis) {
+            let _ = service.replace_looped(AudioChannel::Music, input);
         }
     }
 }

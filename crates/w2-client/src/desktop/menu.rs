@@ -30,6 +30,12 @@ mod widgets;
 mod workshop;
 
 use focus::{Device, Nav};
+
+/// Pads are shown with Xbox glyphs; the platform layer does not name the pad.
+pub(super) const PAD: Device = Device::Xbox;
+
+/// The menu plays this music track while it is open.
+const MENU_TRACK: u8 = 3;
 use widgets::{Action, Anim, Cue, Kit, Toast};
 
 /// A modern menu screen. Depth 0 screens show the battlefield clearly;
@@ -160,7 +166,7 @@ pub(super) struct MenuUi {
     pub rumble: bool,
     /// Prompt clicked last frame, replayed as input this frame.
     prompt_click: Option<Action>,
-    last_screen: Option<Screen>,
+    pub last_screen: Option<Screen>,
     /// Navigation asked for while a screen draws, applied after it.
     requests: Vec<Request>,
     /// This frame's clock, readable while the core is lent to a screen.
@@ -358,10 +364,7 @@ impl DesktopShell {
             View::Home if !self.frontend_document_open() => None,
             View::Setup if self.menu_play_owns() => Some(Screen::Play),
             View::Multiplayer if self.menu_online_owns() => Some(Screen::Online),
-            _ => {
-                self.menu.last_screen = None;
-                return false;
-            }
+            _ => return false,
         };
         if let Some(screen) = shell_screen
             && self.menu.stack.last() != Some(&screen)
@@ -394,6 +397,12 @@ impl DesktopShell {
             self.menu.apply_requests();
         }
 
+        if self.menu.greeted
+            && !self.menu.audio.music_on
+            && let Ok(path) = self.music_track_path(MENU_TRACK)
+        {
+            self.menu.audio.start_music(&mut self.audio, &path);
+        }
         let screen_rect = ctx.content_rect();
         let rem = theme::rem_for(screen_rect, self.menu.menu_size);
         self.menu.core.nav.begin(&ctx);

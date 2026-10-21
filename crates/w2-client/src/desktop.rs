@@ -578,6 +578,8 @@ impl DesktopShell {
     }
 
     fn show_root_ui_contents(&mut self, ui: &mut ui::Ui) {
+        // Set again below only if the modern menu draws this frame.
+        self.menu.last_screen = None;
         self.video_detail.publish(ui.ctx());
         self.display_preferences.publish(ui.ctx());
         self.publish_comfort(ui.ctx());
@@ -595,6 +597,8 @@ impl DesktopShell {
                 .request_repaint_after(Duration::from_millis(milliseconds));
         }
         if matches!(self.shell.view(), View::Match | View::Results) {
+            // The match owns the music channel; the menu restarts its own after.
+            self.menu.audio.music_on = false;
             self.hotseat_ui(ui);
             return;
         }
