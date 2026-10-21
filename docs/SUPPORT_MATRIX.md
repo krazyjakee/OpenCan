@@ -44,7 +44,7 @@ refuses to compile for any target other than desktop Linux, Windows and macOS.
 | Missions | All 45 load, start, retry and replay; 42 have verified winning paths. Missions 20, 37 and 45 have not yet been completed in testing, and full progression through all three difficulty tracks is untested. |
 | Editors | Teams, options, weapons, terrain and sound banks. |
 | Accessibility | Keyboard-only play at 100% and 200% UI size; Orca on Linux. Windows and macOS screen readers are untested. |
-| Networking | Automated Linux tests over real localhost ENet, including two full desktop clients and a Noray service. Not play-tested on real networks; Windows and macOS transport untested. |
+| Networking | Automated localhost ENet and lobby tests on Linux and Windows. Noray and nohub are checked by hand only. Not play-tested on real networks; macOS untested. |
 | Action replay | Supported in matches; replays are kept in memory only. |
 | Audio and music | Real audio output on Linux, including startup with no audio device. Not yet checked by ear. |
 | Original data | The English GOG installation. Other editions and code pages are untested. |

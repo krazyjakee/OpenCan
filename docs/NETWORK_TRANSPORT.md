@@ -121,17 +121,17 @@ other multiplayer settings.
 
 ## Tests
 
-Automated tests run over real UDP and TCP on 127.0.0.1. They cover admission
-and message exchange on every channel, a fragmented message of exactly 16 KiB,
-oversize and rate-limit enforcement, version, full-session and silent-handshake
-refusals, reconnection after process loss, forged tickets, retirement after a
-deliberate leave, host close, Noray registration, punch-through, forced relay
-and unavailable, silent or malformed services. A two-peer match also runs its
-lockstep, hash and recovery messages over ENet: the joiner is cut off,
-reconnects by ticket, is rebuilt from a recovery snapshot and resumes with
-matching hashes.
+Automated tests run over real UDP on 127.0.0.1 in the Linux and Windows CI
+jobs. In the ENet test, a host and two joiners exchange reliable and
+unreliable messages. Three lobby tests run a host and a joiner over loopback.
+A joiner whose local game data differs is told before readiness, and nothing
+is sent. Host and joiner start in sync and reach identical results. A joiner
+that diverges is caught by hash reports, rebuilt from the agreed history, and
+resumes. The `w2-net` session protocol has its own tests for wire bounds,
+command ordering, desync detection and recovery, spectators, lobby messages
+and chat.
 
-The ignored test `real_noray_service_carries_punch_through_and_forced_relay`
-runs against a real Noray service when `W2_NORAY_REAL=HOST:TCP:REGISTRAR` is
-set. Only Linux has been tested; Windows and macOS use the same
-platform-neutral code and `std::net`.
+Noray and nohub have no automated tests. To check a Noray server by hand,
+send `register-host` on its TCP port and expect `set-oid` and `set-pid`.
+Then send the pid over UDP to the registrar port (8809) and expect `OK`.
+macOS is untested.
