@@ -373,6 +373,11 @@ impl DesktopShell {
                 .map(|store| comfort::ComfortStore::new(store.directory().to_path_buf()))
                 .transpose()
         }));
+        // The modern menu's own choices (menu size, live background, …).
+        result.configure_menu_preferences(
+            native_preview_preferences_store()
+                .map(|store| store.map(|store| store.directory().to_path_buf())),
+        );
         result.configure_multiplayer(native_preview_preferences_store().and_then(|store| {
             store
                 .map(|store| multiplayer::MultiplayerStore::new(store.directory().to_path_buf()))
@@ -571,6 +576,7 @@ impl w2_ui::native::App for DesktopShell {
 impl DesktopShell {
     fn show_root_ui(&mut self, ui: &mut ui::Ui) {
         self.poll_game_pick(ui.ctx());
+        self.sync_menu_preferences(ui.ctx());
         self.show_root_ui_contents(ui);
         //All pages, including data-only fallbacks and an artwork result that
         //arrives while327 is open, share the same final modal owner.
