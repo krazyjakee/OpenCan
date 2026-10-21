@@ -184,7 +184,7 @@ impl DesktopShell {
             200,
         );
         controls::resource_hint(ui, &response, self.menu_panel.original_string(248));
-        if response.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter)) {
+        if response.has_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter)) {
             input.say = true;
         }
         if controls::button(

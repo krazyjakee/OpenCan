@@ -827,7 +827,7 @@ impl DesktopShell {
         ui.visuals_mut().override_text_color = old_ink;
         layout.track(1109, &response);
         let entered = layout.default_button().unwrap_or(1) == 1
-            && response.lost_focus()
+            && response.has_focus()
             && ui.input(|input| input.key_pressed(ui::Key::Enter));
         let confirm = controls::button(
             ui,

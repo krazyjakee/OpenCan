@@ -291,7 +291,7 @@ impl DesktopShell {
         );
         layout.track(1194, &response);
         controls::resource_hint(ui, &response, self.menu_panel.original_string(248));
-        let say = response.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
+        let say = response.has_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
         let team_cue = layout.capture(ui, 1250, |ui| {
             between_team_list(ui, &self.menu_panel, layout.control(1250, roster), state)
         });

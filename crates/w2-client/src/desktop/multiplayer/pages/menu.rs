@@ -191,7 +191,7 @@ impl DesktopShell {
             true,
             32,
         );
-        let entered = field.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
+        let entered = field.has_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
         let by_code = Self::hinted_button(
             ui,
             at(origin, 158.0, 309.0, 80.0, 24.0),
@@ -383,7 +383,7 @@ impl DesktopShell {
             true,
             200,
         );
-        if entry.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter)) {
+        if entry.has_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter)) {
             let text = self.multiplayer.chat.clone();
             match self.say_in_room(&text) {
                 Ok(()) => self.multiplayer.chat.clear(),
@@ -495,7 +495,7 @@ impl DesktopShell {
             true,
             200,
         );
-        let entered = field.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
+        let entered = field.has_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
         let by_address = Self::hinted_button(
             ui,
             at(origin, 22.0, 320.0, 216.0, 24.0),

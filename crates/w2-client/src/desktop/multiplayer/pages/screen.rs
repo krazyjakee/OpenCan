@@ -83,9 +83,15 @@ impl DesktopShell {
         let pointer = ui.input(|input| input.pointer.hover_pos());
         let focus = ui.ctx().memory(|memory| memory.focused());
         let key = ui::Id::new("multiplayer-message-anchor");
+        // An activation may repeat the last message; it still holds hints.
+        let activated = ui.input(|input| {
+            input.pointer.any_click()
+                || input.key_pressed(ui::Key::Enter)
+                || input.key_pressed(ui::Key::Space)
+        });
         ui.ctx()
             .data_mut(|data| match data.get_temp::<Anchor>(key) {
-                Some((shown, at, focused)) if &shown == message => (
+                Some((shown, at, focused)) if &shown == message && !activated => (
                     match (at, pointer) {
                         (Some(at), Some(pointer)) => at.distance(pointer) > 4.0,
                         (at, pointer) => at.is_some() != pointer.is_some(),
@@ -94,7 +100,8 @@ impl DesktopShell {
                 ),
                 _ => {
                     data.insert_temp(key, (message.clone(), pointer, focus));
-                    (message.is_empty(), message.is_empty())
+                    let idle = message.is_empty() && !activated;
+                    (idle, idle)
                 }
             })
     }
