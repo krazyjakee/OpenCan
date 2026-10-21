@@ -157,6 +157,8 @@ impl DesktopShell {
         self.audio.stop(AudioChannel::Music);
         self.menu.settings.preview = None;
         let Some(track) = track else {
+            // The menu's own music returns after a preview.
+            self.menu.audio.music_on = false;
             return;
         };
         let result = (|| {

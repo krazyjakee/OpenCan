@@ -209,12 +209,16 @@ impl MenuAudio {
         let Some(source) = &self.source else {
             return;
         };
-        let Ok(data) = source.read(path.as_str()) else {
+        let Ok(stream) = source.open_stream(path.as_str(), w2_platform::audio::MAX_INPUT_BYTES) else {
             return;
         };
-        let bytes: Arc<[u8]> = Arc::from(data.bytes);
-        let length = bytes.len() as u64;
-        if let Ok(input) = AudioInput::new(Cursor::new(bytes), length, AudioFormat::Vorbis) {
+        let bytes = stream.info().bytes;
+        let format = if path.as_str().to_ascii_lowercase().ends_with(".wav") {
+            AudioFormat::Wav
+        } else {
+            AudioFormat::Vorbis
+        };
+        if let Ok(input) = AudioInput::new(stream, bytes, format) {
             let _ = service.replace_looped(AudioChannel::Music, input);
         }
     }

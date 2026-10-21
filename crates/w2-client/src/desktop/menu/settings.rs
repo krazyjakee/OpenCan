@@ -291,6 +291,7 @@ impl DesktopShell {
     fn leave_settings_page(&mut self) {
         if self.menu.settings.preview.take().is_some() {
             self.audio.stop(AudioChannel::Music);
+            self.menu.audio.music_on = false;
         }
         if self.menu.settings.capturing {
             self.game_input.cancel_capture();
