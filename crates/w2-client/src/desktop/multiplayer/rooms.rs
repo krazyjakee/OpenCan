@@ -112,7 +112,7 @@ impl DesktopShell {
         {
             return Err("Type a password for your room, or clear Password.".into());
         }
-        let noray = self.multiplayer.noray.trim().to_owned();
+        let noray = self.multiplayer.servers.relay.clone();
         let (transport, public) = self
             .multiplayer
             .transports
@@ -129,15 +129,14 @@ impl DesktopShell {
         if let Some(password) = &password {
             host.set_password(Some(password)).string_err()?;
         }
-        let service = self.multiplayer.service.trim().to_owned();
-        let advert = (!service.is_empty()).then(|| {
-            spawn_advert(
-                service,
-                public
-                    .clone()
-                    .unwrap_or_else(|| format!("enet://0.0.0.0:{port}")),
-            )
-        });
+        let (advert, _) = spawn_advert(
+            self.multiplayer.servers.lobby.clone(),
+            public
+                .clone()
+                .unwrap_or_else(|| format!("enet://0.0.0.0:{port}")),
+            false,
+        );
+        let advert = Some(advert);
         self.multiplayer.room = Some(RoomState {
             conn: RoomConn::Host(host),
             name: name.clone(),
@@ -260,18 +259,24 @@ impl DesktopShell {
 
     /// Keep the room told about the game this player hosts, if any.
     fn announce_to_room(&mut self) {
-        let game = self.multiplayer.advert_sent.as_ref().and_then(|advert| {
-            let address = self.multiplayer.hosted_address.clone()?;
-            Some(RoomGame {
-                host: HOST_PEER,
-                name: advert.listing.name.clone(),
-                address,
-                players: advert.listing.players,
-                capacity: advert.listing.capacity,
-                protected: advert.listing.protected,
-                open: advert.open,
-            })
-        });
+        let private = self.multiplayer.hosted_private;
+        let game = self
+            .multiplayer
+            .advert_sent
+            .as_ref()
+            .filter(|_| !private)
+            .and_then(|advert| {
+                let address = self.multiplayer.hosted_address.clone()?;
+                Some(RoomGame {
+                    host: HOST_PEER,
+                    name: advert.listing.name.clone(),
+                    address,
+                    players: advert.listing.players,
+                    capacity: advert.listing.capacity,
+                    protected: advert.listing.protected,
+                    open: advert.open,
+                })
+            });
         let Some(room) = &mut self.multiplayer.room else {
             return;
         };

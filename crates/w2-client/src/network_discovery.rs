@@ -480,6 +480,12 @@ impl NohubClient {
         self.ok(Line::request(name, "").param(lobby))
     }
 
+    /// Drop an owned lobby from listings; `join` still resolves it by id,
+    /// which makes the id a private game's join code.
+    pub fn hide(&mut self, lobby: &str) -> Result<(), DiscoveryError> {
+        self.ok(Line::request("lobby/hide", "").param(lobby))
+    }
+
     pub fn delete(&mut self, lobby: &str) -> Result<(), DiscoveryError> {
         self.ok(Line::request("lobby/delete", "").param(lobby))
     }

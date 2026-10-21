@@ -221,11 +221,20 @@ missions 20, 37 and 45 have not yet been completed in testing.
 
 Choose **Multiplayer** on the Home screen and enter a player name.
 
-- **Host.** Create a game directly on UDP (default port 27215) or through a
-  [Noray](https://github.com/foxssake/noray) service, which gives a `noray://`
-  address to share.
-- **Join.** Use `enet://IP:PORT` or `noray://SERVER/ID`. **Find games** asks
-  a lobby service for hosted games.
+- **Internet.** Games Available lists games from a
+  [nohub](https://github.com/foxssake/nohub) lobby service, and games connect
+  through a [Noray](https://github.com/foxssake/noray) relay, so nobody needs
+  to forward ports. **Quick Join** joins the fullest open game with a free
+  seat. **Create a Game** lists a public game. **Host Private Game** creates
+  an unlisted game, and its host sees a short join code with **Copy code**.
+  Friends type that code and choose **Join by Code**.
+- **Servers.** The game uses the project's hosted servers
+  (`noray.cattrall.games`) by default. **Servers…** on the Multiplayer page
+  sets your own lobby service and relay, and **Use defaults** restores the
+  hosted ones. With no relay, Internet games are hosted directly on UDP and
+  need a forwarded port.
+- **Lan.** Create a game directly on UDP (default port 27215), or join with
+  `enet://IP:PORT` or `noray://SERVER/ID`.
 - **Lobby.** Claim a team and mark ready; the host starts the match when every
   human team has a player. LAN games, rooms, passwords, spectators and players'
   own teams follow the original lobby.
