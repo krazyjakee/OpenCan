@@ -348,6 +348,9 @@ impl NorayHost {
 }
 
 impl SessionTransport for NorayHost {
+    fn round_trip_time(&self, peer: PeerId) -> Option<Duration> {
+        self.transport.round_trip_time(peer)
+    }
     fn local_peer(&self) -> Option<PeerId> {
         self.transport.local_peer()
     }

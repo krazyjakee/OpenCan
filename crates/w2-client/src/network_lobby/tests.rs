@@ -353,3 +353,27 @@ fn agree(
     );
     assert_eq!(host.session_digest(), guest.session_digest());
 }
+
+#[test]
+fn a_joiner_frames_ahead_so_the_host_orders_ticks_without_a_round_trip_each() {
+    let install = Install::new(|_| {});
+    let (_network, mut host, mut guest) = drivers(&install);
+    // Loopback reports no round trip, so the joiner leads by the margin alone.
+    guest.step(&[]).unwrap();
+    host.poll().unwrap();
+    let mut ticks = 0;
+    for _ in 0..6 {
+        host.step(&[]).unwrap();
+        ticks += host
+            .take_events()
+            .iter()
+            .filter(|event| matches!(event, SessionEvent::Tick(_)))
+            .count();
+    }
+    assert_eq!(
+        ticks, 4,
+        "the open tick and three more, from one joiner step"
+    );
+    guest.poll().unwrap();
+    agree(&host, &guest);
+}

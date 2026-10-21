@@ -406,7 +406,7 @@ impl Coordinator {
         if !self.forfeited.contains(&peer) {
             return Err(Error::UnauthenticatedPeer);
         }
-        self.frame_for(peer, owner, actions)
+        self.frame_for(peer, self.first_open_tick()?, owner, actions)
     }
     /// Each player supplies even an empty frame. Missing frames stall; local
     /// render rate, wall time and arrival order never manufacture simulation.
@@ -415,27 +415,51 @@ impl Coordinator {
         owner: Option<Owner>,
         actions: Vec<Vec<u8>>,
     ) -> Result<PeerFrame, Error> {
-        self.frame_for(self.local, owner, actions)
+        self.frame_for(self.local, self.first_open_tick()?, owner, actions)
     }
-    /// The running frame `peer` sends for the next delayed tick.
-    fn frame_for(
+    /// This player's frame for a later `tick` in the open window, sent ahead
+    /// so the host never waits a round trip per tick. `observed_tick` stays
+    /// `tick - input_delay`; the owner is whatever this peer last saw, and
+    /// the delivered tick rejects it as stale if the turn moved on.
+    pub fn make_frame_at(
         &self,
-        peer: PeerId,
+        tick: TickIndex,
         owner: Option<Owner>,
         actions: Vec<Vec<u8>>,
     ) -> Result<PeerFrame, Error> {
-        self.running()?;
-        let tick = TickIndex(
+        if tick < self.first_open_tick()? || tick.0.saturating_sub(self.next_tick.0) >= FUTURE_TICKS
+        {
+            return Err(Error::OutOfWindow);
+        }
+        self.frame_for(self.local, tick, owner, actions)
+    }
+    /// The earliest tick no batch has agreed yet: next_tick + input_delay.
+    pub fn first_open_tick(&self) -> Result<TickIndex, Error> {
+        Ok(TickIndex(
             self.next_tick
                 .0
                 .checked_add(u64::from(self.config.input_delay))
                 .ok_or(Error::Exhausted)?,
-        );
+        ))
+    }
+    /// The running frame `peer` sends for `tick`.
+    fn frame_for(
+        &self,
+        peer: PeerId,
+        tick: TickIndex,
+        owner: Option<Owner>,
+        actions: Vec<Vec<u8>>,
+    ) -> Result<PeerFrame, Error> {
+        self.running()?;
         let frame = PeerFrame {
             session: self.config.session,
             revision: self.config.revision,
             peer,
-            observed_tick: self.next_tick,
+            observed_tick: TickIndex(
+                tick.0
+                    .checked_sub(u64::from(self.config.input_delay))
+                    .ok_or(Error::Sequence)?,
+            ),
             tick,
             sequence: tick.0.checked_add(1).ok_or(Error::Exhausted)?,
             owner,
@@ -444,12 +468,10 @@ impl Coordinator {
         frame.shape(&self.config)?;
         Ok(frame)
     }
-    pub fn queue_frame(
-        &mut self,
-        authenticated: PeerId,
-        frame: PeerFrame,
-        current_owner: Option<Owner>,
-    ) -> Result<(), Error> {
+    /// Host: accept a frame for any tick not yet agreed, up to FUTURE_TICKS
+    /// ahead. Its owner is checked when its tick is delivered, not here: a
+    /// frame sent ahead may name a turn that has since ended.
+    pub fn queue_frame(&mut self, authenticated: PeerId, frame: PeerFrame) -> Result<(), Error> {
         if !self.is_host() {
             return Err(Error::HostOnly);
         }
@@ -461,14 +483,10 @@ impl Coordinator {
         if self.disconnected.contains(&authenticated) {
             return Err(Error::Disconnected);
         }
-        if frame.observed_tick != self.next_tick
-            || frame.tick < self.next_tick
+        if frame.tick < self.first_open_tick()?
             || frame.tick.0.saturating_sub(self.next_tick.0) >= FUTURE_TICKS
         {
             return Err(Error::OutOfWindow);
-        }
-        if !frame.actions.is_empty() && frame.owner != current_owner {
-            return Err(Error::OutOfTurn);
         }
         let key = (frame.tick, authenticated);
         if self.frames.contains_key(&key) {
@@ -489,12 +507,7 @@ impl Coordinator {
             return Err(Error::Paused);
         }
         let mut frames = Vec::new();
-        let future_tick = TickIndex(
-            self.next_tick
-                .0
-                .checked_add(u64::from(self.config.input_delay))
-                .ok_or(Error::Exhausted)?,
-        );
+        let future_tick = self.first_open_tick()?;
         let mut future = Vec::new();
         for peer in self.config.players() {
             future.push(
@@ -539,12 +552,7 @@ impl Coordinator {
         }
         self.next_tick.checked_next().ok_or(Error::Exhausted)?;
         let players: Vec<_> = self.config.players().collect();
-        let future_tick = TickIndex(
-            self.next_tick
-                .0
-                .checked_add(u64::from(self.config.input_delay))
-                .ok_or(Error::Exhausted)?,
-        );
+        let future_tick = self.first_open_tick()?;
         if batch.future.len() != players.len() {
             return Err(Error::NotReady);
         }
@@ -652,6 +660,7 @@ impl Coordinator {
                 } else {
                     self.disconnected.insert(peer);
                     self.paused = true;
+                    self.drop_unagreed(peer)?;
                 }
             }
             SessionControl::PeerDesynchronized { peer, tick } => {
@@ -663,6 +672,7 @@ impl Coordinator {
                 }
                 self.disconnected.insert(peer);
                 self.paused = true;
+                self.drop_unagreed(peer)?;
             }
             SessionControl::PeerReconnected(peer) => {
                 if peer == self.config.host || !self.disconnected.contains(&peer) {
@@ -676,6 +686,7 @@ impl Coordinator {
                 }
                 self.disconnected.remove(&peer);
                 self.forfeited.insert(peer);
+                self.drop_unagreed(peer)?;
             }
             SessionControl::End(reason) => {
                 self.phase = Phase::Ended(reason);
@@ -683,6 +694,16 @@ impl Coordinator {
             }
         }
         self.control_serial = message.serial;
+        Ok(())
+    }
+    /// Host: forget `peer`'s queued frames that no batch has agreed, so a
+    /// recovered peer (or the host framing a forfeit) starts afresh at the
+    /// first open tick. Replicas only hold agreed frames, so this is a no-op
+    /// there and the shared checkpoint digest is unchanged.
+    fn drop_unagreed(&mut self, peer: PeerId) -> Result<(), Error> {
+        let open = self.first_open_tick()?;
+        self.frames
+            .retain(|(tick, frame_peer), _| *frame_peer != peer || *tick < open);
         Ok(())
     }
     /// Trusted local transport/lifecycle observation, never a peer wire vote.

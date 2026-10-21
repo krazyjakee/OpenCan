@@ -20,7 +20,7 @@ fn step(peers: &mut [Coordinator]) -> TickBatch {
             peers[i].make_frame(None, vec![]).unwrap()
         };
         let peer = frame.peer;
-        peers[0].queue_frame(peer, frame, Some(owner())).unwrap();
+        peers[0].queue_frame(peer, frame).unwrap();
     }
     let batch = peers[0].prepare_tick().unwrap();
     for peer in peers.iter_mut() {

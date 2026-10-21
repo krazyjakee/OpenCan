@@ -46,6 +46,26 @@ impl From<TransportError> for DriverError {
 }
 
 /// Lockstep conditions that mean "not yet", not failure.
+/// A joiner keeps its frames this many ticks beyond one measured round trip
+/// ahead of the first open tick, covering both ends' poll and step cadence.
+const LEAD_MARGIN: u64 = 3;
+/// The lead (ticks) while the transport has no round-trip estimate.
+const UNKNOWN_RTT_LEAD: u64 = 8;
+
+/// How far past the first open tick a joiner sends frames. Without a lead
+/// every tick would wait a full round trip for the joiner's next frame, so
+/// the match ran at a fraction of real time. The host paces the match; its
+/// own frames need no lead.
+fn lead_ticks(rtt: Option<std::time::Duration>, input_delay: u8) -> u64 {
+    let lead = rtt.map_or(UNKNOWN_RTT_LEAD, |rtt| {
+        let step = crate::fixed_step::STEP_INTERVAL.as_millis();
+        u64::try_from(rtt.as_millis().div_ceil(step))
+            .unwrap_or(u64::MAX)
+            .saturating_add(LEAD_MARGIN)
+    });
+    lead.min(w2_net::FUTURE_TICKS - 1 - u64::from(input_delay))
+}
+
 fn waiting(error: &NetworkError) -> bool {
     matches!(
         error,
@@ -202,7 +222,7 @@ pub struct NetworkSessionDriver<T: SessionTransport> {
     readied: Vec<PeerId>,
     phase: Phase,
     events: Vec<SessionEvent>,
-    /// The tick this peer last submitted a frame for: one frame per tick.
+    /// The latest tick this peer has submitted a frame for: one per tick.
     framed: Option<TickIndex>,
     /// Host: the last tick framed for each forfeited player.
     forfeit_framed: Vec<(PeerId, TickIndex)>,
@@ -1039,44 +1059,62 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
         self.events.push(SessionEvent::Started);
     }
 
-    /// One local fixed step: submit this peer's frame for the current tick
-    /// (at most once per tick) and, on the host, order every tick whose frames
-    /// are complete. Returns whether the local frame was accepted; `false`
+    /// One local fixed step: submit this peer's frames for every open tick
+    /// it has not framed yet, up to its lead (see [`lead_ticks`]), and, on
+    /// the host, order every tick whose frames are complete. The actions ride
+    /// the first new frame. Returns whether any frame was accepted; `false`
     /// means keep the same input for the next step.
     pub fn step(&mut self, actions: &[w2_replay::Action]) -> Result<bool, DriverError> {
         let local = self.local;
         if self.assembler.is_some() {
             return Ok(false);
         }
+        let rtt = self.transport.round_trip_time(HOST_PEER);
         let Phase::Running(session) = &mut self.phase else {
             return Ok(false);
         };
         if session.desynchronized().is_some() && local != HOST_PEER {
             return Ok(false);
         }
-        let tick = session.coordinator().next_tick();
-        let player = session.coordinator().config().players().any(|p| p == local);
+        let coordinator = session.coordinator();
+        let player = coordinator.config().players().any(|p| p == local);
+        let lead = match local == HOST_PEER {
+            true => 0,
+            false => lead_ticks(rtt, coordinator.config().input_delay),
+        };
+        let first = coordinator.first_open_tick().map_err(NetworkError::from)?.0;
+        let mut frames = Vec::new();
+        if player {
+            let next = self
+                .framed
+                .map_or(first, |framed| (framed.0 + 1).max(first));
+            for tick in next..=first + lead {
+                let input = if frames.is_empty() { actions } else { &[] };
+                match session.make_frame_at(TickIndex(tick), input) {
+                    Ok(frame) => frames.push(frame),
+                    Err(error) if waiting(&error) => break,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
         let mut submitted = false;
-        if player && self.framed != Some(tick) {
-            let frame = match session.make_frame(actions) {
-                Ok(frame) => Some(frame),
-                Err(error) if waiting(&error) => None,
-                Err(error) => return Err(error.into()),
-            };
-            if let Some(frame) = frame {
-                if local == HOST_PEER {
-                    match session.queue_frame(HOST_PEER, frame) {
-                        Ok(()) => submitted = true,
-                        Err(error) if waiting(&error) => {}
-                        Err(error) => return Err(error.into()),
-                    }
-                } else {
-                    self.send(Some(HOST_PEER), &Message::Frame(frame))?;
-                    submitted = true;
+        if local == HOST_PEER {
+            for frame in frames {
+                let tick = frame.tick;
+                match session.queue_frame(HOST_PEER, frame) {
+                    Ok(()) => {}
+                    Err(error) if waiting(&error) => break,
+                    Err(error) => return Err(error.into()),
                 }
-                if submitted {
-                    self.framed = Some(tick);
-                }
+                self.framed = Some(tick);
+                submitted = true;
+            }
+        } else {
+            for frame in frames {
+                let tick = frame.tick;
+                self.send(Some(HOST_PEER), &Message::Frame(frame))?;
+                self.framed = Some(tick);
+                submitted = true;
             }
         }
         if local == HOST_PEER {

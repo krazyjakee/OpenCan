@@ -21,8 +21,9 @@ pub use w2_sim::{TickCommand, TickIndex};
 /// version 3 adds the PlayerUnavailable end reason; version 4 adds chat;
 /// version 5 changes the lobby's admission messages (#144) and adds players'
 /// own teams (#142) and the custom-terrain Setup recipe (#146); version 6
-/// adds players' Nation and the waiting-for-players list (#182).
-pub const PROTOCOL_VERSION: u16 = 7;
+/// adds players' Nation and the waiting-for-players list (#182); version 8
+/// lets players send frames ahead of the first open tick.
+pub const PROTOCOL_VERSION: u16 = 8;
 pub const MAX_PEERS: usize = 8;
 pub const MAX_TEAMS: usize = 6;
 pub const MAX_ASSETS: usize = 32;

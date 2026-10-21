@@ -1,7 +1,7 @@
 # Network session protocol
 
 `w2-net` defines the session protocol for multiplayer matches, currently
-version 7. It is this project's own protocol, not the original DirectPlay wire
+version 8. It is this project's own protocol, not the original DirectPlay wire
 format, so the client cannot play against the original executable. The crate is
 `no_std` and transport-independent: it has no sockets, asset reader, clock or
 process launcher. The [network transport](NETWORK_TRANSPORT.md) carries its
@@ -10,6 +10,14 @@ messages over ENet.
 The hosting player's client runs the same deterministic match as every peer
 and orders all authority. Matches advance in lockstep: every client simulates
 the same ordered commands and compares state hashes.
+
+Every player sends one frame per tick, empty or not, for a tick at least the
+input delay past the host's next tick. A joiner sends frames ahead of that by
+one measured round trip plus three ticks, so the host never waits a round trip
+per tick and the match keeps real time at any latency the 32-tick window
+covers. The host's own frames pace the match at 50 Hz. A frame's turn owner is
+checked when its tick is delivered: if the turn moved on meanwhile, every peer
+rejects that input the same way.
 
 ## Session identity
 
