@@ -161,9 +161,18 @@ pub(crate) struct MultiplayerState {
     name: String,
     address: String,
     port: String,
-    service: String,
-    /// Optional Noray server for hosting behind a router.
-    noray: String,
+    /// The Internet page's lobby service and relay, and the Servers
+    /// dialog editing them.
+    servers: servers::Servers,
+    servers_store: Option<servers::ServersStore>,
+    servers_draft: Option<servers::ServersDraft>,
+    /// Join by Code's text.
+    join_code: String,
+    /// The hosted game's lobby id, its join code, once the service lists it.
+    hosted_code: Option<String>,
+    code_updates: Option<Receiver<String>>,
+    /// The hosted game is unlisted: only its join code finds it.
+    hosted_private: bool,
     chat: String,
     message: String,
     /// The last completed network match, offered as a shared replay.
@@ -287,8 +296,13 @@ impl Default for MultiplayerState {
             name: String::new(),
             address: format!("enet://127.0.0.1:{DEFAULT_PORT}"),
             port: DEFAULT_PORT.to_string(),
-            service: String::new(),
-            noray: String::new(),
+            servers: servers::Servers::default(),
+            servers_store: None,
+            servers_draft: None,
+            join_code: String::new(),
+            hosted_code: None,
+            code_updates: None,
+            hosted_private: false,
             chat: String::new(),
             message: String::new(),
             last_replay: None,
@@ -366,9 +380,16 @@ fn session_id() -> SessionId {
 }
 
 /// List the game once its door first opens; afterwards a closed door locks
-/// the listing (the original red light) and an open one unlocks it.
-fn spawn_advert(service: String, address: String) -> Sender<Advert> {
+/// the listing (the original red light) and an open one unlocks it. A
+/// `hidden` listing is left out of the list. The receiver gets the listing's
+/// id, which is its join code.
+fn spawn_advert(
+    service: String,
+    address: String,
+    hidden: bool,
+) -> (Sender<Advert>, Receiver<String>) {
     let (sender, updates) = channel::<Advert>();
+    let (code_sender, code) = channel();
     std::thread::spawn(move || {
         let first = loop {
             match updates.recv() {
@@ -391,6 +412,11 @@ fn spawn_advert(service: String, address: String) -> Sender<Advert> {
         let Ok(listing) = client.create(&address, &first.listing) else {
             return;
         };
+        if hidden && client.hide(&listing.id).is_err() {
+            let _ = client.delete(&listing.id);
+            return;
+        }
+        let _ = code_sender.send(listing.id.clone());
         let mut locked = false;
         // Keep the session (and so the listing) open until the host stops.
         while let Ok(update) = updates.recv() {
@@ -406,7 +432,7 @@ fn spawn_advert(service: String, address: String) -> Sender<Advert> {
         }
         let _ = client.delete(&listing.id);
     });
-    sender
+    (sender, code)
 }
 
 impl DesktopShell {
@@ -433,6 +459,7 @@ impl DesktopShell {
                 return Ok(None);
             };
             self.user_storage_allowed(store.directory())?;
+            self.configure_servers(store.directory().to_path_buf());
             let saved = store.load();
             self.multiplayer.settings_store = Some(store);
             saved
@@ -504,7 +531,10 @@ impl DesktopShell {
         Ok((setup, skills))
     }
 
-    fn host_game(&mut self) -> Result<(), String> {
+    /// Create a game: on the Internet page through the relay and listed by
+    /// the lobby service, unless `private`, which lists it only by its join
+    /// code and opens the door at once; on the Lan page directly on the port.
+    fn host_game(&mut self, private: bool) -> Result<(), String> {
         let port: u16 = self
             .multiplayer
             .port
@@ -520,7 +550,12 @@ impl DesktopShell {
             return Err("Type a password for your game, or clear Password.".into());
         }
         let (setup, skills) = self.host_setup()?;
-        let noray = self.multiplayer.noray.trim().to_owned();
+        let internet = self.multiplayer.page == MenuPage::Internet;
+        let noray = if internet {
+            self.multiplayer.servers.relay.clone()
+        } else {
+            String::new()
+        };
         let (transport, public) = self
             .multiplayer
             .transports
@@ -541,16 +576,21 @@ impl DesktopShell {
         if let Some(password) = &self.multiplayer.create_password {
             host.set_password(Some(password)).string_err()?;
         }
-        let service = self.multiplayer.service.trim().to_owned();
-        // A game created inside a room is listed in that room only.
-        if !service.is_empty() && self.multiplayer.room.is_none() {
-            self.multiplayer.advert = Some(spawn_advert(
-                service,
+        // A game created inside a room is listed in that room only, unless
+        // it is private.
+        if internet && (private || self.multiplayer.room.is_none()) {
+            let (advert, code) = spawn_advert(
+                self.multiplayer.servers.lobby.clone(),
                 public
                     .clone()
                     .unwrap_or_else(|| format!("enet://0.0.0.0:{port}")),
-            ));
+                private,
+            );
+            self.multiplayer.advert = Some(advert);
+            self.multiplayer.code_updates = Some(code);
         }
+        self.multiplayer.hosted_private = private;
+        self.multiplayer.hosted_code = None;
         self.multiplayer.hosted_address = Some(
             public
                 .clone()
@@ -574,11 +614,13 @@ impl DesktopShell {
             ),
         };
         // A game hosted from the Lan page answers local-network searches.
-        if self.multiplayer.page == MenuPage::Lan
-            && noray.is_empty()
-            && let Some(note) = self.start_lan_beacon(port)
-        {
+        if !internet && let Some(note) = self.start_lan_beacon(port) {
             self.multiplayer.message = format!("{} {note}", self.multiplayer.message);
+        }
+        if private {
+            self.set_door_open(true)?;
+            self.multiplayer.message =
+                "Private game created. Its join code appears here in a moment.".into();
         }
         Ok(())
     }
@@ -622,11 +664,7 @@ impl DesktopShell {
     }
 
     fn find_games(&mut self) {
-        let service = self.multiplayer.service.trim().to_owned();
-        if service.is_empty() {
-            self.multiplayer.message = "Enter a lobby service address (host:port) first.".into();
-            return;
-        }
+        let service = self.multiplayer.servers.lobby.clone();
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let result = NohubClient::connect(&service)
@@ -639,7 +677,7 @@ impl DesktopShell {
     }
 
     fn join_listing(&mut self, lobby: String, room: bool) {
-        let service = self.multiplayer.service.trim().to_owned();
+        let service = self.multiplayer.servers.lobby.clone();
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let result = NohubClient::connect(&service)
@@ -649,6 +687,48 @@ impl DesktopShell {
         });
         self.multiplayer.discovery = Some(Discovery::Resolving(receiver, room));
         self.multiplayer.message = "Contacting the game…".into();
+    }
+
+    /// Join the listed game that `servers::quick_pick` chooses.
+    fn quick_join(&mut self) {
+        let service = self.multiplayer.servers.lobby.clone();
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = NohubClient::connect(&service)
+                .and_then(|mut client| {
+                    let listings = client.list()?;
+                    match servers::quick_pick(&listings) {
+                        Some(listing) => client.join(&listing.id).map(Some),
+                        None => Ok(None),
+                    }
+                })
+                .string_err()
+                .and_then(|address| {
+                    address.ok_or_else(|| {
+                        "No open games right now. Create one, or try again in a moment.".to_owned()
+                    })
+                });
+            let _ = sender.send(result);
+        });
+        self.multiplayer.discovery = Some(Discovery::Resolving(receiver, false));
+        self.multiplayer.message = "Looking for an open game…".into();
+    }
+
+    /// A join code is the game's lobby id, listed or not.
+    fn join_by_code(&mut self) {
+        let code = self.multiplayer.join_code.trim().to_owned();
+        if code.is_empty() {
+            self.multiplayer.message = "Type the join code the host gave you.".into();
+            return;
+        }
+        if !code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+        {
+            self.multiplayer.message = format!("\"{code}\" is not a join code.");
+            return;
+        }
+        self.join_listing(code, false);
     }
 
     fn leave_multiplayer(&mut self) {
@@ -682,6 +762,9 @@ impl DesktopShell {
         self.multiplayer.hosted_address = None;
         self.multiplayer.advert = None;
         self.multiplayer.advert_sent = None;
+        self.multiplayer.hosted_code = None;
+        self.multiplayer.code_updates = None;
+        self.multiplayer.hosted_private = false;
         self.multiplayer.lan.stop_hosting();
         self.multiplayer.verified = None;
         self.multiplayer.staged = None;
@@ -920,6 +1003,17 @@ impl DesktopShell {
     pub(super) fn multiplayer_logic(&mut self) {
         self.lan_logic();
         self.room_logic();
+        if let Some(code) = self
+            .multiplayer
+            .code_updates
+            .as_ref()
+            .and_then(|updates| updates.try_recv().ok())
+        {
+            self.multiplayer.message =
+                format!("Your join code is {code}. Friends type it under Join by Code.");
+            self.multiplayer.hosted_code = Some(code);
+            self.multiplayer.code_updates = None;
+        }
         if let Some(discovery) = &self.multiplayer.discovery {
             match discovery {
                 Discovery::Listing(receiver) => match receiver.try_recv() {
@@ -1139,6 +1233,7 @@ mod own_teams;
 mod pages;
 mod room;
 mod rooms;
+mod servers;
 mod settings;
 mod shared_replay;
 

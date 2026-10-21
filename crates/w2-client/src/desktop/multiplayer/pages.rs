@@ -1,7 +1,8 @@
 //! The original frontend's multiplayer dialogs (frontend.exe language 2057
 //! templates 402, 198, 203 and 205), laid out at their dialog-unit
-//! rectangles. Modern ENet/Noray/nohub settings, readiness and leaving sit in
-//! an explicit extension row below the original canvas.
+//! rectangles. Modern ENet/Noray/nohub settings, Quick Join, private games
+//! and join codes, readiness and leaving sit in an explicit extension row
+//! below the original canvas.
 //!
 //! Original flow: Multiplayer → 402 (Internet or Lan, IPX or TCP) → 198 (Games
 //! Available, Join A Game, In Lobby, Create a Game) → 203 for the host or 205
@@ -771,5 +772,6 @@ impl DesktopShell {
             |ui| self.multiplayer_extensions(ui),
         );
         self.connection_dialogs(ui.ctx());
+        self.servers_dialog(ui.ctx());
     }
 }

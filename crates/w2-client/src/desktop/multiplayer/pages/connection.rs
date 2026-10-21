@@ -150,6 +150,10 @@ impl DesktopShell {
             self.multiplayer.connection =
                 crate::desktop::multiplayer::settings::Connection::Internet;
             self.save_multiplayer_settings();
+            // List the games at once, as the original's service did.
+            if self.multiplayer.discovery.is_none() && !self.in_room() {
+                self.find_games();
+            }
         }
         if lan_clicked {
             self.multiplayer.page = MenuPage::Lan;

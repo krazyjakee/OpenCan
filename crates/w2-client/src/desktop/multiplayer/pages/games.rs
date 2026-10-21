@@ -206,7 +206,7 @@ impl DesktopShell {
         );
         layout.track(1192, &create);
         if create.clicked()
-            && let Err(error) = self.host_game()
+            && let Err(error) = self.host_game(false)
         {
             self.multiplayer.message = error;
         }

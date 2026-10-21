@@ -30,52 +30,32 @@ impl DesktopShell {
         match (&self.multiplayer.phase, self.multiplayer.page) {
             (Phase::Menu, MenuPage::Connection) => {
                 ui.label("Modern play uses UDP (ENet). IPX is not available.");
-                if ui.button("Change player name…").clicked() {
-                    self.multiplayer.name_prompt = Some((self.multiplayer.name.clone(), None));
-                }
-                self.verify_replay_row(ui);
-            }
-            (Phase::Menu, page) => {
                 ui.horizontal(|ui| {
-                    if page == MenuPage::Internet {
-                        let label = ui.label("Lobby service (host:port)");
-                        ui.add(
-                            ui::TextEdit::singleline(&mut self.multiplayer.service).char_limit(200),
-                        )
-                        .labelled_by(label.id);
-                        if ui
-                            .add_enabled(
-                                self.multiplayer.discovery.is_none(),
-                                ui::Button::new("Find games"),
-                            )
-                            .clicked()
-                        {
-                            self.find_games();
-                        }
-                    } else {
-                        let label = ui.label("Host address (enet://IP:PORT or noray://SERVER/ID)");
-                        ui.add(
-                            ui::TextEdit::singleline(&mut self.multiplayer.address).char_limit(200),
-                        )
-                        .labelled_by(label.id);
+                    if ui.button("Change player name…").clicked() {
+                        self.multiplayer.name_prompt = Some((self.multiplayer.name.clone(), None));
+                    }
+                    if ui.button("Servers…").clicked() {
+                        self.open_servers_dialog();
                     }
                 });
-                if page == MenuPage::Lan {
-                    self.lan_extension(ui);
-                } else {
-                    self.room_extension(ui);
-                }
+                self.verify_replay_row(ui);
+            }
+            (Phase::Menu, MenuPage::Internet) => self.internet_extension(ui),
+            (Phase::Menu, MenuPage::Lan) => {
+                ui.horizontal(|ui| {
+                    let label = ui.label("Host address (enet://IP:PORT or noray://SERVER/ID)");
+                    ui.add(ui::TextEdit::singleline(&mut self.multiplayer.address).char_limit(200))
+                        .labelled_by(label.id);
+                });
+                self.lan_extension(ui);
                 ui.horizontal(|ui| {
                     let label = ui.label("Port");
                     ui.add(ui::TextEdit::singleline(&mut self.multiplayer.port).char_limit(5))
                         .labelled_by(label.id);
-                    let label = ui.label("Noray server (optional, for hosting behind a router)");
-                    ui.add(ui::TextEdit::singleline(&mut self.multiplayer.noray).char_limit(200))
-                        .labelled_by(label.id);
+                    if ui.button("Change connection").clicked() {
+                        self.multiplayer.page = MenuPage::Connection;
+                    }
                 });
-                if ui.button("Change connection").clicked() {
-                    self.multiplayer.page = MenuPage::Connection;
-                }
             }
             (Phase::Lobby(_) | Phase::Starting { .. }, _) => {
                 let Some(LobbySummary {
@@ -114,7 +94,16 @@ impl DesktopShell {
                 let mut input = LobbyInput::default();
                 let can_save_replay = self.multiplayer.last_replay.is_some();
                 let mut save_replay = false;
+                let code = self.multiplayer.hosted_code.clone().filter(|_| host);
+                let mut copied = false;
                 ui.horizontal(|ui| {
+                    if let Some(code) = code {
+                        ui.label(format!("Join code: {code}"));
+                        if ui.button("Copy code").clicked() {
+                            ui.ctx().copy_text(code);
+                            copied = true;
+                        }
+                    }
                     if !host {
                         let mut checked = ready;
                         if ui
@@ -140,12 +129,80 @@ impl DesktopShell {
                 if save_replay {
                     self.save_shared_replay();
                 }
+                if copied {
+                    self.multiplayer.message = "Join code copied. Send it to your friends.".into();
+                }
                 if let Some(reason) = blocker {
                     ui.label(reason);
                 }
                 self.apply_lobby_input(input);
             }
             (Phase::Match { .. }, _) => {}
+        }
+    }
+
+    /// Quick Join, a private game and Join by Code, beside the original
+    /// Join A Game and Create a Game, which list publicly.
+    fn internet_extension(&mut self, ui: &mut ui::Ui) {
+        let idle = self.multiplayer.discovery.is_none();
+        let (mut quick, mut private, mut by_code, mut refresh, mut servers, mut change) =
+            (false, false, false, false, false, false);
+        ui.horizontal(|ui| {
+            quick = ui
+                .add_enabled(idle, ui::Button::new("Quick Join"))
+                .on_hover_text("Join the fullest open game that has a free seat.")
+                .clicked();
+            private = ui
+                .add_enabled(idle, ui::Button::new("Host Private Game"))
+                .on_hover_text("Create an unlisted game that friends join with its code.")
+                .clicked();
+            ui.separator();
+            let label = ui.label("Join code");
+            let field = ui
+                .add(
+                    ui::TextEdit::singleline(&mut self.multiplayer.join_code)
+                        .char_limit(32)
+                        .desired_width(90.0),
+                )
+                .labelled_by(label.id);
+            let enter = field.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter));
+            by_code = ui
+                .add_enabled(idle, ui::Button::new("Join by Code"))
+                .clicked()
+                || (idle && enter);
+        });
+        self.room_extension(ui);
+        let lobby = &self.multiplayer.servers.lobby;
+        let relay = match self.multiplayer.servers.relay.as_str() {
+            "" => "none, games are hosted directly",
+            relay => relay,
+        };
+        ui.horizontal(|ui| {
+            refresh = ui
+                .add_enabled(idle && !self.in_room(), ui::Button::new("Refresh games"))
+                .clicked();
+            servers = ui
+                .button("Servers…")
+                .on_hover_text(format!("Lobby service: {lobby}\nRelay: {relay}"))
+                .clicked();
+            change = ui.button("Change connection").clicked();
+        });
+        if quick {
+            self.quick_join();
+        } else if private {
+            if let Err(error) = self.host_game(true) {
+                self.multiplayer.message = error;
+            }
+        } else if by_code {
+            self.join_by_code();
+        } else if refresh {
+            self.find_games();
+        }
+        if servers {
+            self.open_servers_dialog();
+        }
+        if change {
+            self.multiplayer.page = MenuPage::Connection;
         }
     }
 }
