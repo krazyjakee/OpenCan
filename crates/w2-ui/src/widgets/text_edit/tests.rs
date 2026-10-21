@@ -764,8 +764,11 @@ fn text_run_bounds_use_logical_coordinates_at_enlarged_interface_scale() {
     let bounds = node(&output, id.with(("text-run", 0_usize)))
         .bounds()
         .unwrap();
-    assert!((bounds.width() - f64::from(text.width())).abs() < 0.5);
-    assert!((bounds.x0 - f64::from(text.min.x)).abs() < 0.5);
+    assert!(
+        (bounds.width() - f64::from(text.width())).abs() < 0.5
+            && (bounds.x0 - f64::from(text.min.x)).abs() < 0.5,
+        "text run {bounds:?}, painted text {text:?}"
+    );
 }
 
 #[test]

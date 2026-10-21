@@ -193,11 +193,9 @@ fn unicode_wrapping_cursor_and_selection_share_scalar_boundaries() {
     let selected = galley.selection_rects(0..4);
     assert_eq!(selected.len(), 3);
     assert!(
-        selected
-            .iter()
-            .all(|rect| {
-                (rect.height() - galley.line_height()).abs() < 0.001 && rect.width() > 0.0
-            }),
+        selected.iter().all(|rect| {
+            (rect.height() - galley.line_height()).abs() < 0.001 && rect.width() > 0.0
+        }),
         "selection rows {selected:?} for line height {}",
         galley.line_height()
     );

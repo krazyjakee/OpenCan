@@ -24,6 +24,7 @@ fn row_height(size: f32) -> f32 {
     crate::font::line_height(&FontId::proportional(size), false)
 }
 
+#[track_caller]
 fn close(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 0.001, "{actual} != {expected}");
 }
