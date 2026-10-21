@@ -2,6 +2,11 @@
 use super::*;
 
 impl DesktopShell {
+    /// Help or About is open over Home.
+    pub(in crate::desktop) fn frontend_document_open(&self) -> bool {
+        self.menu_panel.help.open || self.menu_panel.about.open
+    }
+
     pub(in crate::desktop) fn frontend_exit_pending(&self) -> bool {
         self.menu_panel.modal == Some(Action::Exit)
     }

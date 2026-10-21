@@ -58,6 +58,7 @@ mod terrain_editor;
 
 mod action_replay;
 mod frontend_ui;
+mod menu;
 pub mod hotseat;
 mod job_storage_acceptance;
 pub(crate) mod match_ui;
@@ -72,6 +73,8 @@ mod strike_setup;
 pub struct DesktopShell {
     shell: Shell,
     menu_panel: frontend_ui::MenuPanel,
+    /// The modern full-window menu.
+    menu: menu::MenuUi,
     quick_start: quick_start::QuickStart,
     missions: missions::MissionUi,
     team_panel: team_editor::TeamPanel,
@@ -398,6 +401,7 @@ impl DesktopShell {
         let mut result = Self {
             shell: Shell::default(),
             menu_panel: frontend_ui::MenuPanel::default(),
+            menu: menu::MenuUi::default(),
             quick_start: quick_start::QuickStart::default(),
             missions: missions::MissionUi::default(),
             team_panel: team_editor::TeamPanel::default(),
@@ -611,6 +615,9 @@ impl DesktopShell {
         }
         //Escape belongs to327 while it is open; it must not also navigate
         //the fallback Library/editor beneath the confirmation.
+        if !self.frontend_exit_pending() && self.modern_menu(ui) {
+            return;
+        }
         if !self.frontend_exit_pending() {
             self.route_shortcuts(ui.ctx());
         }

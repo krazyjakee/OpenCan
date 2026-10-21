@@ -20,6 +20,7 @@ pub use accesskit;
 pub use containers::*;
 pub use context::*;
 pub use font::frontend::FontRequest as FrontendFontRequest;
+pub use font::menu::{MenuFont, menu_font_files};
 pub use font::frontend::{
     FontRequest, FontResolutionError, FrontendFontResolution, frontend_half_points_to_pixels,
     frontend_text_diagnostic, frontend_twips_to_pixels, resolve_frontend_font,

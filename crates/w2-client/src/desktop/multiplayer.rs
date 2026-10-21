@@ -358,6 +358,11 @@ impl Default for MultiplayerState {
 }
 
 impl MultiplayerState {
+    /// The saved player name and nation, for the menu's profile chip.
+    pub(in crate::desktop) fn identity(&self) -> (&str, u8) {
+        (&self.name, self.nation)
+    }
+
     /// A network match (or its Results) currently owns the match view.
     pub(crate) fn in_match(&self) -> bool {
         matches!(self.phase, Phase::Match { .. })
@@ -487,6 +492,18 @@ impl DesktopShell {
                 self.multiplayer.message = format!("Multiplayer settings not loaded: {error}.");
             }
         }
+    }
+
+    /// The menu's player card: rename or change nation, saved at once.
+    pub(in crate::desktop) fn set_player_identity(&mut self, name: &str, nation: u8) {
+        let name = settings::player_name(name);
+        let nation = crate::network_lobby::valid_nation(nation);
+        if name == self.multiplayer.name && nation == self.multiplayer.nation {
+            return;
+        }
+        self.multiplayer.name = name;
+        self.multiplayer.nation = nation;
+        self.save_multiplayer_settings();
     }
 
     /// 0x40db23/0x453a70 store the edited name and the chosen connection.

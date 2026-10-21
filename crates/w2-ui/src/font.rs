@@ -3,6 +3,7 @@ use crate::{FontFamily, FontId};
 use ab_glyph::{Font, FontArc, GlyphId, ScaleFont};
 
 pub(crate) mod frontend;
+pub(crate) mod menu;
 use std::{fs::File, io::Read, sync::OnceLock};
 
 struct SystemFonts {
@@ -14,6 +15,9 @@ struct SystemFonts {
 static FONTS: OnceLock<Option<SystemFonts>> = OnceLock::new();
 
 pub(crate) fn font_for(id: &FontId, italic: bool) -> Option<&'static FontArc> {
+    if menu::is_menu(id) {
+        return menu::font_for(id);
+    }
     if matches!(&id.family, FontFamily::Name(_)) {
         return frontend::font_for(id);
     }

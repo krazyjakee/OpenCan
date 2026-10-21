@@ -10,7 +10,7 @@ mod editor_icons;
 pub(crate) mod image_lists;
 mod multiplayer_art;
 mod names;
-mod pe;
+pub(crate) mod pe;
 pub(crate) use pe::BitmapResources;
 mod results;
 mod startup;

@@ -91,6 +91,12 @@ impl TeamPanel {
         }
         Ok(())
     }
+    /// Teams in the loaded library, once it has loaded.
+    pub(super) fn library_count(&self) -> Option<usize> {
+        self.frontend_library_ready
+            .then(|| self.editor.library().teams().len())
+    }
+
     pub(super) fn cancel(&mut self) {
         self.editor.cancel();
         self.slots = [None; 6];

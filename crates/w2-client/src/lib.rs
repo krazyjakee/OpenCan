@@ -20,6 +20,7 @@ pub mod interpolation;
 pub mod language;
 pub mod legacy_inspection;
 pub mod match_scene;
+pub mod menu_art;
 pub mod missions;
 pub mod network_chat;
 pub mod network_discovery;

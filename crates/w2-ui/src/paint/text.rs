@@ -673,7 +673,9 @@ fn shape_text(job: LayoutJob) -> Galley {
             .map_or(0.0, |index| job.sections[index].leading_space.max(0.0));
         // The original frontend draws checked system faces with GDI
         // TextOut/DrawText, which apply no pair kerning (#165/#171).
-        let pair_kerning = !matches!(font_id.family, FontFamily::Name(_));
+        // Modern menu faces keep their kerning.
+        let pair_kerning = !matches!(font_id.family, FontFamily::Name(_))
+            || crate::font::menu::is_menu(&font_id);
         let mut kerning = font
             .zip(previous)
             .filter(|(font, (previous_font, _, size))| {
