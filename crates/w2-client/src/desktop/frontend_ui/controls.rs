@@ -699,18 +699,6 @@ pub(in crate::desktop) fn button(
     draw_button(ui, rect, id, text, enabled, restore, None, false, font)
 }
 
-pub(in crate::desktop) fn checked_button(
-    ui: &mut ui::Ui,
-    rect: ui::Rect,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    text: &str,
-    enabled: bool,
-    restore: bool,
-) -> ui::Response {
-    let font = font_roles::current(ui);
-    draw_button(ui, rect, id, text, enabled, restore, None, true, font)
-}
-
 /// A Setup tab other than the checked page: the same bold caption role.
 pub(in crate::desktop) fn setup_tab_button(
     ui: &mut ui::Ui,

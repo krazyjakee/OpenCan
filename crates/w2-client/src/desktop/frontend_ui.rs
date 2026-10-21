@@ -18,7 +18,7 @@ pub(super) use settings::video::display::DisplayStore;
 pub(super) use settings::video::store::VideoDetailStore;
 mod setup;
 
-const MENU_SIZE: ui::Vec2 = ui::vec2(636.0, 431.0);
+pub(in crate::desktop) const MENU_SIZE: ui::Vec2 = ui::vec2(636.0, 431.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
@@ -279,7 +279,7 @@ impl MenuPanel {
             .and_then(|id| self.video_textures.get(id))
     }
 
-    fn image(&self, painter: &ui::Painter, id: u16, origin: ui::Pos2) {
+    pub(in crate::desktop) fn image(&self, painter: &ui::Painter, id: u16, origin: ui::Pos2) {
         if let Some(texture) = self.textures.get(&id) {
             painter.image(
                 texture.id(),
@@ -292,10 +292,6 @@ impl MenuPanel {
 
     pub(in crate::desktop) fn original_weapon_defaults(&self) -> Option<&[u8]> {
         self.weapon_defaults.as_deref()
-    }
-
-    pub(in crate::desktop) fn original_sample(&self, id: u16) -> Option<Arc<[u8]>> {
-        self.samples.get(&id).cloned()
     }
 
     pub(in crate::desktop) fn original_string(&self, id: u16) -> Option<&str> {

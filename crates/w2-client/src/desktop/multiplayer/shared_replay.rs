@@ -91,7 +91,7 @@ fn capitalised(text: &str) -> String {
 }
 
 impl DesktopShell {
-    /// Lobby extension row: write the last completed match for sharing.
+    /// Write the last completed match for sharing.
     pub(super) fn save_shared_replay(&mut self) {
         let Some((session, replay)) = &self.multiplayer.last_replay else {
             return;
@@ -109,21 +109,6 @@ impl DesktopShell {
             Ok(path) => format!("Saved the shared replay to {}.", path.display()),
             Err(error) => error,
         };
-    }
-
-    /// Connection extension row: verify a received shared replay against
-    /// this installation's own game data.
-    pub(super) fn verify_replay_row(&mut self, ui: &mut ui::Ui) {
-        let mut verify = false;
-        ui.horizontal(|ui| {
-            let label = ui.label("Shared replay file");
-            ui.add(ui::TextEdit::singleline(&mut self.multiplayer.replay_path).char_limit(400))
-                .labelled_by(label.id);
-            verify = ui.button("Verify shared replay").clicked();
-        });
-        if verify {
-            self.verify_shared_replay();
-        }
     }
 
     pub(super) fn verify_shared_replay(&mut self) {

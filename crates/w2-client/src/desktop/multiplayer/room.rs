@@ -176,21 +176,12 @@ fn committed(host: &LobbyHost<SharedTransport>, teams_allowed: u8) -> RoomSettin
     }
 }
 
-/// Dialog 206's two uses (0x45b82c's mode).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PasswordMode {
-    /// Mode 1: a joined game asks for its password.
-    Join,
-    /// Choosing a password for the game being created.
-    Create,
-}
-
 impl DesktopShell {
     fn connection_pending(&self) -> bool {
         self.multiplayer.joining_since.is_some()
             && matches!(&self.multiplayer.phase,
                 Phase::Lobby(Lobby::Guest(guest)) if guest.roster().is_none())
-            && self.password_dialog_mode().is_none()
+            && !self.password_prompted()
     }
 
     /// Consume the nested dialog's Escape before the root Back transaction.
@@ -220,7 +211,7 @@ impl DesktopShell {
     pub(super) fn connection_dialogs(&mut self, ctx: &ui::Context) {
         if self.multiplayer.name_prompt.is_some() {
             self.player_name_dialog(ctx);
-        } else if self.password_dialog_mode().is_some() {
+        } else if self.password_prompted() {
             //206 owns the password challenge, before the connecting surface.
         } else if matches!(self.multiplayer.phase, Phase::Starting { .. }) {
             self.waiting_dialog(ctx);
@@ -419,7 +410,7 @@ impl DesktopShell {
         }
     }
 
-    fn hosting(&self) -> Option<&LobbyHost<SharedTransport>> {
+    pub(super) fn hosting(&self) -> Option<&LobbyHost<SharedTransport>> {
         match &self.multiplayer.phase {
             Phase::Lobby(Lobby::Host(host))
             | Phase::Starting {
@@ -742,43 +733,26 @@ impl DesktopShell {
         }
     }
 
-    /// Which of dialog 206's two uses is open: entering a joined game's
-    /// password (mode 1) or choosing one for the game being created.
-    pub(super) fn password_dialog_mode(&self) -> Option<PasswordMode> {
-        if matches!(
+    /// Dialog 206 in mode 1: the joined game asks for its password. (The
+    /// creator's password is typed beside Create a Game instead of mode 2.)
+    pub(super) fn password_prompted(&self) -> bool {
+        matches!(
             &self.multiplayer.phase,
             Phase::Lobby(Lobby::Guest(guest)) if guest.password_needed()
-        ) {
-            Some(PasswordMode::Join)
-        } else if matches!(self.multiplayer.phase, Phase::Menu)
-            && self.multiplayer.choosing_password
-        {
-            Some(PasswordMode::Create)
-        } else {
-            None
-        }
+        )
     }
 
     /// frontend.exe 0x45b82c/0x45b793: dialog 206 over the page, its
     /// background (260) behind the mode's prompt (strings 121/122) and title
     /// (123/124), a sixteen-character edit (1109) and OK (string 743).
     pub(super) fn password_dialog(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) {
-        let Some(mode) = self.password_dialog_mode() else {
+        if !self.password_prompted() {
             return;
-        };
-        let (prompt, title) = match mode {
-            PasswordMode::Join => (
-                (121, "Please type the password..."),
-                (123, "Password required"),
-            ),
-            PasswordMode::Create => (
-                (
-                    122,
-                    "Enter a password of your choice\nor press enter for none.",
-                ),
-                (124, "Password ?"),
-            ),
-        };
+        }
+        let (prompt, title) = (
+            (121, "Please type the password..."),
+            (123, "Password required"),
+        );
         let text = |(id, fallback): (u16, &str)| {
             self.menu_panel
                 .original_string(id)
@@ -831,13 +805,7 @@ impl DesktopShell {
             controls::font_roles::current(ui),
             ui::Color32::BLACK,
         );
-        let field = match mode {
-            PasswordMode::Join => &mut self.multiplayer.join_password,
-            PasswordMode::Create => self
-                .multiplayer
-                .create_password
-                .get_or_insert_with(String::new),
-        };
+        let field = &mut self.multiplayer.join_password;
         let old_ink = ui.visuals().override_text_color;
         let ink = controls::coloured_edit_ink(
             ui,
@@ -877,71 +845,9 @@ impl DesktopShell {
         if !(confirm.clicked() || entered) {
             return;
         }
-        match mode {
-            PasswordMode::Join => {
-                let password = self.multiplayer.join_password.clone();
-                if let Phase::Lobby(Lobby::Guest(guest)) = &mut self.multiplayer.phase
-                    && let Err(error) = guest.set_password(&password)
-                {
-                    self.multiplayer.message = error.to_string();
-                }
-            }
-            PasswordMode::Create => {
-                // "or press enter for none": an empty password clears it.
-                if self
-                    .multiplayer
-                    .create_password
-                    .as_deref()
-                    .is_none_or(|password| password.trim().is_empty())
-                {
-                    self.multiplayer.create_password = None;
-                }
-                self.multiplayer.choosing_password = false;
-            }
-        }
-    }
-
-    /// 198's Password box (1109) below Create a Game.
-    pub(super) fn create_password_box(&mut self, ui: &mut ui::Ui, layout: &Layout) {
-        let mut checked = self.multiplayer.create_password.is_some();
-        let changed = layout.at(ui, 1109, [312, 181, 95, 10], |ui| {
-            ui.checkbox(&mut checked, "Password").changed()
-        });
-        if changed {
-            // Ticking Password opens dialog 206 to choose one.
-            self.multiplayer.create_password = checked.then(String::new);
-            self.multiplayer.choosing_password = checked;
-        }
-    }
-
-    /// Host-only extension controls: readiness and Cancel of edited Settings.
-    pub(super) fn host_extension(&mut self, ui: &mut ui::Ui, ready: bool, starting: bool) {
-        let mut set_ready = None;
-        let mut cancel = false;
-        ui.horizontal(|ui| {
-            let mut checked = ready;
-            if ui
-                .add_enabled(!starting, ui::Checkbox::new(&mut checked, "Ready"))
-                .changed()
-            {
-                set_ready = Some(checked);
-            }
-            if self.room_pending() {
-                ui.label("Changed settings wait for Apply.");
-                cancel = ui
-                    .add_enabled(
-                        self.multiplayer.staged.is_some(),
-                        ui::Button::new("Cancel changes"),
-                    )
-                    .clicked();
-            }
-        });
-        if cancel {
-            self.cancel_room();
-        }
-        if let Some(ready) = set_ready
-            && let Phase::Lobby(Lobby::Host(host)) = &mut self.multiplayer.phase
-            && let Err(error) = host.set_ready(ready)
+        let password = self.multiplayer.join_password.clone();
+        if let Phase::Lobby(Lobby::Guest(guest)) = &mut self.multiplayer.phase
+            && let Err(error) = guest.set_password(&password)
         {
             self.multiplayer.message = error.to_string();
         }

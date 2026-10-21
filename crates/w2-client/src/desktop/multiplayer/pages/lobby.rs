@@ -1,5 +1,9 @@
-//! 203 for the host and 205 for a joined player, and the lobby input they apply.
+//! The lobby for the host and for a joined player, and the lobby input they
+//! apply. Players & Teams, chat and Having a Look are laid out afresh above
+//! the original 203/205 team, settings and setup panels, which keep their
+//! dialog geometry.
 
+use super::screen::{at, heading_group};
 use super::*;
 use crate::StringErr;
 
@@ -61,7 +65,7 @@ impl DesktopShell {
         }
     }
 
-    /// 203 for the host, 205 for a joined player.
+    /// The host's or a joined player's lobby.
     pub(super) fn lobby_page(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) {
         let Some(view) = self.lobby_view() else {
             return;
@@ -71,16 +75,7 @@ impl DesktopShell {
         let mut input = LobbyInput::default();
         let enabled = !view.starting;
         // Players & Teams: each player, then the teams they play.
-        let (group, tree) = if view.host {
-            ([7, 7, 103, 107], [10, 16, 96, 93])
-        } else {
-            ([5, 6, 105, 107], [11, 15, 94, 93])
-        };
-        controls::group(
-            ui,
-            layout.control(if view.host { 1210 } else { 1204 }, group),
-            "Players & Teams",
-        );
+        heading_group(ui, at(origin, 10.0, 32.0, 160.0, 152.0), "Players & Teams");
         let mut rows = Vec::new();
         let mut peers = Vec::new();
         let mut nations = Vec::new();
@@ -125,16 +120,14 @@ impl DesktopShell {
                 nations.push(None);
             }
         }
-        let (chosen, cue) = layout.capture(ui, 1195, |ui| {
-            interactive_list(
-                ui,
-                layout.control(1195, tree),
-                "multiplayer-players",
-                &rows,
-                Some((&self.menu_panel, &nations)),
-                ListKind::Tree,
-            )
-        });
+        let (chosen, cue) = interactive_list(
+            ui,
+            at(origin, 16.0, 46.0, 148.0, 134.0),
+            "multiplayer-players",
+            &rows,
+            Some((&self.menu_panel, &nations)),
+            ListKind::Tree,
+        );
         if let Some(event) = cue {
             self.request_frontend_waveform(event);
         }
@@ -148,18 +141,15 @@ impl DesktopShell {
             .selected_member
             .filter(|peer| *peer != HOST_PEER && view.members.iter().any(|m| m.peer == *peer));
         if view.host {
-            if layout
-                .capture(ui, 1198, |ui| {
-                    controls::button(
-                        ui,
-                        layout.control(1198, [8, 117, 99, 14]),
-                        "multiplayer-dismiss-player",
-                        "Dismiss",
-                        enabled && selected.is_some_and(|peer| view.plays(peer)),
-                        false,
-                    )
-                })
-                .clicked()
+            if controls::button(
+                ui,
+                at(origin, 16.0, 188.0, 148.0, 20.0),
+                "multiplayer-dismiss-player",
+                "Dismiss",
+                enabled && selected.is_some_and(|peer| view.plays(peer)),
+                false,
+            )
+            .clicked()
             {
                 input.dismiss = selected;
             }
@@ -168,72 +158,69 @@ impl DesktopShell {
                 .slots
                 .iter()
                 .position(|slot| slot.owner == SlotOwner::Peer(view.local));
-            if layout
-                .capture(ui, 1198, |ui| {
-                    controls::button(
-                        ui,
-                        layout.control(1198, [6, 116, 99, 14]),
-                        "multiplayer-remove-team",
-                        "Remove My Team",
-                        enabled && mine.is_some(),
-                        false,
-                    )
-                })
-                .clicked()
+            if controls::button(
+                ui,
+                at(origin, 16.0, 188.0, 148.0, 20.0),
+                "multiplayer-remove-team",
+                "Remove My Team",
+                enabled && mine.is_some(),
+                false,
+            )
+            .clicked()
             {
                 input.release = mine;
             }
         }
-        // Chat tab: the history list box and its entry line.
-        let (_tab, history, entry) = if view.host {
-            ([114, 10, 50, 12], [120, 28, 177, 81], [120, 112, 177, 13])
-        } else {
-            ([112, 9, 50, 12], [118, 27, 178, 82], [118, 112, 178, 13])
-        };
-        let chat_tab = controls::selection_button(
+        // Chat: the history, its entry line, Send and the host's join code.
+        heading_group(ui, at(origin, 178.0, 32.0, 280.0, 152.0), "Chat");
+        chat_box(ui, at(origin, 184.0, 46.0, 268.0, 108.0), &view.chat);
+        let response = limited_edit(
             ui,
-            tab_rect(
-                &layout,
-                1206,
-                if view.host {
-                    [114, 10, 189, 121]
-                } else {
-                    [112, 9, 190, 121]
-                },
-                0,
-                50,
-                12,
-            ),
-            "multiplayer-chat-tab",
-            "Chat",
-            true,
-            true,
-        );
-        layout.track(1206, &chat_tab);
-        controls::resource_hint(ui, &chat_tab, None);
-        layout.capture(ui, 1185, |ui| {
-            chat_box(ui, layout.control(1185, history), &view.chat)
-        });
-        let response = edit(
-            ui,
-            layout.control(1194, entry),
+            at(origin, 184.0, 158.0, 268.0, 20.0),
             "multiplayer-chat-entry",
             "Message",
             &mut self.multiplayer.chat,
             true,
+            200,
         );
-        layout.track(1194, &response);
         controls::resource_hint(ui, &response, self.menu_panel.original_string(248));
         if response.lost_focus() && ui.input(|input| input.key_pressed(ui::Key::Enter)) {
             input.say = true;
         }
+        if controls::button(
+            ui,
+            at(origin, 184.0, 188.0, 60.0, 20.0),
+            "multiplayer-send",
+            "Send",
+            !self.multiplayer.chat.trim().is_empty(),
+            false,
+        )
+        .clicked()
+        {
+            input.say = true;
+        }
+        if let Some(code) = self.multiplayer.hosted_code.clone().filter(|_| view.host) {
+            caption(
+                ui,
+                at(origin, 252.0, 191.0, 136.0, 14.0),
+                &format!("Join code: {code}"),
+            );
+            let copy = controls::button(
+                ui,
+                at(origin, 392.0, 188.0, 60.0, 20.0),
+                "multiplayer-copy-code",
+                "Copy",
+                true,
+                false,
+            );
+            super::screen::action_hint(ui, &copy, "Copy the join code to send to your friends.");
+            if copy.clicked() {
+                ui.ctx().copy_text(code);
+                self.multiplayer.message = "Join code copied. Send it to your friends.".into();
+            }
+        }
         // Having a Look: players without a team (spectators).
-        let (group, list) = if view.host {
-            ([308, 7, 104, 107], [311, 16, 96, 93])
-        } else {
-            ([305, 6, 106, 124], [310, 15, 95, 110])
-        };
-        controls::group(ui, layout.control(1205, group), "Having a Look");
+        heading_group(ui, at(origin, 466.0, 32.0, 160.0, 152.0), "Having a Look");
         let watchers: Vec<_> = view
             .members
             .iter()
@@ -259,30 +246,31 @@ impl DesktopShell {
                 })
             })
             .collect();
-        if let Some(index) = layout.capture(ui, 1187, |ui| {
-            list_box_with_nations(
-                ui,
-                layout.control(1187, list),
-                "multiplayer-watchers",
-                &rows,
-                Some((&self.menu_panel, &nations)),
-            )
-        }) {
+        if let Some(index) = list_box_with_nations(
+            ui,
+            at(
+                origin,
+                472.0,
+                46.0,
+                148.0,
+                if view.host { 134.0 } else { 162.0 },
+            ),
+            "multiplayer-watchers",
+            &rows,
+            Some((&self.menu_panel, &nations)),
+        ) {
             self.multiplayer.selected_member = Some(watchers[index].peer);
         }
         if view.host
-            && layout
-                .capture(ui, 1199, |ui| {
-                    controls::button(
-                        ui,
-                        layout.control(1199, [310, 117, 99, 14]),
-                        "multiplayer-dismiss-watcher",
-                        "Dismiss",
-                        enabled && selected.is_some_and(|peer| !view.plays(peer)),
-                        false,
-                    )
-                })
-                .clicked()
+            && controls::button(
+                ui,
+                at(origin, 472.0, 188.0, 148.0, 20.0),
+                "multiplayer-dismiss-watcher",
+                "Dismiss",
+                enabled && selected.is_some_and(|peer| !view.plays(peer)),
+                false,
+            )
+            .clicked()
         {
             input.dismiss = selected;
         }
@@ -403,6 +391,98 @@ impl DesktopShell {
         self.apply_lobby_input(input);
     }
 
+    /// The row under the lobby or between-rounds page: Ready, the host's
+    /// pending changes, the shared replay. Returns what the footer should add:
+    /// the host's start blocker, or the joiner's Setup check.
+    pub(super) fn lobby_actions(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) -> Option<String> {
+        let LobbySummary {
+            host,
+            ready,
+            blocker,
+            setup,
+            starting,
+        } = self.multiplayer.lobby_state.clone()?;
+        let note = if host {
+            blocker
+        } else {
+            self.joiner_setup_status(setup.as_ref())
+        };
+        let local_ok = host
+            || self
+                .multiplayer
+                .verified
+                .as_ref()
+                .is_some_and(|(_, result)| result.is_ok());
+        let mut input = LobbyInput::default();
+        let mut checked = ready;
+        let toggled = controls::at(
+            ui,
+            at(origin, 16.0, 340.0, 80.0, 20.0),
+            "multiplayer-ready",
+            |ui| {
+                ui.add_enabled(
+                    !starting && local_ok,
+                    ui::Checkbox::new(&mut checked, "Ready"),
+                )
+                .changed()
+            },
+        );
+        if toggled {
+            input.ready = Some(checked);
+        }
+        let mut x = 100.0;
+        let mut action = |ui: &mut ui::Ui, text: &str, width: f32, enabled: bool, hint: &str| {
+            let response = controls::button(
+                ui,
+                at(origin, x, 340.0, width, 20.0),
+                ("multiplayer-lobby-action", text),
+                text,
+                enabled,
+                false,
+            );
+            super::screen::action_hint(ui, &response, hint);
+            x += width + 6.0;
+            response.clicked()
+        };
+        let pending = host && self.room_pending();
+        let cancel = pending
+            && action(
+                ui,
+                "Cancel changes",
+                110.0,
+                self.multiplayer.staged.is_some() && !starting,
+                "Forget the settings changed since the last Apply.",
+            );
+        let apply = host
+            && self.multiplayer.between_round.is_some()
+            && action(
+                ui,
+                "Apply Setup",
+                100.0,
+                pending && !starting,
+                "Share the next landscape from your local Setup; every player confirms it.",
+            );
+        let save_replay = self.multiplayer.last_replay.is_some()
+            && action(
+                ui,
+                "Save shared replay",
+                130.0,
+                true,
+                "Save the last match so others can watch it with their own game data.",
+            );
+        if cancel {
+            self.cancel_room();
+        }
+        if apply && let Err(error) = self.apply_room() {
+            self.multiplayer.message = error;
+        }
+        if save_replay {
+            self.save_shared_replay();
+        }
+        self.apply_lobby_input(input);
+        note
+    }
+
     fn lobby_chat_lines_to_send(&self) -> Result<Vec<String>, String> {
         let text = self.multiplayer.chat.clone();
         let Some(state) = self
@@ -514,7 +594,6 @@ impl DesktopShell {
         }
         if input.leave {
             self.leave_multiplayer();
-            self.multiplayer.page = MenuPage::Connection;
             self.multiplayer.message = "You left the game.".into();
         }
     }

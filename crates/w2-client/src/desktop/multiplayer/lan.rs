@@ -273,29 +273,4 @@ impl DesktopShell {
             .compatible(w2_net::PROTOCOL_VERSION, NORMAL_NETWORK_RULES_VERSION)
             .then(|| listing.join_address())
     }
-
-    /// The Lan page's extension: interface, search address and Refresh.
-    pub(super) fn lan_extension(&mut self, ui: &mut ui::Ui) {
-        let mut refresh = false;
-        ui.horizontal(|ui| {
-            let label = ui.label("LAN interface");
-            ui.add(
-                ui::TextEdit::singleline(&mut self.multiplayer.lan.interface)
-                    .char_limit(64)
-                    .desired_width(120.0),
-            )
-            .labelled_by(label.id);
-            let label = ui.label("Search address");
-            ui.add(
-                ui::TextEdit::singleline(&mut self.multiplayer.lan.scan)
-                    .char_limit(64)
-                    .desired_width(140.0),
-            )
-            .labelled_by(label.id);
-            refresh = ui.button("Refresh").clicked();
-        });
-        if refresh {
-            self.lan_refresh();
-        }
-    }
 }

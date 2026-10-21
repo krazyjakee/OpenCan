@@ -5,34 +5,32 @@
 use super::*;
 
 impl DesktopShell {
-    /// Start or finish the local check for the received Setup, and show the
-    /// transfer's progress, the check or its failure.
-    pub(super) fn joiner_setup_status(&mut self, ui: &mut ui::Ui, setup: Option<&NetworkSetup>) {
+    /// The joiner's progress receiving and checking the host's Setup, or
+    /// why it cannot be used; `None` once it checks out.
+    pub(super) fn joiner_setup_status(&mut self, setup: Option<&NetworkSetup>) -> Option<String> {
         let Some(setup) = setup else {
             if let Phase::Lobby(Lobby::Guest(guest)) = &self.multiplayer.phase
                 && let Some((received, total)) = guest.setup_progress()
             {
-                ui.label(format!(
+                return Some(format!(
                     "Receiving the host's Setup: {received} of {total} parts."
                 ));
             }
-            return;
+            return None;
         };
         let digest = setup.digest().unwrap_or([0; 32]);
         self.check_host_setup(digest, setup);
         match &self.multiplayer.verified {
-            Some((checked, Err(error))) if *checked == digest => {
-                ui.add(ui::Label::new(error.clone()).wrap());
-            }
-            Some((checked, Ok(()))) if *checked == digest => {}
-            _ => {
-                ui.label(if setup.terrain.is_some() {
+            Some((checked, Err(error))) if *checked == digest => Some(error.clone()),
+            Some((checked, Ok(()))) if *checked == digest => None,
+            _ => Some(
+                if setup.terrain.is_some() {
                     "Rebuilding the host's terrain from your game data…"
                 } else {
                     "Checking the host's Setup against your game data…"
-                });
-                ui.ctx().request_repaint();
-            }
+                }
+                .to_owned(),
+            ),
         }
     }
 
