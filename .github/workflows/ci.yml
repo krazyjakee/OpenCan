@@ -22,10 +22,12 @@ jobs:
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
     steps:
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           predicate-quantifier: every
