@@ -389,6 +389,7 @@ impl DesktopShell {
         self.menu.now = time;
         self.menu.core.anim.dt = dt;
         self.menu.core.anim.reduce_motion = self.menu.reduce_motion;
+        self.menu.core.anim.high_contrast = self.menu.high_contrast;
         if self.menu.last_screen.is_none()
             && self.menu.greeted
             && self.menu.screen() == Screen::Title

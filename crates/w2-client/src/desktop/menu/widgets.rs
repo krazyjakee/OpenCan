@@ -34,6 +34,8 @@ pub struct Anim {
     pub dt: f32,
     pub time: f64,
     pub reduce_motion: bool,
+    /// Solid paper with ink outlines instead of texture and torn edges.
+    pub high_contrast: bool,
 }
 
 impl Anim {
@@ -160,6 +162,12 @@ impl Kit<'_> {
     /// A torn parchment panel with a hard lip and soft drop shadow.
     pub fn paper(&self, rect: Rect, radius: f32, seed: u32) {
         let painter = self.ui.painter();
+        if self.anim.high_contrast {
+            let outline = theme::rounded_outline(rect, radius);
+            theme::fill_outline(painter, &outline, Fill::Solid(theme::PAPER), 1.0);
+            theme::stroke_outline(painter, &outline, 3.0, theme::INK);
+            return;
+        }
         let outline = theme::torn_outline(rect, radius, 0.32 * self.rem, seed);
         theme::soft_shadow(
             painter,
@@ -168,15 +176,8 @@ impl Kit<'_> {
             1.4 * self.rem,
             Color32::from_rgba_unmultiplied(0, 0, 0, 90),
         );
-        theme::fill_outline(
-            painter,
-            &outline
-                .iter()
-                .map(|p| *p + vec2(0.0, 0.35 * self.rem))
-                .collect::<Vec<_>>(),
-            Fill::Solid(theme::ink(0.55)),
-            1.0,
-        );
+        let lip: Vec<Pos2> = outline.iter().map(|p| *p + vec2(0.0, 0.35 * self.rem)).collect();
+        theme::fill_outline(painter, &lip, Fill::Solid(theme::ink(0.55)), 1.0);
         theme::fill_outline(painter, &outline, self.paper_fill(rect), 1.0);
     }
 
