@@ -24,6 +24,22 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
+  # Native Windows developer build: rustup's default MSVC host needs only the
+  # runner's Visual Studio Build Tools, with no C compiler or system libraries.
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tools/reference/tests
+      - run: python tools/reference/client_policy.py
+      - run: python tools/reference/doc_links.py
+
   policy:
     runs-on: ubuntu-24.04
     steps:

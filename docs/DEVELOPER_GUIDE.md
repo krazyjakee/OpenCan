@@ -13,6 +13,14 @@ Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), and the
   input. On Linux it links ALSA and udev (`libasound2-dev` and `libudev-dev`
   on Debian and Ubuntu). The client builds only for desktop Linux, Windows and
   macOS.
+- **Windows.** Install Rust with `rustup-init.exe` and accept its default
+  `x86_64-pc-windows-msvc` host; it offers the Visual Studio Build Tools, whose
+  linker and Windows SDK are the only native requirement. No other C compiler
+  or system library is needed, and every command in this guide works unchanged
+  (use `py -3` or `python` for `python3`). The `x86_64-pc-windows-gnu`
+  toolchain also builds. Clone with Git as usual: `.gitattributes` keeps LF
+  line endings, which the policy and release checks compare byte for byte.
+  Tests that need Unix symlinks or FIFOs are compiled out.
 - **Python.** The policy and release tools need Python 3.12 or later and no
   third-party packages.
 
@@ -90,8 +98,9 @@ scheme imports, editors, a normal match, Results, rematch and recovery of saved
 content after restarting. It uses synthetic files and needs no window, GPU or
 audio device. The first run still compiles the desktop dependencies.
 
-These are the checks CI runs (see `.github/workflows/ci.yml`). They need the
-Linux system libraries listed above.
+These are the checks CI runs (see `.github/workflows/ci.yml`). On Linux they
+need the system libraries listed above. CI also runs Clippy and the tests
+natively on Windows with the MSVC toolchain.
 
 ```sh
 cargo fmt --all -- --check
