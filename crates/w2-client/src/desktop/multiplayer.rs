@@ -196,6 +196,8 @@ pub(crate) struct MultiplayerState {
     checking: Option<([u8; 32], SetupCheck)>,
     listings: Vec<LobbyListing>,
     discovery: Option<Discovery>,
+    /// How the last request for the lobby service's games ended.
+    lobby_reach: Option<Result<(), String>>,
     /// Host advert worker: dropping the sender closes the listing.
     advert: Option<Sender<Advert>>,
     /// The listing last sent to the worker.
@@ -321,6 +323,7 @@ impl Default for MultiplayerState {
             hosted_address: None,
             listings: Vec::new(),
             discovery: None,
+            lobby_reach: None,
             advert: None,
             advert_sent: None,
             page: MenuPage::Internet,
@@ -1047,8 +1050,10 @@ impl DesktopShell {
                         self.multiplayer.message.clear();
                         self.multiplayer.listings = listings;
                         self.multiplayer.discovery = None;
+                        self.multiplayer.lobby_reach = Some(Ok(()));
                     }
                     Ok(Err(error)) => {
+                        self.multiplayer.lobby_reach = Some(Err(error.clone()));
                         self.multiplayer.message = error;
                         self.multiplayer.discovery = None;
                     }
@@ -1259,4 +1264,5 @@ mod servers;
 mod settings;
 mod shared_replay;
 
+pub(in crate::desktop) use pages::modern;
 pub(in crate::desktop) use settings::MultiplayerStore;

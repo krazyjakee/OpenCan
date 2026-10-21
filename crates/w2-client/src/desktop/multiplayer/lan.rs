@@ -13,7 +13,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Instant;
 
 pub(crate) struct LanState {
-    browser: Option<LanBrowser>,
+    pub(super) browser: Option<LanBrowser>,
     beacon: Option<LanBeacon>,
     /// The host's ENet port, named in its answers.
     port: u16,
@@ -24,7 +24,7 @@ pub(crate) struct LanState {
     /// Where a Lan host answers (tests use an ephemeral localhost port).
     pub(super) beacon_address: SocketAddr,
     pub(super) selected: Option<usize>,
-    error: Option<String>,
+    pub(super) error: Option<String>,
     /// The Lan page's player presence: the socket, where it listens
     /// and announces, why it is unavailable, and the arrival/leaving log.
     presence: Option<LanPresence>,

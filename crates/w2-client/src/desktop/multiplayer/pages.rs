@@ -13,6 +13,7 @@ use w2_net::lobby::{Member, Slot};
 mod between_round;
 mod lobby;
 mod menu;
+pub(in crate::desktop) mod modern;
 mod screen;
 
 pub(super) fn du(origin: ui::Pos2, units: [i32; 4]) -> ui::Rect {
