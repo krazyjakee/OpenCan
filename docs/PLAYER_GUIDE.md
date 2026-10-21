@@ -251,8 +251,8 @@ backtick. Chat supports the original `/me`, `/msg` and F-key private messages.
 Leaving restores your own Setup. If the host leaves, the session ends. Your
 original game files are never sent; players compare file hashes before they
 can mark ready. Traffic is not encrypted. IPX has no modern transport.
-Networking is covered by automated tests on Linux; it has not been play-tested
-on real networks.
+Networking is covered by automated loopback tests on Linux and Windows; it
+has not been play-tested on real networks.
 
 ## Replays
 
