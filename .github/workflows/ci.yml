@@ -32,7 +32,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show active-toolchain
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      # Report every Windows-only failure in one run.
+      - run: cargo test --locked --workspace --no-fail-fast
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
