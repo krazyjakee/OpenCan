@@ -10,7 +10,7 @@
 //! losing the room never affects a game.
 use super::pages::GameRow;
 use super::*;
-use crate::desktop::frontend_ui::{controls, dialog_geometry::Layout};
+use crate::desktop::frontend_ui::controls;
 use w2_net::lobby::RoomGame;
 
 /// The room port's offset from the game port.
@@ -302,6 +302,25 @@ impl DesktopShell {
         self.multiplayer.room.is_some()
     }
 
+    /// The room's name, once known, and whether it asks for a password.
+    pub(super) fn room_title(&self) -> Option<(String, bool)> {
+        let room = self.multiplayer.room.as_ref()?;
+        Some((room.name.clone(), room.password_needed()))
+    }
+
+    /// Answer the room's password prompt with the typed password.
+    pub(super) fn enter_room_password(&mut self) {
+        let password = self.multiplayer.join_password.clone();
+        if let Some(RoomState {
+            conn: RoomConn::Guest(guest),
+            ..
+        }) = &mut self.multiplayer.room
+            && let Err(error) = guest.set_password(&password)
+        {
+            self.multiplayer.message = error.to_string();
+        }
+    }
+
     /// Inside a room, Games Available lists its games.
     pub(super) fn room_rows(&self) -> Vec<GameRow> {
         let Some(room) = &self.multiplayer.room else {
@@ -343,12 +362,17 @@ impl DesktopShell {
             .map(|game| game.address.clone())
     }
 
-    /// 198's message board inside a room: tab control 1206 over the
-    /// Public (1185) and Private (1191) lists, and the In Lobby list (1187).
+    /// A room's message board, Public and Private tabs over the lists at
+    /// `board` (whose top 16 px hold the tabs), and its members at `list`.
     /// 0x44a4b5 switches to the board an incoming line belongs to;
     /// 0x463679 plays sound 9 on a tab switch; on the Private board,
     /// clicking a player ticks them as a recipient (0x4652f1, at most 14).
-    pub(super) fn room_chat_and_members(&mut self, ui: &mut ui::Ui, layout: &Layout) {
+    pub(super) fn room_chat_and_members(
+        &mut self,
+        ui: &mut ui::Ui,
+        board: ui::Rect,
+        list: ui::Rect,
+    ) {
         let Some(room) = &mut self.multiplayer.room else {
             return;
         };
@@ -366,19 +390,16 @@ impl DesktopShell {
         }
         room.seen_lines = room.chat_revision();
         let mut switched = None;
-        for (private, title, x) in [(false, "Public", 119), (true, "Private", 169)] {
-            if layout
-                .capture(ui, 1206, |ui| {
-                    controls::selection_button(
-                        ui,
-                        super::pages::tab_rect(layout, 1206, [119, 12, 184, 179], x - 119, 50, 12),
-                        ("multiplayer-board", title),
-                        title,
-                        true,
-                        room.private_board == private,
-                    )
-                })
-                .clicked()
+        for (private, title, x) in [(false, "Public", 0.0), (true, "Private", 64.0)] {
+            if controls::selection_button(
+                ui,
+                ui::Rect::from_min_size(board.min + ui::vec2(x, 0.0), ui::vec2(62.0, 16.0)),
+                ("multiplayer-board", title),
+                title,
+                true,
+                room.private_board == private,
+            )
+            .clicked()
                 && room.private_board != private
             {
                 switched = Some(private);
@@ -387,18 +408,15 @@ impl DesktopShell {
         if let Some(private) = switched {
             room.private_board = private;
         }
-        let board: Vec<_> = lines
+        let lines: Vec<_> = lines
             .into_iter()
             .filter(|line| is_private(line) == room.private_board)
             .collect();
-        let board_control = if room.private_board { 1191 } else { 1185 };
-        layout.capture(ui, board_control, |ui| {
-            super::pages::chat_box(
-                ui,
-                layout.control(board_control, [125, 31, 172, 138]),
-                &board,
-            )
-        });
+        super::pages::chat_box(
+            ui,
+            ui::Rect::from_min_max(board.min + ui::vec2(0.0, 18.0), board.max),
+            &lines,
+        );
         let mut members = room.members();
         members.sort_by(|left, right| left.name.cmp(&right.name));
         let nations: Vec<_> = members
@@ -421,7 +439,6 @@ impl DesktopShell {
         // 0x4647db/0x465416: a player row's hover help is its name and
         // Nation, plus the highlight help on the Private board; elsewhere
         // the list's own help (string 272).
-        let list = layout.control(1187, [312, 12, 99, 142]);
         let hint =
             match super::pages::hovered_row(ui, "multiplayer-in-lobby")
                 .filter(|index| *index < members.len())
@@ -447,15 +464,13 @@ impl DesktopShell {
             };
         super::pages::list_hint(ui, list, "multiplayer-in-lobby", &hint);
         let mut recipient_changed = false;
-        if let Some(index) = layout.capture(ui, 1187, |ui| {
-            super::pages::list_box_with_nations(
-                ui,
-                list,
-                "multiplayer-in-lobby",
-                &rows,
-                Some((&self.menu_panel, &nations)),
-            )
-        }) && room.private_board
+        if let Some(index) = super::pages::list_box_with_nations(
+            ui,
+            list,
+            "multiplayer-in-lobby",
+            &rows,
+            Some((&self.menu_panel, &nations)),
+        ) && room.private_board
             && Some(members[index].peer) != room.local_peer()
         {
             let peer = members[index].peer;
@@ -511,65 +526,5 @@ impl DesktopShell {
             .string_err()?;
         }
         Ok(())
-    }
-
-    /// The extension row's room controls on the Internet page.
-    pub(super) fn room_extension(&mut self, ui: &mut ui::Ui) {
-        let mut create = false;
-        let mut leave = false;
-        let mut join_with_password = false;
-        ui.horizontal(|ui| {
-            if self.multiplayer.room.is_some() {
-                let name = self
-                    .multiplayer
-                    .room
-                    .as_ref()
-                    .map(|room| room.name.clone())
-                    .unwrap_or_default();
-                ui.label(if name.is_empty() {
-                    "In a room".to_owned()
-                } else {
-                    format!("Room: {name}")
-                });
-                leave = ui.button("Leave room").clicked();
-            } else {
-                let label = ui.label("Room name");
-                ui.add(ui::TextEdit::singleline(&mut self.multiplayer.room_name).char_limit(48))
-                    .labelled_by(label.id);
-                create = ui.button("Create Room").clicked();
-            }
-        });
-        if self
-            .multiplayer
-            .room
-            .as_ref()
-            .is_some_and(RoomState::password_needed)
-        {
-            ui.horizontal(|ui| {
-                let label = ui.label("Room password");
-                ui.add(
-                    ui::TextEdit::singleline(&mut self.multiplayer.join_password).char_limit(64),
-                )
-                .labelled_by(label.id);
-                join_with_password = ui.button("Enter room").clicked();
-            });
-        }
-        if create && let Err(error) = self.create_room() {
-            self.multiplayer.message = error;
-        }
-        if leave {
-            self.leave_room();
-        }
-        if join_with_password {
-            let password = self.multiplayer.join_password.clone();
-            if let Some(RoomState {
-                conn: RoomConn::Guest(guest),
-                ..
-            }) = &mut self.multiplayer.room
-                && let Err(error) = guest.set_password(&password)
-            {
-                self.multiplayer.message = error.to_string();
-            }
-        }
     }
 }

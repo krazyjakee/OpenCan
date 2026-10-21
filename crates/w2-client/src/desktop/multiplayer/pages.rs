@@ -1,31 +1,19 @@
-//! The original frontend's multiplayer dialogs (frontend.exe language 2057
-//! templates 402, 198, 203 and 205), laid out at their dialog-unit
-//! rectangles. Modern ENet/Noray/nohub settings, Quick Join, private games
-//! and join codes, readiness and leaving sit in an explicit extension row
-//! below the original canvas.
-//!
-//! Original flow: Multiplayer → 402 (Internet or Lan, IPX or TCP) → 198 (Games
-//! Available, Join A Game, In Lobby, Create a Game) → 203 for the host or 205
-//! for a joined player (Players & Teams, chat, Having a Look, team list, Go).
-//! Owner-drawn button artwork was chosen in code that has not been recovered;
-//! those buttons use the shared classic face. IPX, which has no modern
-//! transport, stays visible and disabled with its reason; the service-wide
-//! chat and player list show a room's (`rooms`). The door, Settings, Apply
-//! and passwords are in `room`.
+//! The multiplayer screen on the parchment frontend canvas, in the original
+//! frontend's controls, art and sounds: tabs for Internet (Quick Join,
+//! public and private games, join codes), Rooms, Local network and Options,
+//! then the lobby for the host or a joined player (Players & Teams, chat,
+//! Having a Look, the original team, settings and setup panels, Go). Help and
+//! messages appear in the speech-bubble footer. The door, Settings, Apply and
+//! passwords are in `room`; rooms' chat and members are in `rooms`.
 use super::*;
 use crate::desktop::frontend_ui::{controls, dialog_geometry};
 use dialog_geometry::Layout;
 use w2_net::lobby::{Member, Slot};
 
 mod between_round;
-mod connection;
-mod extensions;
-mod games;
 mod lobby;
-
-/// 203 and 205 are 285 DU (463 px) tall, taller than the 431 px menu.
-const CANVAS: ui::Vec2 = ui::vec2(636.0, 463.0);
-const EXTENSION: f32 = 132.0;
+mod menu;
+mod screen;
 
 pub(super) fn du(origin: ui::Pos2, units: [i32; 4]) -> ui::Rect {
     dialog_geometry::rect(origin, units)
@@ -625,19 +613,6 @@ fn nation_selector(
     });
 }
 
-/// A single-line edit at its template rectangle, labelled for assistive
-/// technology by `name`.
-fn edit(
-    ui: &mut ui::Ui,
-    rect: ui::Rect,
-    salt: &str,
-    name: &str,
-    text: &mut String,
-    enabled: bool,
-) -> ui::Response {
-    limited_edit(ui, rect, salt, name, text, enabled, 200)
-}
-
 /// `edit` with the original control's character limit.
 pub(super) fn limited_edit(
     ui: &mut ui::Ui,
@@ -714,64 +689,5 @@ impl LobbyView {
         self.slots
             .iter()
             .any(|slot| slot.owner == SlotOwner::Peer(peer))
-    }
-}
-
-impl DesktopShell {
-    /// Protocol-choice click from the user's RT_WAVE 322. The imported bytes
-    /// already passed bounded decoding off the UI thread; Effects gain/mute applies.
-    pub(super) fn multiplayer_protocol_click(&mut self) {
-        let Some(bytes) = self.menu_panel.original_sample(322) else {
-            return;
-        };
-        let result = w2_platform::audio::AudioInput::new(
-            std::io::Cursor::new(bytes.clone()),
-            bytes.len() as u64,
-            w2_platform::audio::AudioFormat::Wav,
-        )
-        .and_then(|input| self.audio.replace(AudioChannel::Effects, input));
-        self.audio_message = match result {
-            Ok(()) => "Playing multiplayer protocol click.".to_owned(),
-            Err(error) => format!("Multiplayer protocol click unavailable: {error}"),
-        };
-    }
-    /// The pages inside the shared original menu frame (its Back and Exit).
-    pub(in crate::desktop) fn multiplayer(&mut self, ui: &mut ui::Ui) {
-        ui.heading("Multiplayer");
-        let (space, _) =
-            ui.allocate_exact_size(CANVAS + ui::vec2(0.0, EXTENSION), ui::Sense::hover());
-        self.multiplayer_pages(ui, space.min);
-    }
-
-    fn multiplayer_pages(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) {
-        controls::at(
-            ui,
-            ui::Rect::from_min_size(origin, CANVAS),
-            "original-multiplayer",
-            |ui| {
-                if matches!(self.multiplayer.phase, Phase::Menu) {
-                    match self.multiplayer.page {
-                        MenuPage::Connection => self.connection_page(ui, origin),
-                        MenuPage::Internet | MenuPage::Lan => self.games_page(ui, origin),
-                    }
-                } else if self.multiplayer.between_round.is_some() {
-                    self.between_round_page(ui, origin);
-                } else {
-                    self.lobby_page(ui, origin);
-                }
-                self.password_dialog(ui, origin);
-            },
-        );
-        controls::at(
-            ui,
-            ui::Rect::from_min_size(
-                origin + ui::vec2(0.0, CANVAS.y),
-                ui::vec2(CANVAS.x, EXTENSION),
-            ),
-            "multiplayer-extensions",
-            |ui| self.multiplayer_extensions(ui),
-        );
-        self.connection_dialogs(ui.ctx());
-        self.servers_dialog(ui.ctx());
     }
 }

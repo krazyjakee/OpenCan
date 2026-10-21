@@ -115,9 +115,9 @@ Lobby discovery through nohub advertises the host's `noray://SERVER:PORT/OID`
 address and its protocol and rules versions. A private game's lobby is hidden
 with `lobby/hide`, and its lobby id is the join code that `lobby/join`
 resolves. The client defaults to the hosted `noray.cattrall.games` (nohub TCP
-9980, Noray TCP 8890). Players can change both in the Multiplayer Servers
-dialog, which saves them in `multiplayer-servers-v1.conf` beside the other
-multiplayer settings.
+9980, Noray TCP 8890). Players can change both on the multiplayer screen's
+Options tab, which saves them in `multiplayer-servers-v1.conf` beside the
+other multiplayer settings.
 
 ## Tests
 

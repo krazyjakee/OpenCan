@@ -635,6 +635,10 @@ impl DesktopShell {
         if self.original_settings(ui) {
             return;
         }
+        if self.shell.view() == View::Multiplayer {
+            self.original_multiplayer(ui);
+            return;
+        }
         let menu_content = if matches!(self.shell.view(), View::ScenePreview | View::ResourceViewer)
         {
             None
@@ -721,7 +725,8 @@ impl DesktopShell {
                     View::Match | View::Results => {
                         ui.label("Return to setup to start a match.");
                     }
-                    View::Multiplayer => self.multiplayer(ui),
+                    // Drawn by `original_multiplayer` before this frame.
+                    View::Multiplayer => {}
                     View::Library => {
                         ui.heading("Library");
                         ui.label("Teams, schemes, terrain and sound banks");

@@ -29,10 +29,6 @@ pub(in crate::desktop) enum Connection {
 }
 
 impl Connection {
-    pub(in crate::desktop) fn internet_preselected(self) -> bool {
-        self == Self::Internet
-    }
-
     fn word(self) -> u8 {
         match self {
             Self::Unset => 0,

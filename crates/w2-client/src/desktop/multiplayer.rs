@@ -200,8 +200,10 @@ pub(crate) struct MultiplayerState {
     advert: Option<Sender<Advert>>,
     /// The listing last sent to the worker.
     advert_sent: Option<Advert>,
-    /// Which original menu dialog is shown before joining or hosting.
+    /// Which tab is shown before joining or hosting, and whether the
+    /// Internet tabs have asked for games since the screen opened.
     page: MenuPage,
+    listed: bool,
     /// Selected row in Games Available.
     selected_listing: Option<usize>,
     /// Selected player in Players & Teams or Having a Look (host Dismiss).
@@ -249,8 +251,6 @@ pub(crate) struct MultiplayerState {
     announced_waiting: Option<Vec<w2_net::PeerId>>,
     /// The Games Available list's sort column.
     game_sort: pages::GameSort,
-    /// Dialog 206 is open to choose the created game's password.
-    choosing_password: bool,
     /// Original221 name draft, with an optional refused join to retry on OK.
     name_prompt: Option<(String, Option<String>)>,
     restore_name: bool,
@@ -278,15 +278,18 @@ pub(crate) struct LobbySummary {
     starting: bool,
 }
 
-/// The original connection (402) then games (198) dialogs.
+/// The multiplayer screen's tabs before joining or hosting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MenuPage {
+    /// Games listed by the lobby service, Quick Join and join codes.
     #[default]
-    Connection,
-    /// Internet: games listed by the lobby service.
     Internet,
-    /// Lan: join by the host's address.
+    /// The lobby service's rooms: chat and games among their members.
+    Rooms,
+    /// Games on the local network, or joined by address.
     Lan,
+    /// Servers, local-network search and shared replays.
+    Options,
 }
 
 impl Default for MultiplayerState {
@@ -320,7 +323,8 @@ impl Default for MultiplayerState {
             discovery: None,
             advert: None,
             advert_sent: None,
-            page: MenuPage::Connection,
+            page: MenuPage::Internet,
+            listed: false,
             selected_listing: None,
             selected_member: None,
             local_address: None,
@@ -346,7 +350,6 @@ impl Default for MultiplayerState {
             joining_since: None,
             announced_waiting: None,
             game_sort: pages::GameSort::default(),
-            choosing_password: false,
             name_prompt: None,
             restore_name: false,
             waiting_names: Vec::new(),
@@ -468,6 +471,9 @@ impl DesktopShell {
             Ok(Some(saved)) => {
                 self.multiplayer.name = saved.name;
                 self.multiplayer.connection = saved.connection;
+                if saved.connection == settings::Connection::Lan {
+                    self.multiplayer.page = MenuPage::Lan;
+                }
                 self.multiplayer.nation = settings::effective_nation(
                     u32::from(saved.nation),
                     self.multiplayer.derived_nation,
@@ -550,7 +556,7 @@ impl DesktopShell {
             return Err("Type a password for your game, or clear Password.".into());
         }
         let (setup, skills) = self.host_setup()?;
-        let internet = self.multiplayer.page == MenuPage::Internet;
+        let internet = self.multiplayer.page != MenuPage::Lan;
         let noray = if internet {
             self.multiplayer.servers.relay.clone()
         } else {
@@ -610,7 +616,8 @@ impl DesktopShell {
             ),
             None => format!(
                 "Hosting on port {port} with the door closed. Click Open Door to let others \
-                 join with enet://YOUR-ADDRESS:{port}"
+                 join with enet://{}:{port}",
+                pages::local_address()
             ),
         };
         // A game hosted from the Lan page answers local-network searches.
@@ -673,7 +680,7 @@ impl DesktopShell {
             let _ = sender.send(result);
         });
         self.multiplayer.discovery = Some(Discovery::Listing(receiver));
-        self.multiplayer.message = "Looking for games…".into();
+        self.multiplayer.message.clear();
     }
 
     fn join_listing(&mut self, lobby: String, room: bool) {
@@ -1010,7 +1017,7 @@ impl DesktopShell {
             .and_then(|updates| updates.try_recv().ok())
         {
             self.multiplayer.message =
-                format!("Your join code is {code}. Friends type it under Join by Code.");
+                format!("Your join code is {code}. Friends enter it under Join with a code.");
             self.multiplayer.hosted_code = Some(code);
             self.multiplayer.code_updates = None;
         }
@@ -1018,11 +1025,8 @@ impl DesktopShell {
             match discovery {
                 Discovery::Listing(receiver) => match receiver.try_recv() {
                     Ok(Ok(listings)) => {
-                        self.multiplayer.message = if listings.is_empty() {
-                            "No games are listed right now.".into()
-                        } else {
-                            format!("{} game(s) found.", listings.len())
-                        };
+                        // The list shows the result; the bubble keeps its help.
+                        self.multiplayer.message.clear();
                         self.multiplayer.listings = listings;
                         self.multiplayer.discovery = None;
                     }

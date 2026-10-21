@@ -150,16 +150,6 @@ impl DesktopShell {
         };
         let layout = Layout::new(&self.menu_panel, if view.host { 245 } else { 246 }, origin);
         layout.apply_font(ui);
-        if let Some(background) = self.menu_panel.original_texture(248) {
-            let size = background.size_vec2();
-            let height = (size.y - 20.0).max(0.0);
-            ui.painter().image(
-                background.id(),
-                ui::Rect::from_min_size(origin, ui::vec2(size.x, height)),
-                ui::Rect::from_min_max(ui::pos2(0.0, (20.0 / size.y).min(1.0)), ui::pos2(1.0, 1.0)),
-                ui::Color32::WHITE,
-            );
-        }
         let tabs = if view.host {
             [10, 9, 293, 130]
         } else {

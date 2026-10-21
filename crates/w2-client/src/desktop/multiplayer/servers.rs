@@ -1,6 +1,6 @@
 //! The Internet page's lobby service (nohub) and relay (Noray) servers: the
 //! project's hosted defaults, or the player's own, kept in a bounded record
-//! beside the multiplayer settings. The Servers dialog edits them.
+//! beside the multiplayer settings. The Options tab edits them.
 use super::*;
 use crate::preview_preferences::settings_file::{TextFile, TextRecord};
 use std::path::PathBuf;
@@ -121,20 +121,18 @@ fn decode(bytes: &[u8]) -> Result<Servers, String> {
     Ok(servers)
 }
 
-/// The Servers dialog's unsaved text.
+/// The Options tab's unsaved server text.
 #[derive(Clone, Debug)]
 pub(in crate::desktop) struct ServersDraft {
-    lobby: String,
-    relay: String,
-    error: Option<String>,
+    pub(super) lobby: String,
+    pub(super) relay: String,
 }
 
 impl ServersDraft {
-    fn of(servers: &Servers) -> Self {
+    pub(super) fn of(servers: &Servers) -> Self {
         Self {
             lobby: servers.lobby.clone(),
             relay: servers.relay.clone(),
-            error: None,
         }
     }
 }
@@ -155,72 +153,26 @@ impl DesktopShell {
         }
     }
 
-    pub(super) fn open_servers_dialog(&mut self) {
-        self.multiplayer.servers_draft = Some(ServersDraft::of(&self.multiplayer.servers));
+    /// The Options tab's draft, started from the servers in use.
+    pub(super) fn servers_draft(&mut self) -> &mut ServersDraft {
+        let servers = &self.multiplayer.servers;
+        self.multiplayer
+            .servers_draft
+            .get_or_insert_with(|| ServersDraft::of(servers))
     }
 
-    /// Lobby service and relay, with the defaults a click away.
-    pub(super) fn servers_dialog(&mut self, ctx: &ui::Context) {
-        let Some(mut draft) = self.multiplayer.servers_draft.take() else {
-            return;
-        };
-        let (mut save, mut cancel, mut reset) = (false, false, false);
-        let modal = ui::Modal::new(ui::Id::new("multiplayer-servers")).show(ctx, |ui| {
-            ui.set_width(420.0);
-            ui.heading("Multiplayer servers");
-            ui.label("Internet games are listed by a nohub lobby service and connect through a Noray relay, so nobody needs to forward ports.");
-            ui::Grid::new("multiplayer-servers-grid")
-                .show(ui, |ui| {
-                    let label = ui.label("Lobby service (nohub)");
-                    let lobby = ui.add(
-                        ui::TextEdit::singleline(&mut draft.lobby)
-                            .char_limit(ADDRESS_CHARS)
-                            .hint_text(DEFAULT_LOBBY)
-                            .desired_width(240.0),
-                    );
-                    lobby.labelled_by(label.id);
-                    ui.end_row();
-                    let label = ui.label("Relay (Noray)");
-                    ui.add(
-                        ui::TextEdit::singleline(&mut draft.relay)
-                            .char_limit(ADDRESS_CHARS)
-                            .hint_text("empty: host directly")
-                            .desired_width(240.0),
-                    )
-                    .labelled_by(label.id);
-                    ui.end_row();
-                });
-            ui.small(format!(
-                "Defaults: lobby {DEFAULT_LOBBY}, relay {DEFAULT_RELAY}. Ports default to {LOBBY_PORT} and {RELAY_PORT}. With no relay, Internet games are hosted directly on the Lan page's port, which must be forwarded."
-            ));
-            if let Some(error) = &draft.error {
-                ui.colored_label(ui::Color32::from_rgb(160, 0, 0), error);
-            }
-            ui.horizontal(|ui| {
-                save = ui.button("Save").clicked();
-                cancel = ui.button("Cancel").clicked();
-                reset = ui.button("Use defaults").clicked();
-            });
-        });
-        if reset {
-            draft = ServersDraft::of(&Servers::default());
-        }
-        if cancel || modal.should_close() {
-            return;
-        }
-        if !save {
-            self.multiplayer.servers_draft = Some(draft);
-            return;
-        }
+    /// Validate, use and store the Options tab's servers.
+    pub(super) fn save_servers(&mut self) {
+        let draft = self.servers_draft().clone();
         let servers = match Servers::parse(&draft.lobby, &draft.relay) {
             Ok(servers) => servers,
             Err(error) => {
-                draft.error = Some(error);
-                self.multiplayer.servers_draft = Some(draft);
+                self.multiplayer.message = error;
                 return;
             }
         };
         let changed = servers != self.multiplayer.servers;
+        self.multiplayer.servers_draft = Some(ServersDraft::of(&servers));
         self.multiplayer.servers = servers;
         self.multiplayer.message = match &self.multiplayer.servers_store {
             Some(store) => match store.save(&self.multiplayer.servers) {
@@ -229,15 +181,11 @@ impl DesktopShell {
             },
             None => "Multiplayer servers set for this session.".to_owned(),
         };
-        // Relist from the new service, but never cancel a join in progress.
-        if changed
-            && self.multiplayer.page == MenuPage::Internet
-            && self.multiplayer.room.is_none()
-            && !matches!(self.multiplayer.discovery, Some(Discovery::Resolving(..)))
-        {
+        // The Internet tabs relist from the new service when next shown.
+        if changed {
             self.multiplayer.listings.clear();
             self.multiplayer.selected_listing = None;
-            self.find_games();
+            self.multiplayer.listed = false;
         }
     }
 }

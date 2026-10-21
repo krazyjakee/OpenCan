@@ -219,32 +219,38 @@ missions 20, 37 and 45 have not yet been completed in testing.
 
 ## Networking
 
-Choose **Multiplayer** on the Home screen and enter a player name.
+Choose **Multiplayer** on the Home screen. The multiplayer screen uses the
+frontend's parchment pages: enter a player name and Nation in the **Player**
+box, then pick a tab. Help for whatever the pointer is over, and the result of
+each action, appear in the speech bubble.
 
 - **Internet.** Games Available lists games from a
   [nohub](https://github.com/foxssake/nohub) lobby service, and games connect
   through a [Noray](https://github.com/foxssake/noray) relay, so nobody needs
   to forward ports. **Quick Join** joins the fullest open game with a free
   seat. **Create a Game** lists a public game. **Host Private Game** creates
-  an unlisted game, and its host sees a short join code with **Copy code**.
-  Friends type that code and choose **Join by Code**.
-- **Servers.** The game uses the project's hosted servers
-  (`noray.cattrall.games`) by default. **Servers…** on the Multiplayer page
-  sets your own lobby service and relay, and **Use defaults** restores the
-  hosted ones. With no relay, Internet games are hosted directly on UDP and
-  need a forwarded port.
-- **Lan.** Create a game directly on UDP (default port 27215), or join with
-  `enet://IP:PORT` or `noray://SERVER/ID`.
-- **Lobby.** Claim a team and mark ready; the host starts the match when every
-  human team has a player. LAN games, rooms, passwords, spectators and players'
-  own teams follow the original lobby.
+  an unlisted game, and its host sees a short join code with **Copy** in the
+  lobby. Friends type that code under **Join with a code**.
+- **Rooms.** Enter or create a room to chat with its members and join the
+  games they create there.
+- **Local network.** Create a game directly on UDP (default port 27215), join
+  one found on your network, or join `enet://IP:PORT` or `noray://SERVER/ID`.
+- **Options.** The game uses the project's hosted servers
+  (`noray.cattrall.games`) by default. Set your own lobby service and relay
+  here; **Use defaults** restores the hosted ones. With no relay, Internet
+  games are hosted directly on UDP and need a forwarded port. The local-network
+  search and the shared-replay check are here too.
+- **Lobby.** Claim a team and mark **Ready**; the host starts the match with
+  **Go** when every human team has a player. The original team list, game
+  Settings, players' own teams, passwords and spectators (Having a Look) are
+  kept. The red arrow leaves the game.
 
 Players chat in the lobby and, during a match, in the chat box opened with
 backtick. Chat supports the original `/me`, `/msg` and F-key private messages.
 
 Leaving restores your own Setup. If the host leaves, the session ends. Your
 original game files are never sent; players compare file hashes before they
-can mark ready. Traffic is not encrypted. IPX is shown but disabled.
+can mark ready. Traffic is not encrypted. IPX has no modern transport.
 Networking is covered by automated tests on Linux; it has not been play-tested
 on real networks.
 
