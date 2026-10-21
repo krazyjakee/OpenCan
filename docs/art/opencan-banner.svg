@@ -40,6 +40,6 @@
           fill="#1d1446" opacity="0.45" transform="translate(8 10)">OpenCan</text>
     <text x="392" y="208" font-size="160" textLength="700" lengthAdjust="spacingAndGlyphs"
           fill="url(#word)" stroke="#7a3d00" stroke-width="6" paint-order="stroke">OpenCan</text>
-    <text x="398" y="262" font-size="34" font-weight="700" fill="#ffffff">A modern port of Worms 2</text>
+    <text x="398" y="296" font-size="34" font-weight="700" fill="#ffffff">A modern, unofficial worms rebuild</text>
   </g>
 </svg>

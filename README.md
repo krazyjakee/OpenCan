@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/art/opencan-banner.svg" alt="OpenCan: a modern port of Worms 2" width="720">
+  <img src="docs/art/opencan-banner.svg" alt="OpenCan: a modern, unofficial worms rebuild" width="720">
 </p>
 
 # OpenCan
