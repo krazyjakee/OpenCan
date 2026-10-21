@@ -125,6 +125,63 @@ impl DesktopShell {
         Ok(())
     }
 
+    /// Hosting shares the local Setup, which the Setup screen prepares. When
+    /// it still lacks teams or schemes, prepare Setup's defaults on a copy
+    /// of the shell that passes through Setup and back, then keep the copy.
+    pub(in crate::desktop) fn prepare_setup_for_hosting(&mut self) -> Result<(), String> {
+        let shell = &self.shell;
+        if !shell.app().draft().teams.is_empty()
+            && shell.imported_options().is_some()
+            && shell.imported_weapons().is_some()
+        {
+            return Ok(());
+        }
+        let source = Arc::clone(
+            self.source
+                .as_ref()
+                .ok_or("Choose the game data folder before hosting.")?,
+        );
+        let mut staged = self.shell.clone();
+        staged.back().string_err()?;
+        staged.enter(Destination::Play).string_err()?;
+        staged.hotseat().string_err()?;
+        let mut choices = None;
+        if staged.app().draft().teams.is_empty() {
+            let teams = crate::team_library::TeamLibrary::starter_teams();
+            let selected = [0, 1, -1, -1, -1, -1];
+            staged.import_teams(
+                crate::team_import::TeamImport::from_bytes(&teams.pool_bytes())?,
+                selected,
+            )?;
+            choices = Some(selected);
+        }
+        if staged.imported_options().is_none() {
+            staged.import_options(self.quick_start.preset.options()?)?;
+        }
+        let mut editor = None;
+        if staged.imported_weapons().is_none() {
+            let data =
+                w2_assets::AssetSource::read(source.as_ref(), "Weapons/Worms.wep").string_err()?;
+            let loaded = WeaponEditor::from_bytes(&data.bytes)
+                .map_err(|_| "The default weapon scheme could not be loaded.".to_owned())?;
+            let scheme = self.quick_start.preset.weapons(loaded.bytes())?;
+            staged.import_weapons(scheme.raw_bytes())?;
+            editor = WeaponEditor::from_bytes(scheme.raw_bytes()).ok();
+        }
+        staged.back().string_err()?;
+        staged.back().string_err()?;
+        staged.enter(Destination::Multiplayer).string_err()?;
+        self.shell = staged;
+        if let Some(choices) = choices {
+            self.team_choices = choices;
+        }
+        if let Some(editor) = editor {
+            self.weapon_editor = Some(Box::new(editor));
+            self.weapon_summary = self.quick_start.preset.weapons_summary().to_owned();
+        }
+        Ok(())
+    }
+
     pub(super) fn accept_quick_start_weapons(&mut self, editor: &WeaponEditor) -> bool {
         if !self.quick_start.pending_weapons {
             return false;
@@ -154,5 +211,32 @@ impl DesktopShell {
             Err(error) => self.quick_start.message = error,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Create a Game works before local Setup has been opened: hosting
+    /// prepares Setup's defaults on the way and stays on Multiplayer.
+    #[test]
+    fn hosting_prepares_setup_defaults_without_leaving_multiplayer() {
+        let data = crate::test_support::TestDirectory::with_files(
+            "w2-host-setup",
+            &crate::hotseat_match::synthetic_hotseat_files(),
+        );
+        let mut desktop = DesktopShell::with_preferences(None, Ok(None));
+        desktop.source = Some(Arc::new(w2_assets::NativeDirectory::open(&data).unwrap()));
+        desktop.shell.enter(Destination::Multiplayer).unwrap();
+        desktop.prepare_setup_for_hosting().unwrap();
+        assert_eq!(desktop.shell.view(), View::Multiplayer);
+        assert_eq!(desktop.shell.app().draft().teams.len(), 2);
+        assert!(desktop.shell.imported_options().is_some());
+        assert!(desktop.shell.imported_weapons().is_some());
+        // A prepared Setup is shared as it is.
+        let draft = desktop.shell.app().draft().clone();
+        desktop.prepare_setup_for_hosting().unwrap();
+        assert_eq!(desktop.shell.app().draft(), &draft);
     }
 }

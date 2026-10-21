@@ -505,6 +505,7 @@ impl DesktopShell {
     }
 
     fn host_setup(&mut self) -> Result<(NetworkSetup, Vec<Option<u8>>), String> {
+        self.prepare_setup_for_hosting()?;
         let source = self
             .source
             .clone()
