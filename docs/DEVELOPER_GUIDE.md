@@ -87,6 +87,31 @@ platform or the network:
   audio and network layer read authoritative state but never advance it. A
   match therefore plays identically at any frame rate.
 
+### The menu
+
+The frontend has two presentations over the same state. The modern menu
+(`w2-client/src/desktop/menu/`) draws a full-window parchment-and-crimson UI
+over a live battlefield. The original screens (`desktop/frontend_ui/` and the
+editors) draw the 636×431 canvas, and still handle anything the modern menu
+does not: the match, Results, between-rounds pages and the terrain editor.
+Settings → Display → **Classic menus** switches to the original screens.
+
+- `menu.rs` holds the screen stack and dispatch. Play, Online, Missions and
+  the Workshop's editors draw views the shell already owns (Setup,
+  Multiplayer, the Play view's missions, Library features), so both
+  presentations share one source of truth.
+- `theme.rs`, `widgets.rs`, `focus.rs` and `chrome.rs` are the kit: the
+  palette, paint primitives, widgets, one spatial focus model for mouse,
+  keyboard and controller, the top and prompt bars, and modals.
+- Every image is derived at startup from the player's files; see
+  [MENU_ART_RECIPES.md](MENU_ART_RECIPES.md). The menu prefers the Lilita One
+  and Nunito fonts when installed and otherwise uses a heavy system face.
+- Unit tests run with the modern menu disabled (`MenuUi::enabled`), so the
+  original screens' acceptance journeys are unchanged.
+- `OPENCAN_MENU_SCREEN=hub|play|online|missions|teams|workshop|settings`
+  opens that screen at launch. Use it to render a screen headlessly, for
+  example under Xvfb.
+
 ## Validation
 
 Start with the headless desktop workflow:

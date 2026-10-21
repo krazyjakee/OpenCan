@@ -71,6 +71,30 @@ expand **Type the folder path instead** on Home, or use
 **Settings → Data and controls**, and choose **Inspect folder**. Cancelling the
 dialog keeps the current folder.
 
+## The menu
+
+The menu runs over a live battlefield built from your own copy of the game.
+Mouse, keyboard and controller all move the same focus:
+
+| | Keyboard | Controller | Mouse |
+| --- | --- | --- | --- |
+| Move | Arrows / WASD | D-pad / left stick | Hover |
+| Select | Enter / Space | A | Click |
+| Back | Esc / Backspace | B | Right-click |
+| Change a value | ← → | ← → | Wheel or the arrows |
+| Switch tab | Q / E | LB / RB | Click the tab |
+| Context action | X | X | |
+| Start battle | F1 | Y / Start | |
+
+The prompts at the bottom of the screen follow whichever device you used
+last. On the title screen, click the island to drop a bomb on it.
+
+Settings → Display → **Classic menus** brings back the original screens. On
+the original Settings page, **Modern menus** returns to this menu.
+
+The steps below describe the original screens; the modern Play screen offers
+the same choices.
+
 ## First offline match
 
 1. Start the client and, if asked, choose **Locate game…** on the Home screen.
