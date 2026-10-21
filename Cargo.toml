@@ -52,3 +52,19 @@ opt-level = 2
 
 [profile.dev.package.gpu-allocator]
 opt-level = 2
+
+# CI builds and full-workspace test runs. Optimising the workspace crates and
+# emitting debuginfo cost about 7 of the 9 minutes of a cold test build without
+# making the tests faster. Debug assertions and overflow checks stay on.
+[profile.ci]
+inherits = "dev"
+debug = false
+
+[profile.ci.package.w2-sim]
+opt-level = 0
+
+[profile.ci.package.w2-client]
+opt-level = 0
+
+[profile.ci.package.w2-ui]
+opt-level = 0
