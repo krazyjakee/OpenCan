@@ -438,7 +438,7 @@ impl DesktopShell {
 
     pub(super) fn data_root_input(&mut self, ui: &mut ui::Ui) -> ui::Response {
         let response = ui.add_enabled(
-            (!self.worker.busy() || self.discovery_inflight) && !self.folder_browser_open,
+            (!self.worker.busy() || self.discovery_inflight) && !self.game_pick_pending,
             ui::TextEdit::singleline(&mut self.root_text)
                 .char_limit(MAX_PATH_CHARS)
                 .hint_text("Type a folder path"),
@@ -455,6 +455,48 @@ impl DesktopShell {
             response.scroll_to_me(Some(ui::Align::Center));
         }
         response
+    }
+
+    pub(super) fn locate_game_button(&mut self, ui: &mut ui::Ui, size: Option<[f32; 2]>) {
+        let idle = !self.worker.busy() && !self.game_pick_pending;
+        let button = ui::Button::new("Locate game…");
+        let response = ui.add_enabled_ui(idle, |ui| match size {
+            Some(size) => ui.add_sized(size, button),
+            None => ui.add(button),
+        });
+        if response.inner.clicked() {
+            self.locate_game(ui.ctx());
+        }
+    }
+
+    pub(super) fn data_path_entry(&mut self, ui: &mut ui::Ui) {
+        ui.label("Game-data folder");
+        self.data_root_input(ui);
+        if ui
+            .add_enabled(
+                !self.worker.busy() && !self.game_pick_pending,
+                ui::Button::new("Inspect folder"),
+            )
+            .clicked()
+        {
+            self.index_root();
+        }
+    }
+
+    pub(super) fn data_status(&mut self, ui: &mut ui::Ui) {
+        ui.add(ui::Label::new(&self.data_message).wrap());
+        if self.worker.busy() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                if ui.button("Cancel data operation").clicked() {
+                    self.invalidate_data_discovery(false);
+                    self.worker.cancel();
+                    self.data_message =
+                        "Cancellation requested. Waiting for the filesystem operation to finish."
+                            .to_owned();
+                }
+            });
+        }
     }
 
     pub(super) fn settings(&mut self, ui: &mut ui::Ui) -> [ui::Id; 4] {
@@ -474,30 +516,9 @@ impl DesktopShell {
             ui.ctx().request_repaint();
         }
         ui.separator();
-        ui.label("Game-data folder");
-        self.data_root_input(ui);
-        if ui
-            .add_enabled(
-                !self.worker.busy() && !self.folder_browser_open,
-                ui::Button::new("Inspect folder"),
-            )
-            .clicked()
-        {
-            self.index_root();
-        }
-        if ui
-            .add_enabled(
-                !self.worker.busy() && !self.folder_browser_open,
-                ui::Button::new("Browse folders"),
-            )
-            .clicked()
-        {
-            self.open_folder_browser();
-        }
-        if self.folder_browser_open {
-            self.folder_browser(ui);
-        }
-        ui.label("Only metadata and bounded file reads are used. No original executable is needed or launched.");
+        self.locate_game_button(ui, None);
+        self.data_path_entry(ui);
+        ui.label("The game's executable only marks its folder; it is never opened or launched. Only metadata and bounded file reads are used.");
         if let Some(root) = &self.selected_root {
             ui.label(format!(
                 "Selected: {} ({} files)",
@@ -505,28 +526,16 @@ impl DesktopShell {
                 self.file_count
             ));
         }
-        ui.label(&self.data_message);
-        if self.worker.busy() {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                if ui.button("Cancel data operation").clicked() {
-                    self.invalidate_data_discovery(false);
-                    self.worker.cancel();
-                    self.data_message =
-                        "Cancellation requested. Waiting for the filesystem operation to finish."
-                            .to_owned();
-                }
-            });
-        }
+        self.data_status(ui);
         ui.separator();
         ui.label("Check access to one relative data filename (optional)");
         ui.add_enabled(
-            !self.worker.busy() && !self.folder_browser_open,
+            !self.worker.busy() && !self.game_pick_pending,
             ui::TextEdit::singleline(&mut self.relative_file).char_limit(MAX_PATH_CHARS),
         );
         if ui
             .add_enabled(
-                self.source.is_some() && !self.worker.busy() && !self.folder_browser_open,
+                self.source.is_some() && !self.worker.busy() && !self.game_pick_pending,
                 ui::Button::new("Check file access"),
             )
             .clicked()
@@ -541,7 +550,7 @@ impl DesktopShell {
         ui.label(format!("Worm entry: {}", self.scene_sprite_entry));
         if ui
             .add_enabled(
-                self.source.is_some() && !self.worker.busy() && !self.folder_browser_open,
+                self.source.is_some() && !self.worker.busy() && !self.game_pick_pending,
                 ui::Button::new("Check scene resources"),
             )
             .clicked()

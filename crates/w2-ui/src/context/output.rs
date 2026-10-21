@@ -33,6 +33,17 @@ pub enum ViewportCommand {
     Title(String),
     InnerSize(Vec2),
     Fullscreen(bool),
+    /// Open the platform's native file dialog; the outcome arrives as
+    /// `InputState::file_dialog` in a later frame. Ignored while one is open.
+    PickFile(FilePickRequest),
+}
+#[derive(Clone, Debug, Default)]
+pub struct FilePickRequest {
+    pub title: String,
+    pub filter_name: String,
+    /// Extensions without the dot, e.g. `["exe", "EXE"]`.
+    pub extensions: Vec<String>,
+    pub directory: Option<std::path::PathBuf>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct ViewportOutput {

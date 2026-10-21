@@ -19,7 +19,6 @@ use w2_ui as ui;
 
 use crate::bank_catalogue::{BankCatalogue, BankCue, SpeechPreviewPaths};
 use crate::data_detection::{Gate, Outcome};
-use crate::folder_browser::FolderSnapshot;
 use crate::legacy_inspection::{BlockInspection, LegacyFileKind, LegacyInspection, LegacyMetadata};
 use crate::match_scene::{DEFAULT_WORM_ENTRY, SceneAnchor, WorldScene};
 use crate::preview_preferences::{PreviewPreferences, PreviewPreferencesStore};
@@ -119,8 +118,8 @@ pub struct DesktopShell {
     discovery_cancelled: bool,
     discovery_pending: bool,
     discovery_inflight: bool,
-    folder_browser_open: bool,
-    folder_snapshot: Option<FolderSnapshot>,
+    /// A native "Locate game" dialog is open.
+    game_pick_pending: bool,
     relative_file: String,
     source: Option<Arc<NativeDirectory>>,
     selected_root: Option<PathBuf>,
@@ -447,17 +446,14 @@ impl DesktopShell {
             discovery_cancelled: false,
             discovery_pending: false,
             discovery_inflight: false,
-            folder_browser_open: false,
-            folder_snapshot: None,
+            game_pick_pending: false,
             relative_file: String::new(),
             source: None,
             selected_root: None,
             file_count: 0,
             scene_data_report: None,
             worker: SourceWorker::default(),
-            data_message:
-                "Choose a game-data folder in Settings. Original executables are not required."
-                    .to_owned(),
+            data_message: "Locate your game to choose its data folder.".to_owned(),
             focus_home: Some(Destination::Play),
             focus_hotseat: false,
             focus_editor: None,
@@ -570,6 +566,7 @@ impl w2_ui::native::App for DesktopShell {
 
 impl DesktopShell {
     fn show_root_ui(&mut self, ui: &mut ui::Ui) {
+        self.poll_game_pick(ui.ctx());
         self.show_root_ui_contents(ui);
         //All pages, including data-only fallbacks and an artwork result that
         //arrives while327 is open, share the same final modal owner.
@@ -665,9 +662,13 @@ impl DesktopShell {
         {
             ui.disable();
         }
+        // Without game data, Home offers only the folder setup, Exit and Help.
+        let needs_data = self.shell.view() == View::Home && self.source.is_none();
         if self.shell.view() != View::ScenePreview {
             ui.heading("Wormies");
-            ui.label("Hotseat preview · original data required · networking unavailable");
+            if !needs_data {
+                ui.label("Hotseat preview · original data required · networking unavailable");
+            }
             ui.separator();
         }
         let content_height = (ui.available_height() - 64.0).max(0.0);
@@ -690,7 +691,11 @@ impl DesktopShell {
                 .max_height(content_height)
                 .show(ui, |ui| match self.shell.view() {
                     View::Home => {
-                        self.home(ui);
+                        if needs_data {
+                            self.home_data_setup(ui);
+                        } else {
+                            self.home(ui);
+                        }
                         let exit = ui.add_sized([100.0, 36.0], ui::Button::new("Exit"));
                         if exit.gained_focus()
                             || (exit.has_focus() && !exit.interact_rect.contains_rect(exit.rect))
@@ -706,7 +711,9 @@ impl DesktopShell {
                         }
                         // Keep auxiliary controls after all five Home actions
                         // in the same scrollable, keyboard-reachable region.
-                        self.frontend_art_settings(ui);
+                        if !needs_data {
+                            self.frontend_art_settings(ui);
+                        }
                         self.frontend_help_button(ui);
                     }
                     View::Play => self.play(ui),

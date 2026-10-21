@@ -202,6 +202,12 @@ pub enum Event {
     AccessKitActionRequest(crate::accesskit::ActionRequest),
     Zoom(f32),
 }
+/// Outcome of a `ViewportCommand::PickFile` request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileDialogResult {
+    Chosen(std::path::PathBuf),
+    Cancelled,
+}
 #[derive(Clone, Debug)]
 pub struct RawInput {
     pub viewport_id: ViewportId,
@@ -213,6 +219,7 @@ pub struct RawInput {
     pub modifiers: Modifiers,
     pub events: Vec<Event>,
     pub focused: bool,
+    pub file_dialog: Option<FileDialogResult>,
 }
 impl Default for RawInput {
     fn default() -> Self {
@@ -226,6 +233,7 @@ impl Default for RawInput {
             modifiers: Modifiers::NONE,
             events: Vec::new(),
             focused: true,
+            file_dialog: None,
         }
     }
 }
@@ -233,6 +241,7 @@ impl RawInput {
     pub fn take(&mut self) -> Self {
         let mut next = self.clone();
         next.events = std::mem::take(&mut self.events);
+        next.file_dialog = self.file_dialog.take();
         next
     }
     pub fn viewport(&self) -> &ViewportInfo {
@@ -305,6 +314,8 @@ pub struct InputState {
     pub predicted_dt: f32,
     pub max_texture_side: usize,
     pub screen_rect: Rect,
+    /// A native file dialog closed this frame.
+    pub file_dialog: Option<FileDialogResult>,
 }
 impl Default for InputState {
     fn default() -> Self {
@@ -323,6 +334,7 @@ impl Default for InputState {
             // Unspecified headless viewports allow unconstrained widget layout.
             // The native host supplies its actual screen rectangle each frame.
             screen_rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(10000.0, 10000.0)),
+            file_dialog: None,
         }
     }
 }
@@ -334,6 +346,7 @@ impl InputState {
         self.modifiers = raw.modifiers;
         self.focused = raw.focused;
         self.events = raw.events.clone();
+        self.file_dialog = raw.file_dialog.clone();
         self.smooth_scroll_delta = Vec2::ZERO;
         self.raw_scroll_delta = Vec2::ZERO;
         self.predicted_dt = raw.predicted_dt;
