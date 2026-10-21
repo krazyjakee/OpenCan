@@ -24,6 +24,7 @@ fn row_height(size: f32) -> f32 {
     crate::font::line_height(&FontId::proportional(size), false)
 }
 
+#[track_caller]
 fn close(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 0.001, "{actual} != {expected}");
 }
@@ -440,5 +441,10 @@ fn fs40_blank_line_and_group_restoration_keep_the_final_empty_paragraph_terminal
         .unwrap();
     assert_eq!(empty.text(), "");
     assert_eq!(empty.rows.len(), 1);
-    close(empty.rows[0].height, fs40);
+    // job() is monospace; its metrics match the proportional face only on
+    // DejaVu, not on Windows' Consolas and Arial.
+    close(
+        empty.rows[0].height,
+        crate::font::line_height(&FontId::monospace(20.0), false),
+    );
 }

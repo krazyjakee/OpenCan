@@ -758,12 +758,18 @@ fn text_run_bounds_use_logical_coordinates_at_enlarged_interface_scale() {
     let output = context.run_ui(raw(vec![]), |ui| {
         ui.add(TextEdit::singleline(&mut value).id(id));
     });
-    let text = text_shape(&output, &value).1.visual_bounding_rect();
+    // Logical cursor extent, not ink: the galley rect also covers the last
+    // glyph's pixel-rounded overhang, which depends on the installed font.
+    let shape = text_shape(&output, &value).1;
+    let start = shape.pos.x + shape.galley.cursor_position(0).x;
+    let end = shape.pos.x + shape.galley.cursor_position(value.chars().count()).x;
     let bounds = node(&output, id.with(("text-run", 0_usize)))
         .bounds()
         .unwrap();
-    assert!((bounds.width() - f64::from(text.width())).abs() < 0.5);
-    assert!((bounds.x0 - f64::from(text.min.x)).abs() < 0.5);
+    assert!(
+        (bounds.x0 - f64::from(start)).abs() < 0.5 && (bounds.x1 - f64::from(end)).abs() < 0.5,
+        "text run {bounds:?}, painted text from x {start} to {end}"
+    );
 }
 
 #[test]

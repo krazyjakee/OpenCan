@@ -73,7 +73,10 @@ they are.
 
 The toolchain is pinned to Rust 1.98.0 by `rust-toolchain.toml`. On Linux,
 install the ALSA and udev development packages (`libasound2-dev` and
-`libudev-dev` on Debian and Ubuntu). Then run the client:
+`libudev-dev` on Debian and Ubuntu). On Windows, install Rust with rustup's
+default MSVC toolchain and the Visual Studio Build Tools it offers; nothing
+else is needed ([Windows details](docs/DEVELOPER_GUIDE.md#toolchain-and-build)).
+Then run the client:
 
 ```sh
 cargo run -p w2-client -- --asset-root /path/to/original-data

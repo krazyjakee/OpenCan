@@ -253,14 +253,22 @@ pub(crate) fn font_for(id: &FontId) -> Option<&'static FontArc> {
 /// Font-local glyph selection, called by BOTH layout and GPU rasterization.
 /// It never changes LayoutJob.text, PlacedGlyph.character or clipboard text.
 pub(crate) fn glyph_for(id: &FontId, font: &FontArc, character: char) -> GlyphId {
-    let Some((provider, _, charset)) = parse_key(id) else {
+    let Some((provider, style, charset)) = parse_key(id) else {
         return font.glyph_id(character);
     };
     if charset != 2 {
         return font.glyph_id(character);
     }
+    let symbol = face_for(provider, style).and_then(|face| face.symbol.as_deref());
     symbol_glyph(provider == Provider::Symbol, character, |character| {
-        font.glyph_id(character)
+        let id = font.glyph_id(character);
+        let byte = u32::from(character)
+            .checked_sub(0xf000)
+            .and_then(|byte| usize::try_from(byte).ok());
+        match (symbol, byte) {
+            (Some(glyphs), Some(byte)) if id.0 == 0 && byte < glyphs.len() => GlyphId(glyphs[byte]),
+            _ => id,
+        }
     })
 }
 
@@ -540,6 +548,9 @@ fn requested_family(name: &str, charset: u8) -> Result<RequestedFamily, FontReso
 
 struct Face {
     font: FontArc,
+    /// Glyphs for Symbol bytes 0..=255 from a Windows symbol (3,0) cmap,
+    /// which ab_glyph's Unicode-only lookup does not read.
+    symbol: Option<Box<[u16; 256]>>,
 }
 
 static FACES: [OnceLock<Option<Face>>; PROVIDERS * STYLES] =
@@ -702,11 +713,64 @@ fn load_face(provider: Provider, style: Style) -> Option<Face> {
         if bytes.len() != size || !checked_profile(&bytes, provider, style) {
             return None;
         }
+        let symbol = if provider == Provider::Symbol {
+            symbol_cmap(&bytes)
+        } else {
+            None
+        };
         let font = FontArc::try_from_vec(bytes).ok()?;
         // The reservation remains charged for this process-lifetime FontArc.
         std::mem::forget(reservation);
-        Some(Face { font })
+        Some(Face { font, symbol })
     })
+}
+
+/// Reads the format 4 Windows symbol (3,0) subtable, which maps legacy byte b
+/// at U+F000+b. Windows' own symbol.ttf has only this subtable.
+fn symbol_cmap(bytes: &[u8]) -> Option<Box<[u16; 256]>> {
+    let cmap = table(bytes, b"cmap")?;
+    let records = usize::from(be_u16(cmap, 2)?).min(64);
+    let offset = (0..records).find_map(|index| {
+        let record = 4 + index * 8;
+        let symbol = be_u16(cmap, record)? == 3 && be_u16(cmap, record + 2)? == 0;
+        symbol.then(|| usize::try_from(be_u32(cmap, record + 4)?).ok())?
+    })?;
+    let subtable = cmap.get(offset..)?;
+    if be_u16(subtable, 0)? != 4 {
+        return None;
+    }
+    let segments = usize::from(be_u16(subtable, 6)? / 2);
+    let ends = 14;
+    let starts = ends + segments * 2 + 2;
+    let deltas = starts + segments * 2;
+    let ranges = deltas + segments * 2;
+    let mut glyphs = Box::new([0; 256]);
+    for (byte, glyph) in (0u16..).zip(glyphs.iter_mut()) {
+        let code = 0xf000 + byte;
+        // End codes ascend, so the first segment ending at or after the code
+        // is the only one that can contain it.
+        let Some(segment) =
+            (0..segments).find(|segment| be_u16(subtable, ends + segment * 2) >= Some(code))
+        else {
+            continue;
+        };
+        let start = be_u16(subtable, starts + segment * 2)?;
+        if start > code {
+            continue;
+        }
+        let delta = be_u16(subtable, deltas + segment * 2)?;
+        let range_at = ranges + segment * 2;
+        let range = usize::from(be_u16(subtable, range_at)?);
+        *glyph = if range == 0 {
+            code.wrapping_add(delta)
+        } else {
+            match be_u16(subtable, range_at + range + usize::from(code - start) * 2)? {
+                0 => 0,
+                id => id.wrapping_add(delta),
+            }
+        };
+    }
+    glyphs.iter().any(|glyph| *glyph != 0).then_some(glyphs)
 }
 
 fn be_u16(bytes: &[u8], offset: usize) -> Option<u16> {

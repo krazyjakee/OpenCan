@@ -112,7 +112,10 @@ fn rejected_seeks_and_observable_mutation_leave_source_and_destination_bytes_unt
     let path = fixture.path().join("Tone.wav");
     // Make the later same-length write observable without sleeps or assumptions
     // about the filesystem's resolution for closely spaced current timestamps.
-    fs::File::open(&path)
+    // Windows needs write access to change a file's times.
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();

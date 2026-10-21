@@ -1,2 +1,5 @@
+# Check out text with LF on every platform: release inspection and the policy
+# checks compare source bytes, so a Windows checkout must match Linux.
+* text=auto eol=lf
 # Preserve original installation bytes, including text file line endings.
 game/** -text

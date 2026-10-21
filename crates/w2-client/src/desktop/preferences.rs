@@ -586,7 +586,7 @@ impl DesktopShell {
 }
 
 /// Select a Linux configuration directory without relying on the working directory.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 pub(super) fn preview_preferences_directory(
     config: Option<PathBuf>,
     home: Option<PathBuf>,

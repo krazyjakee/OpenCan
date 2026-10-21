@@ -62,6 +62,33 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
       - run: cargo test --locked --workspace --profile ci
 
+  # Native Windows developer build: rustup's default MSVC host needs only the
+  # runner's Visual Studio Build Tools, with no C compiler or system libraries.
+  windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      # Report every Windows-only failure in one run. Unoptimised MSVC frames
+      # overflow the default 2 MiB test-thread stack in the network lobby
+      # rebuild test, so give test threads 8 MiB.
+      - run: cargo test --locked --workspace --profile ci --no-fail-fast
+        env:
+          RUST_MIN_STACK: 8388608
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The policy job runs the release-tool unit tests; they model POSIX
+      # modes, symlinks and macOS bundles, so Windows checks the tree only.
+      - run: python tools/reference/client_policy.py
+      - run: python tools/reference/doc_links.py
+
   policy:
     runs-on: ubuntu-24.04
     steps:

@@ -203,10 +203,13 @@ fn heading_button_resolves_current_semantic_style_before_explicit_size() {
         assert!(sized(caption, 18.0));
         assert!(response.rect.contains_rect(caption.visual_bounding_rect()));
     }
-    assert_eq!(
+    // The two builder orders reach the same size by different float steps.
+    let difference = explicit[0].rect.size() - explicit[1].rect.size();
+    assert!(
+        difference.x.abs() < 0.001 && difference.y.abs() < 0.001,
+        "explicit size wins in either builder order: {:?} {:?}",
         explicit[0].rect.size(),
-        explicit[1].rect.size(),
-        "explicit size wins in either builder order"
+        explicit[1].rect.size()
     );
 }
 
