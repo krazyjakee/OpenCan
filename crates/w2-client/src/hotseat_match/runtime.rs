@@ -424,6 +424,11 @@ impl NormalHotseatRuntime {
         }
         self.next_receipt = next;
         self.accepted.push(command);
+        //The router order belongs to the same acceptance: the action replay
+        //anchor below copies it, and a stale value diverged every playback.
+        if input_ordinal.is_some() {
+            self.input_ordinal = input_ordinal;
+        }
         if record && !matches!(action, AcceptedMatchAction::EnvironmentBase(_)) {
             if matches!(
                 action,
