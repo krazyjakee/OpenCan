@@ -39,6 +39,8 @@ pub(in crate::desktop) struct TerrainScreen {
     picking: bool,
     /// A save of this name is running; toast when it lands.
     saving: Option<String>,
+    /// The mission landscapes, kept between visits.
+    missions: browser::Missions,
 }
 
 impl Default for TerrainScreen {
@@ -55,6 +57,7 @@ impl Default for TerrainScreen {
             drop: None,
             picking: false,
             saving: None,
+            missions: browser::Missions::default(),
         }
     }
 }
@@ -217,8 +220,10 @@ impl DesktopShell {
     /// Show the open editor over the screen that opened it; `browse` starts
     /// on the browser (Play's preview).
     pub(in crate::desktop::menu) fn menu_terrain_enter(&mut self, now: f64, browse: bool) {
+        let missions = std::mem::take(&mut self.menu.workshop.terrain.missions);
         self.menu.workshop.terrain = TerrainScreen {
             browser: browse.then(|| browser::Browser::new(now, true)),
+            missions,
             ..TerrainScreen::default()
         };
         self.menu.request(Request::Go(Screen::Terrain));

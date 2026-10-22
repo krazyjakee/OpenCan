@@ -1,9 +1,10 @@
 //! The terrain browser: a huge modal of whole-map previews in Random (the
 //! original chooser's current terrain and its variations), Classic (the five
-//! original starting landscapes) and Missions groups.
+//! original starting landscapes) and Missions (the 45 mission landscapes).
 
 use super::*;
-use std::sync::Arc;
+use crate::desktop::terrain_editor::menu_access::{MissionTerrain, mission_terrains};
+use std::sync::{Arc, mpsc};
 
 const TABS: [&str; 3] = ["Random", "Classic", "Missions"];
 
@@ -36,6 +37,18 @@ impl Browser {
             classic: None,
         }
     }
+}
+
+/// The mission landscapes, read once per data folder on their own thread.
+#[derive(Default)]
+pub(super) struct Missions {
+    started: bool,
+    source: Option<usize>,
+    receiver: Option<mpsc::Receiver<Result<MissionTerrain, String>>>,
+    entries: Vec<(MissionTerrain, Option<(ui::TextureHandle, Vec2)>)>,
+    /// The first mission that could not be read.
+    error: Option<String>,
+    scroll: Scroll,
 }
 
 enum Art {
@@ -151,18 +164,16 @@ impl DesktopShell {
             let tiles = match browser.tab {
                 0 => self.terrain_screen_random(&ctx, browser, view),
                 1 => self.terrain_screen_classic(&ctx, browser, view),
-                _ => Vec::new(),
+                _ => self.terrain_screen_missions(&ctx, view),
             };
-            if browser.tab == 2 {
-                theme::text_in(
-                    &kit.painter(),
-                    grid,
-                    vec2(0.5, 0.5),
-                    "Mission landscapes come with their missions. Play them from Missions on the home screen.",
-                    0.95 * rem,
-                    TextStyle::Plain(theme::INK_SOFT),
-                );
-            } else if view.busy || tiles.len() == 1 {
+            let note = if browser.tab == 2 && !view.busy {
+                self.terrain_screen_missions_note()
+            } else {
+                None
+            };
+            if let Some(note) = note {
+                status_line(kit, status, &note);
+            } else if view.busy || (browser.tab < 2 && tiles.len() == 1) {
                 status_line(kit, status, &view.message);
             }
             let preparing = browser
@@ -172,7 +183,14 @@ impl DesktopShell {
                 .or(browser.applying)
                 .filter(|(tab, _)| *tab == browser.tab)
                 .map(|(_, tile)| tile);
-            let chosen = terrain_grid(kit, id.with(browser.tab), grid, &tiles, preparing);
+            let chosen = if browser.tab == 2 {
+                let mut scroll = self.menu.workshop.terrain.missions.scroll;
+                let chosen = scrolling_grid(kit, id.with(2), grid, &tiles, preparing, &mut scroll);
+                self.menu.workshop.terrain.missions.scroll = scroll;
+                chosen
+            } else {
+                terrain_grid(kit, id.with(browser.tab), grid, &tiles, preparing)
+            };
             match chosen {
                 Some(tile) => self.terrain_screen_choose(kit, browser, view, tile),
                 None => Outcome::Keep,
@@ -291,6 +309,91 @@ impl DesktopShell {
             .collect()
     }
 
+    /// The mission landscapes read so far; reading starts on first view.
+    fn terrain_screen_missions(&mut self, ctx: &ui::Context, view: &MenuTerrain) -> Vec<Tile> {
+        let source = self.source.clone();
+        let key = source.as_ref().map(|source| Arc::as_ptr(source) as usize);
+        let missions = &mut self.menu.workshop.terrain.missions;
+        if !missions.started || missions.source != key {
+            *missions = Missions {
+                started: true,
+                source: key,
+                receiver: source.map(mission_terrains),
+                ..Missions::default()
+            };
+        }
+        if let Some(receiver) = &missions.receiver {
+            loop {
+                match receiver.try_recv() {
+                    Ok(Ok(mut terrain)) => {
+                        let texture = terrain.preview.take().map(|(size, rgba)| {
+                            let texture = ctx.load_texture(
+                                format!("menu-terrain-mission-{}", terrain.mission),
+                                ui::ColorImage::from_rgba_unmultiplied(size, &rgba),
+                                ui::TextureOptions::NEAREST,
+                            );
+                            (texture, vec2(size[0] as f32, size[1] as f32))
+                        });
+                        missions.entries.push((terrain, texture));
+                    }
+                    Ok(Err(error)) => {
+                        missions.error.get_or_insert(error);
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        missions.receiver = None;
+                        break;
+                    }
+                }
+            }
+        }
+        missions
+            .entries
+            .iter()
+            .map(|(terrain, texture)| {
+                let kind = if terrain.request.generation.shape_seed & 1 == 1 {
+                    TerrainKind::Cavern
+                } else {
+                    TerrainKind::Open
+                };
+                Tile {
+                    art: texture
+                        .as_ref()
+                        .map_or(Art::Blank, |(texture, size)| Art::Texture(texture.id(), *size)),
+                    label: format!("Mission {}", terrain.mission),
+                    sub: if terrain.request.drawing.is_some() {
+                        format!("{} · drawn", kind_label(kind))
+                    } else {
+                        kind_label(kind).to_owned()
+                    },
+                    current: false,
+                    enabled: !view.busy,
+                }
+            })
+            .collect()
+    }
+
+    /// Why the Missions grid is empty or still filling.
+    fn terrain_screen_missions_note(&self) -> Option<String> {
+        let missions = &self.menu.workshop.terrain.missions;
+        if missions.source.is_none() {
+            Some("Choose original data in Settings to see the mission landscapes.".to_owned())
+        } else if missions.receiver.is_some() {
+            Some(format!(
+                "Reading mission landscapes… {} of {}",
+                missions.entries.len(),
+                crate::missions::MISSION_COUNT
+            ))
+        } else if missions.entries.is_empty() {
+            missions.error.clone()
+        } else {
+            None
+        }
+    }
+
     fn terrain_screen_choose(
         &mut self,
         kit: &mut Kit,
@@ -324,6 +427,15 @@ impl DesktopShell {
                 self.menu_terrain_load_classic();
                 return Outcome::Keep;
             }
+            (2, tile) => {
+                let entries = std::mem::take(&mut self.menu.workshop.terrain.missions.entries);
+                let result = match entries.get(tile) {
+                    Some((terrain, _)) => self.menu_terrain_choose_mission(terrain),
+                    None => Ok(()),
+                };
+                self.menu.workshop.terrain.missions.entries = entries;
+                result
+            }
             _ => return Outcome::Keep,
         };
         match result {
@@ -338,6 +450,51 @@ impl DesktopShell {
         }
         Outcome::Keep
     }
+}
+
+/// Many tiles, five to a row across `grid`, scrolling. Returns the chosen one.
+fn scrolling_grid(
+    kit: &mut Kit,
+    id: Id,
+    grid: Rect,
+    tiles: &[Tile],
+    preparing: Option<usize>,
+    scroll: &mut Scroll,
+) -> Option<usize> {
+    let rem = kit.rem;
+    let gap = 0.8 * rem;
+    let columns = 5;
+    let view = Rect::from_min_max(grid.min, pos2(grid.right() - 0.9 * rem, grid.bottom()));
+    let width = (view.width() - gap * (columns - 1) as f32) / columns as f32;
+    let height = width * HEIGHT as f32 / WIDTH as f32 + 3.0 * rem;
+    let rows = tiles.len().div_ceil(columns);
+    let content = (rows as f32 * (height + gap) - gap).max(0.0);
+    let offset = scroll.begin(kit, view);
+    let chosen = controls::clipped(kit, view, |kit| {
+        let mut chosen = None;
+        for (index, tile) in tiles.iter().enumerate() {
+            let (row, column) = (index / columns, index % columns);
+            let rect = Rect::from_min_size(
+                view.min
+                    + vec2(
+                        column as f32 * (width + gap),
+                        row as f32 * (height + gap) - offset,
+                    ),
+                vec2(width, height),
+            );
+            let item = id.with(index);
+            if terrain_tile(kit, item, rect, tile, preparing == Some(index)) {
+                chosen = Some(index);
+            }
+            // Keyboard and controller focus scrolls its tile into view.
+            if kit.nav.focused() == Some(item) && kit.device() != Device::Mouse {
+                scroll.reveal(kit, view, rect);
+            }
+        }
+        chosen
+    });
+    scroll.end(kit, view, content);
+    chosen
 }
 
 /// Tiles three to a row, as large as `grid` allows. Returns the chosen one.

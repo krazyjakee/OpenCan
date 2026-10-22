@@ -2,7 +2,7 @@
 //! state: the same document and history, brush strokes, landscape codes,
 //! five-card chooser, named library and Setup adoption the 636×431 editor
 //! drives. Nothing here owns terrain; it only reads and asks.
-use super::browser::FamilyCard;
+use super::browser::{FamilyCard, StartCard};
 use super::*;
 
 /// What the modern editor shows this frame.
@@ -90,6 +90,96 @@ pub(in crate::desktop) fn square_rows(from: [i32; 2], to: [i32; 2], r: i32) -> V
         ));
     }
     rows
+}
+
+/// One mission's landscape for the terrain browser: the generation request
+/// its own preparation makes, and a small chooser-style preview.
+pub(in crate::desktop) struct MissionTerrain {
+    pub mission: u8,
+    pub request: GenerationJobRequest,
+    /// Tightly packed RGBA and its size.
+    pub preview: Option<([usize; 2], Vec<u8>)>,
+}
+
+/// Widest mission preview kept (45 full-size drawings would be ~240 MB).
+const MISSION_PREVIEW_WIDTH: usize = 480;
+
+/// Read the 45 mission landscapes on their own thread, so neither the UI
+/// nor the shared worker waits, sending each as it is ready. Dropping the
+/// receiver stops the reading.
+pub(in crate::desktop) fn mission_terrains(
+    source: Arc<NativeDirectory>,
+) -> std::sync::mpsc::Receiver<Result<MissionTerrain, String>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("menu-mission-terrains".into())
+        .spawn(move || {
+            for mission in 1..=crate::missions::MISSION_COUNT {
+                if sender.send(mission_terrain(&source, mission)).is_err() {
+                    return;
+                }
+            }
+        });
+    receiver
+}
+
+/// The checked mission bundle and the same request `prepare_mission` makes;
+/// the preview is the chooser's (a seeded thumbnail, or the drawing).
+fn mission_terrain(source: &NativeDirectory, mission: u8) -> Result<MissionTerrain, String> {
+    let mut checkpoint = || Ok::<(), String>(());
+    let id = crate::missions::MissionId::new(mission)?;
+    let bundle = crate::missions::MissionBundle::load_checked(source, id, &mut checkpoint)?;
+    let border = u32::from(bundle.landscape().record().modes[1] == 2);
+    let request = crate::terrain_generation::mission_generation_request(
+        source,
+        bundle.landscape(),
+        0,
+        border,
+        &mut checkpoint,
+    )?;
+    let preview = match &request.drawing {
+        Some(drawing) => crate::terrain_generation::prepare_chooser_preview(drawing, || Ok(())),
+        None => {
+            let mut thumbnail = request.clone();
+            thumbnail.generation.mode = Mode::Thumbnail;
+            thumbnail.drawing = None;
+            crate::terrain_generation::prepare_generation(source, thumbnail, || Ok(()))
+                .map(|prepared| prepared.preview)
+        }
+    };
+    Ok(MissionTerrain {
+        mission,
+        request,
+        // A missing preview still leaves the landscape choosable.
+        preview: preview.ok().and_then(|preview| preview.image).and_then(|image| {
+            shrink(
+                [usize::from(image.width), usize::from(image.height)],
+                &image.rgba,
+                MISSION_PREVIEW_WIDTH,
+            )
+        }),
+    })
+}
+
+/// Nearest-neighbour reduction of packed RGBA to at most `width` across.
+fn shrink(size: [usize; 2], rgba: &[u8], width: usize) -> Option<([usize; 2], Vec<u8>)> {
+    let [w, h] = size;
+    if w == 0 || h == 0 || rgba.len() != w * h * 4 {
+        return None;
+    }
+    if w <= width {
+        return Some((size, rgba.to_vec()));
+    }
+    let out = [width, (h * width).div_ceil(w).max(1)];
+    let mut pixels = Vec::with_capacity(out[0] * out[1] * 4);
+    for y in 0..out[1] {
+        let row = (y * h / out[1]).min(h - 1);
+        for x in 0..out[0] {
+            let at = (row * w + (x * w / out[0]).min(w - 1)) * 4;
+            pixels.extend_from_slice(&rgba[at..at + 4]);
+        }
+    }
+    Some((out, pixels))
 }
 
 impl DesktopShell {
@@ -435,7 +525,40 @@ impl DesktopShell {
                 .and_then(|choices| choices.get(index))
                 .map(FamilyCard::from_choice)
         });
-        self.generate_start_card(card, index);
+        self.generate_start_card(card, StartCard::Original(index));
+        self.menu_terrain_started()
+    }
+
+    /// Prepare a mission's landscape as a chooser card: the request's code
+    /// carries its type in the low bit, and a drawing makes it Grafitti.
+    pub(in crate::desktop) fn menu_terrain_choose_mission(
+        &mut self,
+        terrain: &MissionTerrain,
+    ) -> Result<(), String> {
+        let request = &terrain.request;
+        let generation = &request.generation;
+        let kind = if generation.shape_seed & 1 == 1 {
+            TerrainKind::Cavern
+        } else {
+            TerrainKind::Open
+        };
+        let card = FamilyCard {
+            settings: TerrainSettings {
+                shape_seed: generation.shape_seed,
+                kind,
+                decoration_seed: generation.decoration_seed,
+                object_amount: generation.object_amount,
+                roughness: generation.roughness,
+                border_scalar: generation.border_scalar,
+                use_drawing: request.drawing.is_some(),
+                theme: request.selection.theme_path.clone(),
+                water: request.selection.water_path.clone(),
+            },
+            preference: if kind == TerrainKind::Cavern { 2 } else { 1 },
+            drawing: request.drawing.clone(),
+            raw_label: Arc::from([]),
+        };
+        self.generate_start_card(Ok(card), StartCard::Mission(terrain.mission));
         self.menu_terrain_started()
     }
 
