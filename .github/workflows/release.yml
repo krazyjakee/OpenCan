@@ -102,13 +102,14 @@ jobs:
           python-version: '3.12'
       - name: Install tools
         run: |
-          packages='build-essential binutils gpgv curl libasound2-dev libudev-dev pkg-config'
+          # tzdata: the provenance records the finish time in Europe/London.
+          packages='build-essential binutils gpgv curl tzdata libasound2-dev libudev-dev pkg-config'
           case '${{ matrix.platform }}' in
             linux) packages="$packages dpkg-dev rpm desktop-file-utils" ;;
             windows) packages="$packages gcc-mingw-w64-x86-64" ;;
             macos) packages="$packages clang lld genisoimage xorriso" ;;
           esac
-          sudo apt-get update && sudo apt-get install -y $packages
+          sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $packages
       # The runner image has no Rust; install rustup into its cached
       # CARGO_HOME, then the toolchain pinned in rust-toolchain.toml. Docker
       # creates the cache volumes root-owned, and jobs run as `runner`.
