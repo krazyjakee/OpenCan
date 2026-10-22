@@ -2,8 +2,8 @@
 use super::*;
 use crate::StringErr;
 use crate::missions::{
-    MissionAttempt, MissionCredit, MissionId, MissionPasswords, MissionProgress,
-    MissionProgressStore, MissionResolution, MissionTrack,
+    MissionAttempt, MissionCredit, MissionId, MissionProgress, MissionProgressStore,
+    MissionResolution, MissionTrack,
 };
 use crate::source::{MissionMenuData, PreparedMissionData};
 use crate::team_library::{TeamLibrary, display_narrow};
@@ -14,7 +14,6 @@ pub(super) use menu_bridge::{MissionLaunch, MissionResult};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MissionDialog {
-    Password,
     Completed,
     Final,
 }
@@ -30,7 +29,6 @@ pub(super) struct MissionUi {
     pub(super) open: bool,
     loaded: bool,
     selected: u8,
-    password: String,
     human: Option<u64>,
     requested_human: Option<[u8; w2_formats::team::TEAM_RECORD_BYTES]>,
     teams: TeamLibrary,
@@ -51,7 +49,6 @@ pub(super) struct MissionUi {
     final_unbroken: Option<bool>,
     dialog: Option<MissionDialog>,
     dialog_focus: bool,
-    password_before_dialog: Option<String>,
     start_when_prepared: bool,
 }
 
@@ -61,7 +58,6 @@ impl Default for MissionUi {
             open: false,
             loaded: false,
             selected: 1,
-            password: String::new(),
             human: None,
             requested_human: None,
             teams: TeamLibrary::default(),
@@ -81,7 +77,6 @@ impl Default for MissionUi {
             final_unbroken: None,
             dialog: None,
             dialog_focus: false,
-            password_before_dialog: None,
             start_when_prepared: false,
         }
     }
@@ -314,7 +309,7 @@ impl DesktopShell {
             }
         }
         ui.label("Loading or selecting a mission never marks it complete.");
-        ui.label("Passwords ignore letter case. Saved progress can also resume by mission number.");
+        ui.label("Winning a mission unlocks the next one. Progress is saved automatically.");
     }
 
     fn select_mission_track(&mut self, track: MissionTrack) -> Result<(), String> {
@@ -344,37 +339,6 @@ impl DesktopShell {
             track.last().value()
         );
         Ok(())
-    }
-
-    fn resume_mission_password(&mut self) -> Result<MissionId, String> {
-        if !self.missions.open
-            || !self.missions.loaded
-            || self.worker.busy()
-            || self.missions.pending.is_some()
-            || self.missions.credit.is_some()
-            || !matches!(self.shell.view(), View::Play | View::Results)
-        {
-            return Err("Return to the idle mission menu before entering a password.".to_owned());
-        }
-        //474f86 clears the original run counter once the dialog is accepted.
-        self.missions.unbroken = 0;
-        let bytes = self
-            .menu_panel
-            .startup_label_bytes()
-            .ok_or("Import the original frontend resources before entering a mission password.")?;
-        let passwords = MissionPasswords::from_startup_labels(bytes)?;
-        let mission = passwords
-            .lookup(&self.missions.password)?
-            .ok_or("That password was not found in the imported original mission table.")?;
-        let revision = self
-            .missions
-            .revision
-            .checked_add(1)
-            .ok_or("Mission request identity is exhausted; previous selection retained.")?;
-        self.missions.selected = mission.value();
-        self.missions.prepared = None;
-        self.missions.revision = revision;
-        Ok(mission)
     }
 
     fn prepare_selected_mission(&mut self) -> Result<(), String> {
@@ -581,13 +545,11 @@ impl DesktopShell {
                     next = Some(mission.value());
                 }
             }
-            Some(
-                resolution @ MissionResolution::Won {
-                    mission,
-                    next: following,
-                    ..
-                },
-            ) => {
+            Some(MissionResolution::Won {
+                mission,
+                next: following,
+                ..
+            }) => {
                 ui.label(format!("Mission {} completed.", mission.value()));
                 let track = MissionTrack::containing(*mission);
                 if *mission == track.last() {
@@ -595,12 +557,7 @@ impl DesktopShell {
                 }
 
                 if let Some(following) = following {
-                    if let Some(bytes) = self.menu_panel.startup_label_bytes()
-                        && let Ok(passwords) = MissionPasswords::from_startup_labels(bytes)
-                        && let Ok(Some(password)) = resolution.unlocked_password(&passwords)
-                    {
-                        ui.label(format!("Next mission password: {password}"));
-                    }
+                    ui.label(format!("Mission {} is unlocked.", following.value()));
                     if ui
                         .add_enabled(
                             !self.worker.busy() && self.missions.credit.is_none(),
@@ -616,19 +573,6 @@ impl DesktopShell {
                             .original_string(3019)
                             .unwrap_or("Final mission completed."),
                     );
-                    if let Some(bytes) = self.menu_panel.startup_label_bytes()
-                        && let Ok(code) = MissionPasswords::final_code(
-                            bytes,
-                            self.missions.final_unbroken == Some(true),
-                        )
-                    {
-                        ui.label(match self.menu_panel.original_string(3020) {
-                            Some(format) if format.matches("%s").count() == 1 => {
-                                format.replacen("%s", &code, 1)
-                            }
-                            _ => format!("Final code: {code}"),
-                        });
-                    }
                 }
             }
             None => {
@@ -844,6 +788,34 @@ impl DesktopShell {
     pub(super) fn mission_active(&self) -> bool {
         self.missions.attempt.is_some()
     }
+
+    /// Settings → Game data: forget every mission win and start each tier
+    /// again from its first mission. Refused while a mission or its save is
+    /// still in progress.
+    pub(super) fn reset_mission_progress(&mut self) -> Result<(), String> {
+        if self.mission_active()
+            || self.missions.credit.is_some()
+            || self.missions.pending.is_some()
+        {
+            return Err("Finish the current mission and its save first.".to_owned());
+        }
+        let store = match &self.missions.store {
+            Some(store) => store.clone(),
+            None => {
+                let (directory, roots) = self.editor_storage(
+                    "The user settings folder is unavailable; progress was not reset.",
+                )?;
+                MissionProgressStore::new(directory, roots)?
+            }
+        };
+        self.missions.progress = store.reset()?;
+        self.missions.selected = 1;
+        self.missions.prepared = None;
+        self.missions.unbroken = 0;
+        self.missions.final_unbroken = None;
+        self.missions.start_when_prepared = false;
+        Ok(())
+    }
 }
 
 fn mission_background(ui: &ui::Ui, rect: ui::Rect, texture: Option<&ui::TextureHandle>) {
@@ -861,11 +833,11 @@ fn team_name(record: w2_formats::team::TeamRecord<'_>) -> String {
     display_narrow(record.team_name().unwrap_or(record.team_name_window()))
 }
 
-///475cb4/476061 keeps3003's prefix before'#', appends the one-based number,
-///then the current external password in the literal parenthesized suffix.
-fn mission_start_caption(pattern: &str, mission: u8, password: &str) -> Option<String> {
+///475cb4/476061 keeps3003's prefix before'#' and appends the one-based
+///number. The original's parenthesized password suffix is not shown.
+fn mission_start_caption(pattern: &str, mission: u8) -> Option<String> {
     let (prefix, _) = pattern.split_once('#')?;
-    Some(format!("{prefix}{mission}  ( {password} )"))
+    Some(format!("{prefix}{mission}"))
 }
 
 ///Resolve an exact checked human record. Never substitute another saved team.

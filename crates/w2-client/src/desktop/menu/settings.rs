@@ -10,6 +10,7 @@ use theme::TextStyle;
 mod controls;
 mod music;
 mod pages;
+mod reset;
 mod store;
 
 const TABS: [&str; 6] = [
@@ -49,6 +50,8 @@ pub(in crate::desktop) struct SettingsState {
     fullscreen_pending: bool,
     /// Focus the page's first item when it appears.
     autofocus: bool,
+    /// A Game data reset waiting for its confirmation.
+    reset: Option<crate::desktop::user_data::Reset>,
 }
 
 /// Rows stacked down the panel's viewport, scrolled by the state's offset.
@@ -265,7 +268,10 @@ impl DesktopShell {
             .with_clip_rect(help_rect)
             .galley(help_rect.min, galley, theme::INK_SOFT);
 
-        self.menu.prompts = Some(if self.game_input.capturing().is_some() {
+        self.settings_reset_dialog(kit);
+        self.menu.prompts = Some(if self.menu.settings.reset.is_some() {
+            vec![(Action::Confirm, "Select"), (Action::Back, "Keep it")]
+        } else if self.game_input.capturing().is_some() {
             vec![(Action::Back, "Cancel")]
         } else if tab == 3 {
             vec![

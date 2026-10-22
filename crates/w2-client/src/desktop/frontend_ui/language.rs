@@ -21,14 +21,6 @@ pub(super) struct LanguagePanel {
 }
 
 impl MenuPanel {
-    pub(in crate::desktop) fn mission_language_label(&self, control: u32) -> Option<&str> {
-        self.language
-            .document
-            .as_ref()?
-            .mission_label(control)
-            .filter(|text| !text.is_empty())
-    }
-
     /// The selected original resource language, or `None` while the
     /// client's own labels are in use (the sound-bank editor follows it).
     pub(in crate::desktop) fn original_language(&self) -> Option<u16> {

@@ -18,6 +18,8 @@ mod family;
 mod frontend;
 mod jobs;
 mod library;
+// The textured canvas while painting.
+mod live;
 // The modern Terrain screen's bridge.
 pub(in crate::desktop) mod menu_access;
 // Setup terrain for the modern Play screen.
@@ -63,6 +65,7 @@ pub(super) struct TerrainPanel {
     cursor: [i32; 2],
     previous_pointer: Option<[i32; 2]>,
     mask_texture: Option<ui::TextureHandle>,
+    live: live::LiveCanvas,
     mask_revision: Option<u64>,
     color_texture: Option<ui::TextureHandle>,
     color_identity: Option<[u8; 32]>,
@@ -164,7 +167,7 @@ impl TerrainPanel {
             pending: None, storage_initialized: false, opening_import: false, opening_controller: false, back_after_save: false,
             applied: None, applied_root: None, library_selection: None,
             brush: Brush::Paint, radius: 8, cursor: [WIDTH as i32/2, HEIGHT as i32/2], previous_pointer: None,
-            mask_texture: None, mask_revision: None, color_texture: None, color_identity: None, preview_kind:TerrainPreviewKind::Complete, preview_landscape:None, preview_revision:0, start_browser:None, pending_focus:None, opening_controls:None,
+            mask_texture: None, live: Default::default(), mask_revision: None, color_texture: None, color_identity: None, preview_kind:TerrainPreviewKind::Complete, preview_landscape:None, preview_revision:0, start_browser:None, pending_focus:None, opening_controls:None,
         }
     }
 }
@@ -320,6 +323,7 @@ impl DesktopShell {
         self.terrain_panel.back_after_save = false;
         self.terrain_panel.previous_pointer = None;
         self.terrain_panel.mask_texture = None;
+        self.terrain_panel.live = Default::default();
         if !keep_appearance {
             self.terrain_panel.color_texture = None;
             self.terrain_panel.color_identity = None;

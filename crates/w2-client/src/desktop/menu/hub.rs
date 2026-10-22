@@ -121,7 +121,7 @@ impl DesktopShell {
             let sub = match card.screen {
                 Screen::Play => "Hotseat · vs Computer · up to 6 teams".to_owned(),
                 Screen::Online => online_sub.to_owned(),
-                Screen::Missions => "45 missions · Password resume".to_owned(),
+                Screen::Missions => "45 missions · Progress saved".to_owned(),
                 Screen::Teams => match teams {
                     Some(count) => format!("{count} teams · {} worms", count * 8),
                     None => "Your squads and their voices".to_owned(),

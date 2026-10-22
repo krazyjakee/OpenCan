@@ -96,6 +96,11 @@ pub fn theme_identity(source: &dyn AssetSource, theme_path: &str) -> Result<[u8;
     theme::load_theme(source, theme_path, &mut || Ok(())).map(|(_, digest)| digest)
 }
 
+/// A theme's 256 × 256 tiled land texture as RGBA; index zero stays clear.
+pub fn theme_land_texture(source: &dyn AssetSource, theme_path: &str) -> Result<Vec<u8>, String> {
+    theme::land_texture(source, theme_path)
+}
+
 /// The normal UI selects only the accepted recovered arithmetic profile.
 /// No host floating-point default is allowed to choose a different pipeline.
 pub fn accepted_math_profile() -> Result<w2_terrain::MathProfile, String> {

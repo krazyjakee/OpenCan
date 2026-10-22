@@ -1,4 +1,5 @@
-//! The 45 missions: tiers, trail, briefing and passwords.
+//! The 45 missions: tiers, trail and briefing. Winning a mission unlocks
+//! the next; progress is saved, so there are no passwords.
 //!
 //! The screen draws over the same mission owner as the original 2141 page
 //! (`desktop/missions.rs`): it opens the owner in the shell's Play view,
@@ -33,8 +34,6 @@ pub(in crate::desktop) struct MissionsState {
     opened: bool,
     /// The selection moved to the saved resume point after loading.
     synced: bool,
-    /// Missions unlocked by password this session (bit n-1).
-    unlocked: u64,
     /// Briefing values from each MISSION.DAT, for one game-data folder.
     descriptors: Option<(usize, Vec<Option<[i32; 16]>>)>,
     /// Landscape previews of prepared missions, for one game-data folder.
@@ -46,15 +45,8 @@ pub(in crate::desktop) struct MissionsState {
     selected_at: f64,
     last_selected: u8,
     launch: Option<(u8, MissionLaunch)>,
-    password: Option<PasswordModal>,
     notice: Option<String>,
     last_load: f64,
-}
-
-struct PasswordModal {
-    opened: f64,
-    text: String,
-    shake: Option<f64>,
 }
 
 fn node_id(mission: u8) -> Id {
@@ -74,18 +66,9 @@ fn track(tier: usize) -> MissionTrack {
     MissionTrack::ALL[tier.min(2)]
 }
 
-/// Whether a mission can be started without a password: the first of each
-/// track (the client's track choice selects these), anything already won,
-/// the mission after a win (its password was shown), the saved resume
-/// point, and missions unlocked by password this session.
-fn playable(mission: u8, completed: impl Fn(u8) -> bool, resume: u8, unlocked: u64) -> bool {
-    MissionTrack::ALL
-        .iter()
-        .any(|track| track.first().value() == mission)
-        || completed(mission)
-        || (mission > 1 && completed(mission - 1))
-        || resume == mission
-        || unlocked & bit(mission) != 0
+/// What a locked mission says about unlocking it.
+fn unlock_hint(mission: u8) -> String {
+    format!("Win Mission {} to unlock it", mission.saturating_sub(1))
 }
 
 /// Node centres along the serpentine trail, in percent of the trail box:
@@ -177,9 +160,8 @@ impl DesktopShell {
         let progress = self.menu_mission_progress().clone();
         let completed =
             |value: u8| MissionId::new(value).is_ok_and(|mission| progress.completed(mission));
-        let resume = progress.resume().value();
-        let unlocked = self.menu.missions.unlocked;
-        let open = |value: u8| playable(value, completed, resume, unlocked);
+        let open =
+            |value: u8| MissionId::new(value).is_ok_and(|mission| progress.unlocked(mission));
 
         // Tier tabs.
         let mut tier = tier_of(selected);
@@ -216,7 +198,8 @@ impl DesktopShell {
             if open(value) {
                 kit.nav.set_focus(Id::new("menu-mission-play"));
             } else {
-                self.menu_mission_password_open(kit, now);
+                kit.cue(Cue::Denied);
+                kit.toast("Locked", &unlock_hint(value));
             }
         }
         let selected = self.menu_mission_selected();
@@ -229,27 +212,17 @@ impl DesktopShell {
             loaded,
         );
 
-        if self.menu.missions.password.is_some() {
-            self.mission_password_modal(kit, screen);
-            self.menu.prompts = Some(vec![(Action::Confirm, "Select"), (Action::Back, "Close")]);
-        }
-
-        // Back closes the password first, then leaves Missions and the
-        // shell's Play view together.
+        // Back leaves Missions and the shell's Play view together.
         if kit.nav.actions.back && self.menu.dialog.is_none() {
             kit.nav.actions.back = false;
-            if self.menu.missions.password.take().is_some() {
-                kit.cue(Cue::Back);
-            } else {
-                self.menu_missions_leave();
-                let state = &mut self.menu.missions;
-                state.opened = false;
-                state.synced = false;
-                state.launch = None;
-                state.asked = 0;
-                state.notice = None;
-                self.menu.request(Request::Back);
-            }
+            self.menu_missions_leave();
+            let state = &mut self.menu.missions;
+            state.opened = false;
+            state.synced = false;
+            state.launch = None;
+            state.asked = 0;
+            state.notice = None;
+            self.menu.request(Request::Back);
         }
     }
 
@@ -341,7 +314,6 @@ impl DesktopShell {
         // Prepare the selected mission's landscape once it has been looked at.
         let state = &self.menu.missions;
         if state.launch.is_none()
-            && state.password.is_none()
             && now - state.selected_at >= PREPARE_DWELL
             && state.asked & bit(selected) == 0
             && !state.previews.contains_key(&selected)
@@ -458,7 +430,7 @@ impl DesktopShell {
             if won {
                 label.push_str(", completed");
             } else if locked {
-                label.push_str(", password needed");
+                label.push_str(", locked");
             }
             kit.describe(id, rect, ui::WidgetType::Button, &label, true);
             // Keys and pads select as focus moves; the mouse only by a click,
@@ -603,7 +575,6 @@ impl DesktopShell {
         loaded: bool,
     ) {
         let rem = kit.rem;
-        let now = kit.anim.time;
         let pad = vec2(1.4 * rem, 1.3 * rem);
         let gap = 0.6 * rem;
         let inner_width = column.width() - 2.0 * pad.x;
@@ -639,15 +610,9 @@ impl DesktopShell {
             + notice_galley
                 .as_ref()
                 .map_or(0.0, |galley| galley.size().y + gap);
-        // "Have a password?" sits above the panel, clear of the prompt bar.
-        let link_row = 2.4 * rem + gap;
-        let link = Rect::from_min_size(
-            pos2(column.right() - 11.0 * rem, column.top()),
-            vec2(11.0 * rem, 2.4 * rem),
-        );
         let panel = Rect::from_min_size(
-            column.min + vec2(0.0, link_row),
-            vec2(column.width(), height.min(column.height() - link_row)),
+            column.min,
+            vec2(column.width(), height.min(column.height())),
         );
         kit.paper(panel, 1.2 * rem, 41);
         let inner = panel.shrink2(pad);
@@ -658,7 +623,7 @@ impl DesktopShell {
         if won {
             kicker.push_str(" · Completed");
         } else if !open {
-            kicker.push_str(" · Password needed");
+            kicker.push_str(" · Locked");
         }
         kit.kicker(pos2(inner.left(), y), &kicker, theme::CRIMSON_DEEP);
         y += 1.1 * rem + gap;
@@ -812,153 +777,29 @@ impl DesktopShell {
                 kit.cue(Cue::Denied);
             }
             let (title, sub) = if !loaded {
-                ("One moment", "Your teams and progress are still loading")
-            } else if !open {
                 (
-                    "Password needed",
-                    "Win the mission before it, or enter its password",
+                    "One moment",
+                    "Your teams and progress are still loading".to_owned(),
                 )
+            } else if !open {
+                ("Locked", unlock_hint(selected))
             } else if human.is_none() {
-                ("No human team", "Create a human team in Teams first")
+                (
+                    "No human team",
+                    "Create a human team in Teams first".to_owned(),
+                )
             } else {
-                ("One moment", "Your last mission's progress is being saved")
+                (
+                    "One moment",
+                    "Your last mission's progress is being saved".to_owned(),
+                )
             };
-            kit.toast(title, sub);
+            kit.toast(title, &sub);
         }
         y += 3.4 * rem + gap;
 
-        if kit
-            .button(
-                Id::new("menu-mission-password"),
-                link,
-                "Have a password?",
-                ButtonStyle::Ghost,
-                loaded,
-            )
-            .activated
-        {
-            self.menu_mission_password_open(kit, now);
-        }
         if let Some(galley) = notice_galley {
             painter.galley(pos2(inner.left(), y), galley, theme::CRIMSON_DEEP);
-        }
-    }
-
-    fn menu_mission_password_open(&mut self, kit: &mut Kit, now: f64) {
-        if self.menu.missions.password.is_none() {
-            kit.cue(Cue::Open);
-            self.menu.missions.password = Some(PasswordModal {
-                opened: now,
-                text: String::new(),
-                shake: None,
-            });
-        }
-    }
-
-    fn mission_password_modal(&mut self, kit: &mut Kit, screen: Rect) {
-        let rem = kit.rem;
-        let now = kit.anim.time;
-        let Some(modal) = self.menu.missions.password.as_mut() else {
-            return;
-        };
-        let opened = modal.opened;
-        let mut text = std::mem::take(&mut modal.text);
-        let shake = modal.shake;
-        let inner = kit.modal_box(
-            screen,
-            vec2(34.0 * rem, 13.0 * rem),
-            "Mission password",
-            None,
-            opened,
-        );
-        let painter = kit.painter();
-        theme::text_in(
-            &painter,
-            Rect::from_min_size(inner.min, vec2(inner.width(), 1.5 * rem)),
-            vec2(0.5, 0.5),
-            "Each mission you win shows the password for the next one.",
-            0.95 * rem,
-            TextStyle::Plain(theme::INK_SOFT),
-        );
-        let offset = match shake {
-            Some(started) if (0.0..0.4).contains(&(now - started)) => {
-                let t = (now - started) as f32;
-                kit.ui.ctx().request_repaint();
-                (t * 45.0).sin() * 0.6 * rem * (1.0 - t / 0.4)
-            }
-            _ => 0.0,
-        };
-        let row_top = inner.top() + 2.6 * rem;
-        let go_width = 7.0 * rem;
-        let field = Rect::from_min_size(
-            pos2(inner.left() + offset, row_top),
-            vec2(inner.width() - go_width - 0.8 * rem, 3.2 * rem),
-        );
-        let go = Rect::from_min_size(
-            pos2(inner.right() - go_width, row_top),
-            vec2(go_width, 3.2 * rem),
-        );
-        // Enter in the field submits (the menu turns it into a move first).
-        let typed_enter = kit.nav.typing()
-            && kit.ui.input(|input| {
-                input.raw.events.iter().any(|event| {
-                    matches!(
-                        event,
-                        ui::Event::Key {
-                            key: ui::Key::Enter,
-                            pressed: true,
-                            ..
-                        }
-                    )
-                })
-            });
-        let field_id = Id::new("menu-mission-password-field");
-        let submit = chrome::scoped(kit, |kit| {
-            kit.nav.prefer(field_id);
-            kit.text_field(field_id, field, &mut text, "Password", 20, false);
-            let go = kit.button(
-                Id::new("menu-mission-password-go"),
-                go,
-                "Go",
-                ButtonStyle::Primary,
-                true,
-            );
-            go.activated || typed_enter
-        });
-        if let Some(modal) = self.menu.missions.password.as_mut() {
-            modal.text = text.clone();
-        }
-        if submit {
-            self.mission_password_submit(kit, &text, now);
-        }
-    }
-
-    fn mission_password_submit(&mut self, kit: &mut Kit, text: &str, now: f64) {
-        match self.menu_mission_password(text) {
-            Ok(Some(mission)) => {
-                let value = mission.value();
-                self.menu.missions.password = None;
-                self.menu.missions.unlocked |= bit(value);
-                self.menu.missions.notice = None;
-                self.menu.missions.selected_at = now;
-                self.menu.missions.last_selected = value;
-                kit.nav.set_focus(node_id(value));
-                kit.cue(Cue::Confirm);
-                kit.toast(&format!("Mission {value} selected"), "");
-            }
-            result => {
-                if let Some(modal) = self.menu.missions.password.as_mut() {
-                    modal.shake = Some(now);
-                }
-                kit.cue(Cue::Denied);
-                match result {
-                    Err(error) => kit.toast("Password not accepted", &error),
-                    _ => kit.toast(
-                        "Password not recognised",
-                        "Check the spelling and try again",
-                    ),
-                }
-            }
         }
     }
 }
@@ -968,23 +809,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn track_firsts_and_wins_unlock_missions() {
-        let none = |_: u8| false;
-        for first in [1, 16, 31] {
-            assert!(playable(first, none, 1, 0));
-        }
-        assert!(!playable(2, none, 1, 0));
-        assert!(!playable(17, none, 1, 0));
-        // The saved resume point is playable.
-        assert!(playable(7, none, 7, 0));
-        // A win unlocks itself and the mission after it, not the one after that.
-        let won = |value: u8| value == 4;
-        assert!(playable(4, won, 1, 0));
-        assert!(playable(5, won, 1, 0));
-        assert!(!playable(6, won, 1, 0));
-        // A password unlocks its mission for the session.
-        assert!(playable(40, none, 1, bit(40)));
-        assert!(!playable(41, none, 1, bit(40)));
+    fn a_locked_mission_names_the_win_that_unlocks_it() {
+        assert_eq!(unlock_hint(5), "Win Mission 4 to unlock it");
     }
 
     #[test]

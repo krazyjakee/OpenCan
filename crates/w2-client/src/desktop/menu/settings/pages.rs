@@ -539,6 +539,7 @@ impl DesktopShell {
             button,
             "Reconnects controller input, for a pad plugged in after launch.",
         );
+        self.settings_reset_rows(kit, rows);
     }
 }
 

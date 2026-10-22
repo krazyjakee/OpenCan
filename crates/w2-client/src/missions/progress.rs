@@ -1,7 +1,7 @@
 //! Success-qualified mission progress consumes accepted normal Results only.
 //! Modern storage uses the shared atomic content owner outside installation
 //! data; it does not emulate an original registry layout.
-use super::{MISSION_COUNT, MissionId};
+use super::{MISSION_COUNT, MissionId, MissionTrack};
 use crate::profile_store::ContentStore;
 use std::path::PathBuf;
 use w2_app::{
@@ -49,6 +49,18 @@ impl MissionProgress {
     }
     pub fn resume(&self) -> MissionId {
         self.resume
+    }
+    /// Whether the mission can be started: the first of each track, any
+    /// mission already won, the one after a win, and the saved resume point.
+    /// Saved progress is the only unlock; there are no passwords.
+    pub fn unlocked(&self, mission: MissionId) -> bool {
+        MissionTrack::ALL
+            .iter()
+            .any(|track| track.first() == mission)
+            || self.completed(mission)
+            || MissionId::new(mission.value().wrapping_sub(1))
+                .is_ok_and(|previous| self.completed(previous))
+            || self.resume == mission
     }
 
     fn encode(&self) -> [u8; BYTES] {
@@ -243,6 +255,12 @@ impl MissionProgressStore {
     pub fn new(directory: PathBuf, original_roots: Vec<PathBuf>) -> Result<Self, String> {
         ContentStore::new(directory, original_roots, FILE, BYTES).map(|content| Self { content })
     }
+    /// Forget every win: the saved record returns to a fresh campaign.
+    pub fn reset(&self) -> Result<MissionProgress, String> {
+        let fresh = MissionProgress::default();
+        self.content.save(&fresh.encode())?;
+        Ok(fresh)
+    }
     pub fn load(&self) -> Result<MissionProgress, String> {
         self.content.load()?.map_or_else(
             || Ok(MissionProgress::default()),
@@ -273,5 +291,60 @@ impl MissionProgressStore {
         MissionProgress::decode(&bytes)?;
         self.content.save_checked(&bytes, checkpoint)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod unlock_tests {
+    use super::*;
+
+    fn progress(won: &[u8], resume: u8) -> MissionProgress {
+        let mut progress = MissionProgress {
+            resume: MissionId::new(resume).unwrap(),
+            ..MissionProgress::default()
+        };
+        for &mission in won {
+            progress.completed |= 1 << (mission - 1);
+        }
+        progress
+    }
+    fn id(value: u8) -> MissionId {
+        MissionId::new(value).unwrap()
+    }
+
+    #[test]
+    fn track_firsts_wins_and_the_resume_point_unlock_missions() {
+        let fresh = progress(&[], 1);
+        for first in [1, 16, 31] {
+            assert!(fresh.unlocked(id(first)));
+        }
+        assert!(!fresh.unlocked(id(2)));
+        assert!(!fresh.unlocked(id(17)));
+        assert!(progress(&[], 7).unlocked(id(7)));
+        // A win unlocks itself and the mission after it, not the one after that.
+        let won = progress(&[4], 1);
+        assert!(won.unlocked(id(4)));
+        assert!(won.unlocked(id(5)));
+        assert!(!won.unlocked(id(6)));
+    }
+
+    #[test]
+    fn reset_saves_a_fresh_campaign() {
+        let directory = crate::test_support::TestDirectory::new("w2-mission-reset");
+        let store = MissionProgressStore::new(directory.to_path_buf(), Vec::new()).unwrap();
+        let saved = MissionProgress {
+            generation: 1,
+            last_credit: Some(CreditStamp {
+                mission: id(2),
+                bundle: [0; 32],
+                session: SessionId(1),
+                report: ReportId(1),
+            }),
+            ..progress(&[1, 2], 3)
+        };
+        store.content.save(&saved.encode()).unwrap();
+        assert_eq!(store.load().unwrap(), saved);
+        assert_eq!(store.reset().unwrap(), MissionProgress::default());
+        assert_eq!(store.load().unwrap(), MissionProgress::default());
     }
 }
