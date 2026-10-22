@@ -52,8 +52,12 @@ jobs:
       # The client links ALSA (rodio) and udev (gilrs).
       - run: sudo apt-get update && sudo apt-get install -y build-essential libasound2-dev libudev-dev pkg-config
       # The runner image has no Rust; install rustup into the cached CARGO_HOME.
+      # Docker creates the cache volumes root-owned, and jobs run as `runner`.
       - name: Install rustup
         run: |
+          for cache in "$CARGO_HOME" "$RUSTUP_HOME"; do
+            if [ -n "$cache" ] && [ ! -O "$cache" ]; then sudo chown "$(id -u):$(id -g)" "$cache"; fi
+          done
           bin="${CARGO_HOME:-$HOME/.cargo}/bin"
           if [ ! -x "$bin/rustup" ]; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |

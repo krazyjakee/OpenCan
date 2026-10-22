@@ -110,9 +110,13 @@ jobs:
           esac
           sudo apt-get update && sudo apt-get install -y $packages
       # The runner image has no Rust; install rustup into its cached
-      # CARGO_HOME, then the toolchain pinned in rust-toolchain.toml.
+      # CARGO_HOME, then the toolchain pinned in rust-toolchain.toml. Docker
+      # creates the cache volumes root-owned, and jobs run as `runner`.
       - name: Install Rust
         run: |
+          for cache in "$CARGO_HOME" "$RUSTUP_HOME"; do
+            if [ -n "$cache" ] && [ ! -O "$cache" ]; then sudo chown "$(id -u):$(id -g)" "$cache"; fi
+          done
           bin="${CARGO_HOME:-$HOME/.cargo}/bin"
           if [ ! -x "$bin/rustup" ]; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
