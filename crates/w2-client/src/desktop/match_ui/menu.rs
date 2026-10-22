@@ -16,14 +16,14 @@ pub(in crate::desktop) enum MatchMenuCommand {
 }
 
 impl MatchMenuCommand {
-    fn label(self) -> &'static str {
+    pub(in crate::desktop) fn label(self) -> &'static str {
         match self {
             Self::SuddenDeath => "Force sudden death",
             Self::Draw => "Draw game",
             Self::Quit => "Quit game",
         }
     }
-    fn question(self) -> &'static str {
+    pub(in crate::desktop) fn question(self) -> &'static str {
         match self {
             Self::SuddenDeath => "Start sudden death?",
             Self::Draw => "End this round as a draw?",
@@ -122,6 +122,17 @@ pub(in crate::desktop) fn take_match_menu_cue(
 
 pub(in crate::desktop) fn match_menu_is_open(ctx: &ui::Context, owner: SessionId) -> bool {
     load(ctx, owner).open
+}
+
+/// Open or close the menu when the modern menu draws it instead of the
+/// original panel (menu/match_menu.rs); every query above sees the change.
+pub(in crate::desktop) fn set_match_menu_open(ctx: &ui::Context, owner: SessionId, open: bool) {
+    let mut state = load(ctx, owner);
+    state.open = open;
+    state.pending = None;
+    state.cue = None;
+    state.marker = None;
+    ctx.data_mut(|data| data.insert_temp(ui::Id::new(STATE_KEY), state));
 }
 
 /// Roll back presentation only when the same runtime rejects menu entry.

@@ -28,8 +28,8 @@ pub(crate) use events::{CaptionEvent, CaptionOrigin, GameplayNotice, project_gam
 pub(crate) use glyphs::{BitmapFont, FontGlyph, TextCacheStyle, paint_name_health};
 pub(crate) use hud::{HudFrame, HudPresentation, HudTeamRow, WindDirection, paint_hud_at};
 pub(super) use menu::{
-    MatchMenuCommand, close_match_menu, match_menu, match_menu_is_open, match_menu_marker,
-    take_match_menu_cue,
+    MatchMenuCommand, MatchMenuRequest, close_match_menu, match_menu, match_menu_is_open,
+    match_menu_marker, set_match_menu_open, take_match_menu_cue,
 };
 pub(crate) use normal::observe_normal;
 pub(crate) use replay_overlay::{ReplayOverlay, ReplaySubmission};

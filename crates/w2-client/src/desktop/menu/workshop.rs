@@ -12,7 +12,7 @@ use super::*;
 use theme::TextStyle;
 
 mod banks;
-mod controls;
+pub(super) mod controls;
 mod schemes;
 mod terrain;
 

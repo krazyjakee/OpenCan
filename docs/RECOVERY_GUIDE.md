@@ -24,10 +24,11 @@ To recover:
    `Weapons/Worms.wep`, under their original directory names
    ([supported original data](PLAYER_GUIDE.md#supported-original-data)).
 2. Start the client with `--asset-root /absolute/path/to/that/folder`, or
-   choose **Locate game…** on the Home screen (or in
-   **Settings → Data and controls**) and select the game's `.exe` file in
-   that folder. You can also type the folder path and choose
-   **Inspect folder**.
+   choose **Locate game…** on the Welcome screen (or in
+   **Settings → Game data**) and select the game's `.exe` file in
+   that folder. You can also type the folder path and choose **Inspect**.
+   With Classic menus, these are on the Home screen and in
+   **Settings → Data and controls**, where the button is **Inspect folder**.
 3. The folder is inspected. The status line names every required file that
    is missing, unreadable or damaged; a folder that cannot be opened reports an
    error and keeps the previous listing.

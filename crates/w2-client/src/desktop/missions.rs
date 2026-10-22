@@ -524,6 +524,16 @@ impl DesktopShell {
         }
     }
 
+    ///Missions never reach the 47e700 Results tracks. The result dialog
+    ///475b20 plays track13 once for a win and track12 otherwise; the final
+    ///dialog475539 also plays track13 once.
+    pub(super) fn mission_result_music(&self) -> Option<(u8, bool)> {
+        self.missions.resolution.as_ref().map(|resolution| {
+            let won = matches!(resolution, MissionResolution::Won { .. });
+            (if won { 13 } else { 12 }, false)
+        })
+    }
+
     fn retry_mission_save(&mut self) {
         let Some(credit) = self.missions.credit.clone() else {
             return;

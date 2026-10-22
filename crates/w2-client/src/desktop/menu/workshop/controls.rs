@@ -7,7 +7,11 @@ use widgets::ButtonStyle;
 
 /// Draw with a child Ui clipped to `clip`: items outside it are neither
 /// painted nor clickable, but still take part in directional focus.
-pub(super) fn clipped<R>(kit: &mut Kit, clip: Rect, add: impl FnOnce(&mut Kit) -> R) -> R {
+pub(in crate::desktop::menu) fn clipped<R>(
+    kit: &mut Kit,
+    clip: Rect,
+    add: impl FnOnce(&mut Kit) -> R,
+) -> R {
     let clip = clip.intersect(kit.ui.clip_rect());
     let mut child = kit.ui.new_child(ui::UiBuilder::new().max_rect(clip));
     child.set_clip_rect(clip);
@@ -25,7 +29,7 @@ pub(super) fn clipped<R>(kit: &mut Kit, clip: Rect, add: impl FnOnce(&mut Kit) -
 
 /// A vertically scrolling region's offset, kept between frames.
 #[derive(Default, Clone, Copy)]
-pub(super) struct Scroll {
+pub(in crate::desktop::menu) struct Scroll {
     pub offset: f32,
     content: f32,
 }

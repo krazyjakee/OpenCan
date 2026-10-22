@@ -225,6 +225,31 @@ fn suspend_pauses_existing_and_new_voices_and_resume_reuses_output() {
 }
 
 #[test]
+fn held_cues_pause_effects_and_speech_while_music_plays_through_resume() {
+    let (mut audio, state) = service();
+    audio.retry().unwrap();
+    audio.play(AudioChannel::Music, input(true)).unwrap();
+    audio.play(AudioChannel::Effects, input(true)).unwrap();
+    audio.hold_cues();
+    audio.play(AudioChannel::Speech, input(true)).unwrap();
+    let paused = |state: &Rc<RefCell<State>>| {
+        state
+            .borrow()
+            .voices
+            .iter()
+            .map(|voice| voice.borrow().paused)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(paused(&state), [false, true, true]);
+    assert_eq!(audio.status().device, DeviceStatus::Ready);
+    audio.suspend();
+    audio.resume();
+    assert_eq!(paused(&state), [false, true, true]);
+    audio.release_cues();
+    assert_eq!(paused(&state), [false, false, false]);
+}
+
+#[test]
 fn runtime_voice_failure_is_explicit_and_stop_is_channel_local() {
     let (mut audio, state) = service();
     audio.retry().unwrap();

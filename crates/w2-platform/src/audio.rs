@@ -235,6 +235,7 @@ pub struct AudioService<B: AudioBackend> {
     voices: Vec<Active<B::Voice>>,
     opening: bool,
     pending_suspended: bool,
+    cues_held: bool,
 }
 
 impl<B: AudioBackend> AudioService<B> {
@@ -247,6 +248,7 @@ impl<B: AudioBackend> AudioService<B> {
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             opening: false,
             pending_suspended: false,
+            cues_held: false,
         }
     }
 
@@ -455,7 +457,7 @@ impl<B: AudioBackend> AudioService<B> {
         if replace {
             self.stop(channel);
         }
-        if self.device == DeviceStatus::Ready {
+        if self.runs(channel) {
             voice.resume();
         }
         self.voices.push(Active {
@@ -516,7 +518,7 @@ impl<B: AudioBackend> AudioService<B> {
         assert!(slot < MAX_ORIGINAL_VOICES);
         assert!(!self.original_present(slot));
         voice.set_gain(self.settings.channel(channel).gain() * gain_factor);
-        if self.device == DeviceStatus::Ready {
+        if self.runs(channel) {
             voice.resume();
         }
         self.voices.push(Active {
@@ -595,11 +597,39 @@ impl<B: AudioBackend> AudioService<B> {
         self.pending_suspended = false;
         self.update();
         if self.device == DeviceStatus::Suspended {
-            for active in &mut self.voices {
-                active.voice.resume();
-            }
             self.device = DeviceStatus::Ready;
+            for index in 0..self.voices.len() {
+                if self.runs(self.voices[index].channel) {
+                    self.voices[index].voice.resume();
+                }
+            }
         }
+    }
+
+    /// Pause Effects and Speech, current and newly prepared, while Music keeps
+    /// playing. The original game's CD music never paused with the match.
+    pub fn hold_cues(&mut self) {
+        self.cues_held = true;
+        for active in &mut self.voices {
+            if active.channel != AudioChannel::Music {
+                active.voice.pause();
+            }
+        }
+    }
+
+    pub fn release_cues(&mut self) {
+        self.cues_held = false;
+        if self.device == DeviceStatus::Ready {
+            for active in &mut self.voices {
+                if active.channel != AudioChannel::Music {
+                    active.voice.resume();
+                }
+            }
+        }
+    }
+
+    fn runs(&self, channel: AudioChannel) -> bool {
+        self.device == DeviceStatus::Ready && !(self.cues_held && channel != AudioChannel::Music)
     }
 
     fn release_output(&mut self) {
