@@ -5,8 +5,12 @@
 //! star-shaped outline, fanned from its centre with a one-point feather ring
 //! for anti-aliasing.
 
+use std::sync::Arc;
+
 use w2_ui as ui;
 use w2_ui::{Color32, MenuFont, Pos2, Rect, Vec2, pos2, vec2};
+
+use super::bitmap_text;
 
 pub const INK: Color32 = Color32::from_rgb(0x3a, 0x1a, 0x08);
 pub const INK_SOFT: Color32 = Color32::from_rgb(0x6b, 0x3a, 0x12);
@@ -83,6 +87,8 @@ pub fn rem_for(screen: Rect, menu_size: f32) -> f32 {
     (1.05 * screen.width() / 100.0 + 0.35 * screen.height() / 100.0).clamp(13.0, 22.0) * menu_size
 }
 
+/// The system display face. Titles, headings and buttons drawn through
+/// [`text`] may use the game's bitmap face instead (`bitmap_text`).
 pub fn display(size: f32) -> ui::FontId {
     MenuFont::Display.id(size)
 }
@@ -365,18 +371,56 @@ pub enum TextStyle {
     DisplayPlain(Color32),
 }
 
+/// Text laid out once and painted at several offsets. A galley carries its
+/// colour, so the system face lays out once per colour; the game's bitmap
+/// face tints one glyph run.
+enum Laid<'a> {
+    Galley(Arc<ui::Galley>),
+    Bitmap(&'a bitmap_text::Face, &'a bitmap_text::Run),
+}
+
+impl Laid<'_> {
+    fn paint(&self, painter: &ui::Painter, pos: Pos2, colour: Color32) -> Vec2 {
+        match self {
+            Self::Galley(galley) => {
+                painter.galley(pos, galley.clone(), colour);
+                galley.size()
+            }
+            Self::Bitmap(face, run) => face.paint(painter, pos, run, colour),
+        }
+    }
+}
+
+/// Display text in the game's bitmap face, when it is chosen and maps `text`.
+fn bitmap_run(
+    ctx: &ui::Context,
+    text: &str,
+    size: f32,
+    style: TextStyle,
+) -> Option<(Arc<bitmap_text::Face>, bitmap_text::Run)> {
+    match style {
+        TextStyle::Plain(_) => None,
+        _ => bitmap_text::display_run(ctx, text, size),
+    }
+}
+
 /// Lay out and paint `text` with its top-left at `pos`; returns its size.
 pub fn text(painter: &ui::Painter, pos: Pos2, text: &str, size: f32, style: TextStyle) -> Vec2 {
     let font = match style {
         TextStyle::Plain(_) => body(size),
         _ => display(size),
     };
-    let colour = |c: Color32| painter.layout_no_wrap(text.to_owned(), font.clone(), c);
+    let bitmap = bitmap_run(painter.ctx(), text, size, style);
+    let bitmap = bitmap.as_ref().map(|(face, run)| (&**face, run));
+    let lay = |c: Color32| match bitmap {
+        Some((face, run)) => Laid::Bitmap(face, run),
+        None => Laid::Galley(painter.layout_no_wrap(text.to_owned(), font.clone(), c)),
+    };
     match style {
         TextStyle::Title => {
-            let outline = colour(INK);
+            let outline = lay(INK);
             let drop = (size * 0.06).max(1.0);
-            painter.galley(pos + vec2(0.0, drop * 2.0), outline.clone(), INK);
+            outline.paint(painter, pos + vec2(0.0, drop * 2.0), INK);
             let stroke = (size * 0.035).clamp(1.0, 2.0);
             for (dx, dy) in [
                 (-1.0, 0.0),
@@ -388,34 +432,25 @@ pub fn text(painter: &ui::Painter, pos: Pos2, text: &str, size: f32, style: Text
                 (-0.7, 0.7),
                 (0.7, -0.7),
             ] {
-                painter.galley(pos + vec2(dx, dy) * stroke, outline.clone(), INK);
+                outline.paint(painter, pos + vec2(dx, dy) * stroke, INK);
             }
-            let fill = colour(CRIMSON);
-            let size = fill.size();
-            painter.galley(pos, fill, CRIMSON);
-            size
+            lay(CRIMSON).paint(painter, pos, CRIMSON)
         }
         TextStyle::Heading => {
-            let shadow = colour(CRIMSON_DEEP);
-            painter.galley(pos + vec2(0.0, size * 0.1), shadow.clone(), CRIMSON_DEEP);
-            let glow = colour(Color32::from_rgba_unmultiplied(0, 0, 0, 70));
-            painter.galley(pos + vec2(0.0, size * 0.05), glow, Color32::BLACK);
-            let fill = colour(WHITE);
-            let size = fill.size();
-            painter.galley(pos, fill, WHITE);
-            size
+            lay(CRIMSON_DEEP).paint(painter, pos + vec2(0.0, size * 0.1), CRIMSON_DEEP);
+            let glow = Color32::from_rgba_unmultiplied(0, 0, 0, 70);
+            lay(glow).paint(painter, pos + vec2(0.0, size * 0.05), glow);
+            lay(WHITE).paint(painter, pos, WHITE)
         }
-        TextStyle::Plain(c) | TextStyle::DisplayPlain(c) => {
-            let galley = colour(c);
-            let size = galley.size();
-            painter.galley(pos, galley, c);
-            size
-        }
+        TextStyle::Plain(c) | TextStyle::DisplayPlain(c) => lay(c).paint(painter, pos, c),
     }
 }
 
 /// Size of `text` in the font `style` would use.
 pub fn measure(ctx: &ui::Context, text: &str, size: f32, style: TextStyle) -> Vec2 {
+    if let Some((_, run)) = bitmap_run(ctx, text, size, style) {
+        return run.size();
+    }
     let font = match style {
         TextStyle::Plain(_) => body(size),
         _ => display(size),

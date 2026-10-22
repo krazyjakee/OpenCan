@@ -93,6 +93,8 @@ last. On the title screen, click the island to drop a bomb on it.
 
 Settings → Display → **Classic menus** brings back the original screens. On
 the original Settings page, **Modern menus** returns to this menu.
+Settings → Display → **Menu titles** draws titles and buttons in the game's
+own lettering (**Game font**) or in a font on your computer (**System font**).
 
 The steps below describe the original screens; the modern Play screen offers
 the same choices.

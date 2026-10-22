@@ -166,6 +166,11 @@ impl BitmapFont {
         &self.colours
     }
 
+    /// The decoded glyphs, for the menu's own packed texture.
+    pub(crate) fn glyphs(&self) -> &[FontGlyph] {
+        &self.glyphs
+    }
+
     ///42b480 returns the signed header for space or any mapped raw byte;
     ///an unmapped nonspace byte returns zero without consulting glyph bounds.
     pub(crate) fn height_for_byte(&self, byte: u8) -> i32 {

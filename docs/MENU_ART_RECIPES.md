@@ -15,13 +15,14 @@ source, so it is a pure function of the player's files.
 | `crates/w2-client/src/menu_art/frontend.rs` | Reads `frontend.exe` bitmaps and runs the recipes |
 | `crates/w2-client/src/menu_art/sprites.rs` | Decodes the battlefield's sprites |
 | `crates/w2-client/src/desktop/menu/art.rs` | Turns the results into textures, and decodes weapon icons |
+| `crates/w2-client/src/desktop/menu/bitmap_text.rs` | Packs and draws the bitmap title font |
 
 ## Sources
 
 | Source | What the menu takes from it |
 | --- | --- |
 | `frontend.exe` BITMAP resources (language 2057, then 1033, then any) | Parchment, title flag, mascot icons, framed cards, nation flags, icon strips |
-| `Data/Gfx/Gfx.dir` | Worm animations, weapon icons, explosions, clouds |
+| `Data/Gfx/Gfx.dir` | Worm animations, weapon icons, explosions, clouds, the title font |
 | `Data/LEVEL/<theme>/LEVEL.DIR` | Theme soil, grass, sky, background, debris, objects |
 | `Data/Water/<colour>/Water.dir` | Wave strips and water fill |
 | `Data/Wav/Effects`, `Data/Wav/Speech/<bank>` | Explosion, splash and battle-start sounds, and speech. The gentler interaction sounds (focus, select, back, tabs, values, switches, dialogs) are synthesised in code: `desktop/menu/synth.rs` |
@@ -133,6 +134,25 @@ These need no recipe:
 - 275/278 (Cheese preview frames, for mission briefings);
 - 323/324.
 
+### Title font
+
+Titles, headings and buttons can use the game's Medium white font,
+`data\fnt\medwht1.fnt` in `Gfx.dir` (24-pixel cells, 160 glyphs). It is
+decoded with the in-match font reader and packed into one texture: glyph *i*
+sits in column *i* mod 16 and row *i* div 16 of a grid, with one transparent
+pixel around each glyph. Each pixel keeps its own colour from the font (white
+with dark anti-aliasing), and index 0 is transparent.
+
+The texture is sampled nearest-neighbour. Each font pixel covers a whole
+number of screen pixels, chosen so its 15-pixel capitals match the 0.7 em
+capitals of Lilita One at the requested size. The menu's outline, drop and
+colour styles tint the glyphs. Text containing a character the font does not
+map, or anything outside ASCII, uses the system face. Body text always uses
+the system face.
+
+Settings → Display → **Menu titles** picks between this font and the system
+face. By default the menu uses the game font, unless Lilita One is installed.
+
 ## Battlefield sprites
 
 The live battlefield behind the menus uses the in-game sprites unchanged:
@@ -165,7 +185,8 @@ How the battlefield is put together (`desktop/menu/diorama`):
   whichever language the executable has. The logo recipe needs 333 and 249
   from the same file.
 - **Missing resources.** If a recipe's source is missing or malformed, the
-  menu draws nothing in its place and stays usable with plain panels.
+  menu draws nothing in its place and stays usable with plain panels. Without
+  the title font, titles use the system face.
 - **Determinism.** The recipes are pure functions of the source bytes.
 
 To inspect the results on your own machine, run:

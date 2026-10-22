@@ -15,6 +15,7 @@ use super::*;
 
 mod art;
 mod audio;
+mod bitmap_text;
 mod chrome;
 mod diorama;
 mod focus;

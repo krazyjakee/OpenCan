@@ -17,6 +17,29 @@ const RECORD: TextRecord = TextRecord {
 /// Menu size choices, in percent.
 pub const SIZES: [u16; 5] = [90, 100, 110, 125, 150];
 
+/// Which face draws menu titles and buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TitleFont {
+    /// The game's font, unless Lilita One (the face the menu was designed
+    /// around) is installed.
+    #[default]
+    Auto,
+    Game,
+    System,
+}
+
+impl TitleFont {
+    pub fn game(self) -> bool {
+        match self {
+            Self::Auto => !w2_ui::menu_font_files()
+                .0
+                .is_some_and(|file| file.starts_with("lilitaone")),
+            Self::Game => true,
+            Self::System => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuPrefs {
     /// Menu size in percent, one of `SIZES`.
@@ -29,6 +52,7 @@ pub struct MenuPrefs {
     pub rumble: bool,
     /// The original screens draw Home instead of the modern menu.
     pub classic: bool,
+    pub titles: TitleFont,
 }
 
 impl Default for MenuPrefs {
@@ -40,6 +64,7 @@ impl Default for MenuPrefs {
             censor_chat: true,
             rumble: true,
             classic: false,
+            titles: TitleFont::Auto,
         }
     }
 }
@@ -76,8 +101,14 @@ fn encode(prefs: MenuPrefs) -> Result<Vec<u8>, String> {
     if !SIZES.contains(&prefs.size) {
         return Err("Menu size must be 90, 100, 110, 125 or 150%.".to_owned());
     }
+    // Auto writes no line, so records from before the choice still load.
+    let titles = match prefs.titles {
+        TitleFont::Auto => "",
+        TitleFont::Game => "titles=game\n",
+        TitleFont::System => "titles=system\n",
+    };
     Ok(format!(
-        "{PREFIX}size={}\nlive={}\nfullscreen={}\ncensor={}\nrumble={}\nclassic={}\n",
+        "{PREFIX}size={}\nlive={}\nfullscreen={}\ncensor={}\nrumble={}\nclassic={}\n{titles}",
         prefs.size,
         flag(prefs.live_background),
         flag(prefs.fullscreen),
@@ -108,7 +139,7 @@ fn decode(bytes: &[u8]) -> Result<MenuPrefs, String> {
         "1" => Ok(true),
         _ => Err("Menu preferences hold an invalid choice.".to_owned()),
     };
-    let prefs = MenuPrefs {
+    let mut prefs = MenuPrefs {
         size: field("size")?
             .parse()
             .map_err(|_| "Menu preferences hold an invalid menu size.")?,
@@ -117,6 +148,13 @@ fn decode(bytes: &[u8]) -> Result<MenuPrefs, String> {
         censor_chat: boolean(field("censor")?)?,
         rumble: boolean(field("rumble")?)?,
         classic: boolean(field("classic")?)?,
+        titles: TitleFont::Auto,
+    };
+    prefs.titles = match values.next() {
+        None => TitleFont::Auto,
+        Some(Some(("titles", "game"))) => TitleFont::Game,
+        Some(Some(("titles", "system"))) => TitleFont::System,
+        _ => return Err("Menu preferences hold an invalid title font.".to_owned()),
     };
     // Re-encoding rejects extra fields, whitespace and noncanonical numbers.
     if encode(prefs)? != bytes {
@@ -138,6 +176,7 @@ mod tests {
             censor_chat: false,
             rumble: false,
             classic: true,
+            titles: TitleFont::System,
         };
         assert_eq!(decode(&encode(prefs).unwrap()).unwrap(), prefs);
         let default = MenuPrefs::default();
@@ -160,6 +199,7 @@ mod tests {
             good.replace("live=1", "live=yes"),
             good.replace("version=1", "version=2"),
             format!("{good}extra=1\n"),
+            format!("{good}titles=auto\n"),
             good.replace("classic=0\n", ""),
         ] {
             assert!(decode(bad.as_bytes()).is_err(), "{bad}");
