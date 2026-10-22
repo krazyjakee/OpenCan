@@ -46,8 +46,8 @@ w2-client.exe --asset-root "C:\Games\Worms 2"
 ```
 
 You can also start the client without arguments. Until it has game data, the
-Home screen offers only **Locate game…**, **Exit** and **Help**; choose the
-game's `.exe` file and its folder is used. Then choose **Play → Local hotseat
+Welcome screen asks for it: choose **Locate game…** and the game's `.exe` file,
+and its folder is used. Then choose **Play → Local hotseat
 setup → Start match**, or one of the quick matches on the Home screen.
 
 Settings and edited content live in `%APPDATA%\worms2` on Windows and in

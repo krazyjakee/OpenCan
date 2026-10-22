@@ -92,9 +92,11 @@ platform or the network:
 The frontend has two presentations over the same state. The modern menu
 (`w2-client/src/desktop/menu/`) draws a full-window parchment-and-crimson UI
 over a live battlefield. The original screens (`desktop/frontend_ui/` and the
-editors) draw the 636×431 canvas, and still handle anything the modern menu
-does not: the match, Results, between-rounds pages and the terrain editor.
-Settings → Display → **Classic menus** switches to the original screens.
+editors) draw the 636×431 canvas. With the modern menu on, every frontend page
+is modern, including the first-run Welcome, Results with its Full report, and
+the match's Escape menu; the original screens draw only the match itself and
+action-replay playback. Settings → Display → **Classic menus** switches to the
+original screens.
 
 - `menu.rs` holds the screen stack and dispatch. Play, Online, Missions and
   the Workshop's editors draw views the shell already owns (Setup,

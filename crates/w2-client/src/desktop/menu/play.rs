@@ -107,6 +107,15 @@ fn step_theme(themes: &[String], current: Option<&str>, step: i32) -> Option<Str
     themes.get(next as usize).cloned()
 }
 
+/// The scheme Setup's editor view edits, when it is Options or Weapons.
+pub(super) fn play_scheme_editor(view: View) -> Option<SchemeKind> {
+    match view {
+        View::Editor(EditorKind::Options) => Some(SchemeKind::Options),
+        View::Editor(EditorKind::Weapons) => Some(SchemeKind::Weapons),
+        _ => None,
+    }
+}
+
 /// Paint a dashed rounded outline.
 fn dashed(painter: &ui::Painter, rect: Rect, radius: f32, dash: f32, width: f32, colour: Color32) {
     let mut outline = theme::rounded_outline(rect, radius);
@@ -137,6 +146,12 @@ fn dashed(painter: &ui::Painter, rect: Rect, radius: f32, dash: f32, width: f32,
 
 impl DesktopShell {
     pub(super) fn menu_play(&mut self, kit: &mut Kit, area: Rect) {
+        // Options and Weapons edit Setup's schemes in the Workshop's modal.
+        if let Some(kind) = play_scheme_editor(self.shell.view()) {
+            let screen = kit.ui.ctx().content_rect();
+            self.workshop_scheme_modal(kit, screen, kind);
+            return;
+        }
         let banks_ready = self.maintain_modern_setup();
         if self.shell.view() != View::Setup {
             return;
@@ -231,7 +246,7 @@ impl DesktopShell {
         }
     }
 
-    /// Whether the modern Play screen draws Setup.
+    /// Whether the modern Play screen draws Setup (and its scheme editors).
     pub(super) fn menu_play_owns(&self) -> bool {
         self.modern_setup_usable()
     }
@@ -1078,11 +1093,17 @@ impl DesktopShell {
                 kit.cue(Cue::Denied);
                 kit.toast("Still loading", "Try again in a moment.");
             } else {
-                kit.cue(Cue::Open);
-                self.open_frontend_editor(match kind {
+                let editor = match kind {
                     SchemeKind::Options => EditorKind::Options,
                     SchemeKind::Weapons => EditorKind::Weapons,
-                });
+                };
+                self.open_frontend_editor(editor);
+                if self.shell.view() == View::Editor(editor) {
+                    kit.cue(Cue::Open);
+                    self.workshop_scheme_open(kind, kit.anim.time);
+                } else {
+                    kit.cue(Cue::Denied);
+                }
             }
         }
     }

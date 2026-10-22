@@ -2,9 +2,10 @@
 //! battlefield, driven alike by mouse, keyboard and controller.
 //!
 //! The menu keeps its own screen stack while the shell stays on Home, and
-//! takes over Setup as the Play screen. Screens not drawn here (the match,
-//! editors still on the original canvas) keep their own views; when they
-//! return to Home the menu resumes where it was.
+//! takes over the shell's own views (Setup as Play, Multiplayer as Online,
+//! Results, the Library's editors). The match keeps its own view, with its
+//! Escape menu drawn here (match_menu.rs); when it returns to Home the menu
+//! resumes where it was.
 
 use std::collections::HashMap;
 
@@ -20,6 +21,8 @@ mod chrome;
 mod diorama;
 mod focus;
 mod hub;
+mod match_menu;
+pub(super) use match_menu::match_menu_wins;
 mod missions;
 mod online;
 mod play;
@@ -29,6 +32,7 @@ mod synth;
 mod teams;
 mod theme;
 mod title;
+mod welcome;
 mod widgets;
 mod workshop;
 
@@ -42,6 +46,8 @@ use widgets::{Action, Anim, Cue, Kit, Toast};
 /// deeper screens dim it behind their panels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Screen {
+    /// No game data yet: find the player's Worms 2 folder (welcome.rs).
+    Welcome,
     Title,
     Hub,
     Play,
@@ -59,7 +65,7 @@ pub(super) enum Screen {
 impl Screen {
     fn crumb(self) -> &'static str {
         match self {
-            Self::Title => "",
+            Self::Welcome | Self::Title => "",
             Self::Hub => "Home",
             Self::Play => "Play",
             Self::Online => "Online",
@@ -74,7 +80,7 @@ impl Screen {
 
     fn depth(self) -> u8 {
         match self {
-            Self::Title | Self::Hub => 0,
+            Self::Welcome | Self::Title | Self::Hub => 0,
             _ => 1,
         }
     }
@@ -82,6 +88,7 @@ impl Screen {
     /// The prompt bar for this screen.
     fn prompts(self) -> &'static [(Action, &'static str)] {
         match self {
+            Self::Welcome => &[(Action::Confirm, "Select"), (Action::Back, "Quit")],
             Self::Title => &[(Action::Confirm, "Start")],
             Self::Hub => &[(Action::Confirm, "Select"), (Action::Back, "Quit")],
             Self::Play => &[
@@ -192,6 +199,7 @@ pub(super) struct MenuUi {
     pub workshop: workshop::WorkshopState,
     pub settings: settings::SettingsState,
     pub results: results::ResultsState,
+    pub match_menu: match_menu::MatchMenu,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -256,6 +264,7 @@ impl Default for MenuUi {
             workshop: Default::default(),
             settings: Default::default(),
             results: Default::default(),
+            match_menu: Default::default(),
         }
     }
 }
@@ -361,8 +370,23 @@ impl DesktopShell {
     /// Draw the modern menu when it owns the current view. False hands the
     /// frame to the original screens.
     pub(super) fn modern_menu(&mut self, ui: &mut ui::Ui) -> bool {
-        if self.source.is_none() || !self.menu.enabled {
+        if !self.menu.enabled {
             return false;
+        }
+        // Without game data only Welcome draws; once data loads, Title.
+        if self.source.is_none() {
+            if self.shell.view() != View::Home {
+                return false;
+            }
+            if self.menu.stack != [Screen::Welcome] {
+                self.menu.stack = vec![Screen::Welcome];
+                self.menu.entered = (ctx_time(ui), false);
+                self.menu.core.nav.reset();
+            }
+        } else if self.menu.screen() == Screen::Welcome {
+            self.menu.stack = vec![Screen::Title];
+            self.menu.entered = (ctx_time(ui), false);
+            self.menu.core.nav.reset();
         }
         if self.shell.view() == View::Home
             && let Some(screen) = self.menu.start.take()
@@ -375,6 +399,10 @@ impl DesktopShell {
         let shell_screen = match self.shell.view() {
             View::Home if !self.frontend_document_open() => None,
             View::Setup if self.menu_play_owns() => Some(Screen::Play),
+            // Play's Options and Weapons rows: the scheme modal (play.rs).
+            view if play::play_scheme_editor(view).is_some() && self.menu_play_owns() => {
+                Some(Screen::Play)
+            }
             View::Multiplayer if self.menu_online_owns() => Some(Screen::Online),
             // Results and the network between-rounds lobby (results.rs).
             View::Results | View::Multiplayer if self.menu_results_owns() => Some(Screen::Results),
@@ -422,13 +450,7 @@ impl DesktopShell {
         self.menu.core.art.poll(&ctx);
         self.menu.diorama.set_source(self.source.clone());
         self.menu.audio.set_source(self.source.clone());
-        let time = ctx.input(|input| input.time);
-        let dt = ctx.input(|input| input.predicted_dt).clamp(0.0, 0.1);
-        self.menu.core.anim.time = time;
-        self.menu.now = time;
-        self.menu.core.anim.dt = dt;
-        self.menu.core.anim.reduce_motion = self.menu.reduce_motion;
-        self.menu.core.anim.high_contrast = self.menu.high_contrast;
+        self.menu_clock(&ctx);
         if self.menu.last_screen.is_none()
             && self.menu.greeted
             && self.menu.screen() == Screen::Title
@@ -446,18 +468,7 @@ impl DesktopShell {
         }
         let screen_rect = ctx.content_rect();
         let rem = theme::rem_for(screen_rect, self.menu.menu_size);
-        self.menu.core.nav.begin(&ctx);
-        if let Some(action) = self.menu.prompt_click.take() {
-            let actions = &mut self.menu.core.nav.actions;
-            match action {
-                Action::Confirm => actions.activate = true,
-                Action::Back => actions.back = true,
-                Action::Alt => actions.alt = true,
-                Action::Menu => actions.menu = true,
-                Action::TabPrev => actions.tab_prev = true,
-                Action::TabNext => actions.tab_next = true,
-            }
-        }
+        self.menu_input(&ctx);
 
         let screen = self.menu.screen();
         self.menu.last_screen = Some(screen);
@@ -485,10 +496,11 @@ impl DesktopShell {
             let t = theme::ease_out(self.menu.entrance(span));
             let shift = (1.0 - t) * screen_rect.width() * if backwards { -0.04 } else { 0.06 };
             let area = content_rect(screen_rect, rem).translate(vec2(shift, 0.0));
-            if screen != Screen::Title {
+            if !matches!(screen, Screen::Welcome | Screen::Title) {
                 self.menu_top_bar(&mut kit, screen_rect);
             }
             match screen {
+                Screen::Welcome => self.menu_welcome(&mut kit, screen_rect),
                 Screen::Title => self.menu_title(&mut kit, screen_rect),
                 Screen::Hub => self.menu_hub(&mut kit, area),
                 Screen::Play => self.menu_play(&mut kit, area),
@@ -504,7 +516,7 @@ impl DesktopShell {
                 self.menu_dialog(&mut kit, screen_rect, dialog);
             }
             // Back that nothing on the screen consumed.
-            if kit.nav.actions.back && screen != Screen::Title {
+            if kit.nav.actions.back && !matches!(screen, Screen::Welcome | Screen::Title) {
                 kit.nav.actions.back = false;
                 if shell_screen == Some(screen) && self.menu.dialog.is_none() {
                     kit.cue(Cue::Back);
@@ -559,6 +571,33 @@ impl DesktopShell {
         self.play_menu_cues();
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
         true
+    }
+
+    /// This frame's clock and the motion and contrast choices.
+    fn menu_clock(&mut self, ctx: &ui::Context) {
+        let time = ctx.input(|input| input.time);
+        let dt = ctx.input(|input| input.predicted_dt).clamp(0.0, 0.1);
+        self.menu.core.anim.time = time;
+        self.menu.now = time;
+        self.menu.core.anim.dt = dt;
+        self.menu.core.anim.reduce_motion = self.menu.reduce_motion;
+        self.menu.core.anim.high_contrast = self.menu.high_contrast;
+    }
+
+    /// Read this frame's input, replaying a prompt clicked last frame.
+    fn menu_input(&mut self, ctx: &ui::Context) {
+        self.menu.core.nav.begin(ctx);
+        if let Some(action) = self.menu.prompt_click.take() {
+            let actions = &mut self.menu.core.nav.actions;
+            match action {
+                Action::Confirm => actions.activate = true,
+                Action::Back => actions.back = true,
+                Action::Alt => actions.alt = true,
+                Action::Menu => actions.menu = true,
+                Action::TabPrev => actions.tab_prev = true,
+                Action::TabNext => actions.tab_next = true,
+            }
+        }
     }
 
     /// One short, light pulse a frame for the strongest thing that happened,

@@ -65,13 +65,16 @@ graphics files actually load. The status line then reports whether every
 required file is present and readable, and notes when the graphics archive
 differs from the tested English GOG release.
 
-Until a folder is accepted, the Home screen offers only **Locate game…**,
-**Exit** and **Help**. **Locate game…** opens your system's file dialog: choose
-the game's `.exe` file (for example `FRONTEND.EXE`) and its folder is
-inspected. The executable is never opened or run. To type a path instead,
-expand **Type the folder path instead** on Home, or use
-**Settings → Data and controls**, and choose **Inspect folder**. Cancelling the
-dialog keeps the current folder.
+Until a folder is accepted, the menu shows a Welcome screen with
+**Locate game…**, a folder field and **Quit** (with Classic menus, the Home
+screen offers **Locate game…**, **Exit** and **Help**). **Locate game…**
+opens your system's file dialog: choose the game's `.exe` file (for example
+`FRONTEND.EXE`) and its folder is inspected. The executable is never opened or
+run. To type a path instead, enter it in the Welcome screen's folder field and
+choose **Inspect** (Classic menus: expand **Type the folder path instead** on
+Home, or use **Settings → Data and controls**, and choose **Inspect folder**).
+Cancelling the dialog keeps the current folder. Once the data loads, the
+title screen follows.
 
 ## The menu
 
@@ -126,6 +129,10 @@ For a quicker start, Home also offers **Quick 2 Player**, **Quick 1 Player**
 Results shows the winner or a draw and the seed. **Rematch with same seed**
 replays the same start, **Rematch with this seed** takes another seed, and
 **Back** returns to Setup. A series is won at two round wins.
+**Full report** opens the statistics: ranked **Teams** and **Worms** in four
+column groups, **Awards**, every completed **Round** with its seed, and the
+weapon **Supplies** carried between rounds. **This round** and **Whole game**
+switch between the last round and the series totals.
 
 ### Teams, schemes, terrain and computer players
 
@@ -192,7 +199,8 @@ keyboard drives the battlefield directly.
 - **Targets.** There is no mouse-following target cursor. While a weapon waits
   for a target, click the map to choose it.
 - **Match menu.** Sudden Death, Draw Game and Quit each ask for confirmation,
-  defaulting to No. Quit returns to Setup.
+  defaulting to No. Quit returns to Setup. With the modern menu, the match
+  menu takes its style and controls, and Back closes it.
 - **Surrender.** Choose Surrender in the weapon panel or the accessible
   **Surrender team** action. It takes effect immediately.
 - **Safety.** Losing window focus, pausing, opening a menu, rebinding or
@@ -310,7 +318,8 @@ has not been play-tested on real networks.
 ## Replays
 
 During a match, **Replay this action (R)** replays the last action, and
-**Review completed action** shows earlier actions, also from Results. Pause or
+**Review completed action** shows earlier actions, also from Results
+(**Full report → Rounds → Watch last action** in the modern menu). Pause or
 play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
 with Escape or **Return to live match**. Replays are muted and never change
 the match.

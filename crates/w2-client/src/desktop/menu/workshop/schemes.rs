@@ -84,7 +84,12 @@ fn field_control(
 }
 
 impl DesktopShell {
-    pub(super) fn workshop_scheme_modal(&mut self, kit: &mut Kit, screen: Rect, kind: SchemeKind) {
+    pub(in crate::desktop::menu) fn workshop_scheme_modal(
+        &mut self,
+        kit: &mut Kit,
+        screen: Rect,
+        kind: SchemeKind,
+    ) {
         self.modern_scheme_tick();
         let rem = kit.rem;
         let status = self.modern_scheme_status(kind);
@@ -479,9 +484,26 @@ impl DesktopShell {
                 self.modern_scheme_apply(kind);
                 self.workshop_return_home();
             }
-            Some(SchemeAction::Cancel) => self.workshop_close_editor(),
+            Some(SchemeAction::Cancel) => {
+                // Play's Setup editor discards on Back; the Workshop's
+                // returns through the Library.
+                if play::play_scheme_editor(self.shell.view()).is_some() {
+                    self.back();
+                } else {
+                    self.workshop_close_editor();
+                }
+            }
             None => {}
         }
+    }
+
+    /// Show the open scheme editor as a fresh modal (the Workshop's cards or
+    /// Play's Options and Weapons rows).
+    pub(in crate::desktop::menu) fn workshop_scheme_open(&mut self, kind: SchemeKind, now: f64) {
+        self.data_message.clear();
+        let defaults = self.modern_scheme_start(kind);
+        self.menu.workshop.schemes.reset(defaults);
+        self.menu.workshop.opened = now;
     }
 
     fn workshop_option_fields(&mut self, kit: &mut Kit, id: Id, body: Rect, enabled: bool) {

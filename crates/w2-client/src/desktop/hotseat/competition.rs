@@ -66,7 +66,15 @@ impl DesktopShell {
             }
         }
     }
-    fn retry_competition_save(&mut self) {
+    /// The team-statistics save notice, and whether a failed save can be
+    /// retried (the modern Full report).
+    pub(in crate::desktop) fn competition_save_status(&self) -> (String, bool) {
+        (
+            self.hotseat.competition.message.clone(),
+            self.hotseat.competition.pending.is_some(),
+        )
+    }
+    pub(in crate::desktop) fn retry_competition_save(&mut self) {
         let Some(binding) = self.hotseat.competition.binding.clone() else {
             return;
         };

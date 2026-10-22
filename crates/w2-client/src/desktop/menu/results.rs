@@ -8,7 +8,7 @@
 //! uses. With the modern menu off, the original pages draw as before.
 
 use super::*;
-use crate::desktop::hotseat::{HotseatOutcome, HudTeam};
+use crate::desktop::hotseat::{HotseatHud, HotseatOutcome, HotseatResult, HudTeam};
 use crate::desktop::match_ui::{self, ResultsCommand, ResultsOwner, ResultsView};
 use crate::desktop::missions::MissionResult;
 use crate::desktop::multiplayer::modern::{MpField, MpLobby, MpPhase};
@@ -18,6 +18,8 @@ use theme::{Fill, TextStyle};
 use w2_app::RematchSeed;
 use w2_app::round_series::{RoundSeries, SeriesTeamProgress};
 use widgets::ButtonStyle;
+
+mod report;
 
 /// Which page the Results screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,26 +36,22 @@ enum Page {
 pub(in crate::desktop) struct ResultsState {
     /// The page drawn last; a new one starts with its first action focused.
     page: Option<Page>,
-    /// The report whose original page the player asked for (Full report).
-    classic: Option<ResultsOwner>,
+    /// The Full report, while it is open over a round's Results.
+    report: report::FullReport,
     /// The between-rounds Leave confirmation: when it opened.
     leave: Option<f64>,
 }
 
-/// The page for the shell's view, given what the owners report. The original
-/// pages keep a report the player opened in full.
+/// The page for the shell's view, given what the owners report.
 fn page_for(
     view: View,
     round: Option<ResultsOwner>,
     mission: bool,
-    classic: Option<ResultsOwner>,
     between_rounds: bool,
 ) -> Option<Page> {
     match view {
         View::Results if mission => Some(Page::Mission),
-        View::Results => round
-            .filter(|owner| classic != Some(*owner))
-            .map(Page::Round),
+        View::Results => round.map(Page::Round),
         View::Multiplayer if between_rounds => Some(Page::Rounds),
         _ => None,
     }
@@ -184,7 +182,6 @@ impl DesktopShell {
             self.shell.view(),
             round,
             self.mission_active(),
-            self.menu.results.classic,
             self.mp_between_rounds()
                 && matches!(self.mp_phase(), MpPhase::Lobby | MpPhase::Starting),
         )
@@ -207,7 +204,7 @@ impl DesktopShell {
         // A network rematch can repeat report numbers; Full report applies to
         // one report, and every network round passes between rounds.
         if !matches!(page, Page::Round(_)) {
-            self.menu.results.classic = None;
+            self.menu.results.report.close();
         }
         match page {
             Page::Round(owner) => self.results_round_page(kit, area, owner),
@@ -278,6 +275,10 @@ impl DesktopShell {
             None => series.map_or(0, |series| series.rounds().len()),
         };
         let message = self.hotseat.message.clone();
+        if self.menu.results.report.showing(owner) {
+            self.results_full_report(kit, area, &hud, &result, series_text);
+            return;
+        }
 
         let rem = kit.rem;
         let gap = area.width() * 0.025;
@@ -463,9 +464,9 @@ impl DesktopShell {
             );
         }
         if full.activated {
-            // Statistics, replays and history stay on the original page.
-            kit.cue(Cue::Confirm);
-            self.menu.results.classic = Some(owner);
+            kit.cue(Cue::Open);
+            self.menu.results.report.open(owner, kit.anim.time);
+            kit.nav.reset();
         }
         if back.activated {
             command = Some(ResultsCommand::BackToSetup);
@@ -1358,28 +1359,22 @@ mod tests {
     fn modern_pages_cover_results_missions_and_between_rounds_only() {
         let round = Some(owner(7));
         assert_eq!(
-            page_for(View::Results, round, false, None, false),
+            page_for(View::Results, round, false, false),
             Some(Page::Round(owner(7)))
         );
         // A mission's result replaces the ordinary report.
         assert_eq!(
-            page_for(View::Results, round, true, None, false),
+            page_for(View::Results, round, true, false),
             Some(Page::Mission)
         );
-        // Full report keeps the original page for that report only.
-        assert_eq!(page_for(View::Results, round, false, round, false), None);
-        assert_eq!(
-            page_for(View::Results, Some(owner(8)), false, round, false),
-            Some(Page::Round(owner(8)))
-        );
         // A faulted round has no report to show.
-        assert_eq!(page_for(View::Results, None, false, None, false), None);
+        assert_eq!(page_for(View::Results, None, false, false), None);
         assert_eq!(
-            page_for(View::Multiplayer, None, false, None, true),
+            page_for(View::Multiplayer, None, false, true),
             Some(Page::Rounds)
         );
-        assert_eq!(page_for(View::Multiplayer, None, false, None, false), None);
-        assert_eq!(page_for(View::Match, round, true, None, true), None);
+        assert_eq!(page_for(View::Multiplayer, None, false, false), None);
+        assert_eq!(page_for(View::Match, round, true, true), None);
     }
 
     #[test]
