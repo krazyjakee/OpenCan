@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::network_transport::HOST_PEER;
+use crate::scheme_library::SchemeKind;
 use mp::{MpLobby, MpSettings};
 use w2_net::PeerId;
 use w2_net::lobby::SlotOwner;
@@ -116,6 +117,7 @@ impl DesktopShell {
         if self.menu.online.lobby_opened.is_none() {
             self.menu.online.lobby_opened = Some(kit.anim.time);
             self.menu.online.password = None;
+            self.menu.online.game_name = None;
             kit.nav.reset();
             kit.nav.prefer(Id::new("online-lobby-ready"));
         }
@@ -183,6 +185,7 @@ impl DesktopShell {
             Act::Cancel => {
                 self.mp_cancel_changes();
                 self.menu.online.password = None;
+                self.menu.online.game_name = None;
             }
             Act::Stage(settings) => self.mp_stage(settings),
             Act::Offer(chosen) => self.mp_offer(chosen),
@@ -928,8 +931,11 @@ impl DesktopShell {
     fn lobby_settings(&mut self, kit: &mut Kit, rect: Rect, lobby: &MpLobby, acts: &mut Vec<Act>) {
         let rem = kit.rem;
         let content = pane(kit, rect, "Game settings");
-        let row = 2.15 * rem;
         let gap = 0.3 * rem;
+        // The host's grid adds the password and scheme rows; rows shrink
+        // rather than spill out of a short window.
+        let rows = if lobby.settings.is_some() { 7.0 } else { 5.0 };
+        let row = ((content.height() - (rows - 1.0) * gap) / rows).min(2.15 * rem);
         let [left, right] = columns(content, [1.0, 1.0], 0.55 * rem);
         let cell = |column: Rect, index: usize| {
             Rect::from_min_size(
@@ -937,16 +943,7 @@ impl DesktopShell {
                 vec2(column.width(), row),
             )
         };
-        let wide = Rect::from_min_size(content.min, vec2(content.width(), row));
-        let game_name = lobby
-            .members
-            .iter()
-            .find(|member| member.peer == HOST_PEER)
-            .map_or_else(
-                || "—".to_owned(),
-                |host| format!("{}'s game", host.name.trim()),
-            );
-        info_row(kit, wide, "Game name", &game_name);
+        let wide = |index: usize| Rect::from_min_size(cell(left, index).min, vec2(content.width(), row));
         let setup = lobby.setup.as_ref();
         let teams = lobby.slots.len().max(1);
         let worms = setup.map_or_else(|| "—".to_owned(), |setup| worms_per_team(setup, teams));
@@ -956,10 +953,30 @@ impl DesktopShell {
                 .map_or_else(|| "—".to_owned(), |value| format!("{value}{unit}"))
         };
         let (turn, round, energy) = (word(1, " s"), word(0, " min"), word(28, ""));
+        // Network matches are single rounds: the session protocol carries no
+        // victories target and no series result.
+        let victories = ("Victories required", "Unavailable");
         let enabled = !lobby.starting;
         match &lobby.settings {
             Some(settings) => {
                 let mut staged = settings.clone();
+                // The name and password are staged with the rest until Apply.
+                let name_id = Id::new("online-setting-name");
+                if self.menu.online.typing_was != Some(name_id) && !lobby.staged {
+                    self.menu.online.game_name =
+                        Some(settings.name.clone().unwrap_or_else(|| lobby.game_name.clone()));
+                }
+                let default_name = self.mp_default_game_name();
+                if self.lobby_text_row(
+                    kit,
+                    wide(0),
+                    name_id,
+                    ("Game name", default_name.as_str()),
+                    Text::GameName,
+                    crate::network_discovery::MAX_LISTED_NAME,
+                ) {
+                    staged.name = self.menu.online.game_name.clone();
+                }
                 let allowed = small_stepper(
                     kit,
                     Id::new("online-setting-allowed"),
@@ -992,51 +1009,44 @@ impl DesktopShell {
                 info_row(kit, cell(right, 2), "Turn time", &turn);
                 info_row(kit, cell(left, 3), "Round time", &round);
                 info_row(kit, cell(right, 3), "Starting energy", &energy);
-                // The password, staged with the rest until Apply.
-                let password_row =
-                    Rect::from_min_size(cell(left, 4).min, vec2(content.width(), row));
-                let field_id = Id::new("online-setting-password");
-                if self.menu.online.typing_was != Some(field_id) && !lobby.staged {
+                let password_id = Id::new("online-setting-password");
+                if self.menu.online.typing_was != Some(password_id) && !lobby.staged {
                     self.menu.online.password = Some(settings.password.clone().unwrap_or_default());
                 }
-                theme::rounded(
-                    &kit.painter(),
-                    password_row,
-                    0.5 * rem,
-                    Fill::Solid(theme::ink(0.08)),
-                );
-                theme::text_in(
-                    &kit.painter(),
-                    password_row.shrink2(vec2(0.6 * rem, 0.0)),
-                    vec2(0.0, 0.5),
-                    "Password",
-                    0.78 * rem,
-                    TextStyle::Plain(theme::INK_SOFT),
-                );
-                let field = Rect::from_min_max(
-                    pos2(
-                        password_row.left() + 6.5 * rem,
-                        password_row.top() + 0.2 * rem,
-                    ),
-                    password_row.max - vec2(0.3 * rem, 0.2 * rem),
-                );
-                let (_, changed) = self.online_field(
+                if self.lobby_text_row(
                     kit,
-                    field_id,
-                    field,
+                    wide(4),
+                    password_id,
+                    ("Password", "None: anyone may join"),
                     Text::Password,
-                    "None: anyone may join",
                     w2_net::lobby::MAX_NAME_BYTES,
-                    false,
-                );
-                if changed {
+                ) {
                     staged.password = self.menu.online.password.clone();
                 }
+                // The schemes are the host's Play setup, shared on Apply;
+                // loading one needs that screen, so the rows open it.
+                for (column, id, label, kind) in [
+                    (left, "online-setting-options", "Options", SchemeKind::Options),
+                    (right, "online-setting-weapons", "Weapons", SchemeKind::Weapons),
+                ] {
+                    let scheme = self.modern_scheme_label(kind);
+                    if link_row(kit, Id::new(id), cell(column, 5), label, &scheme, enabled) {
+                        acts.push(Act::EditSetup);
+                    }
+                }
+                info_row(kit, wide(6), victories.0, victories.1);
                 if staged != *settings && enabled {
                     acts.push(Act::Stage(staged));
                 }
             }
             None => {
+                let name = self
+                    .menu
+                    .online
+                    .joined
+                    .clone()
+                    .unwrap_or_else(|| lobby.game_name.clone());
+                info_row(kit, wide(0), "Game name", &name);
                 let policy = lobby.policy;
                 info_row(
                     kit,
@@ -1058,8 +1068,38 @@ impl DesktopShell {
                 info_row(kit, cell(right, 2), "Turn time", &turn);
                 info_row(kit, cell(left, 3), "Round time", &round);
                 info_row(kit, cell(right, 3), "Starting energy", &energy);
+                info_row(kit, wide(4), victories.0, victories.1);
             }
         }
+    }
+
+    /// A settings row holding a text field: caption left, field right.
+    /// Returns whether the text changed.
+    fn lobby_text_row(
+        &mut self,
+        kit: &mut Kit,
+        rect: Rect,
+        id: Id,
+        (label, hint): (&str, &str),
+        text: Text,
+        limit: usize,
+    ) -> bool {
+        let rem = kit.rem;
+        theme::rounded(&kit.painter(), rect, 0.5 * rem, Fill::Solid(theme::ink(0.08)));
+        theme::text_in(
+            &kit.painter(),
+            rect.shrink2(vec2(0.6 * rem, 0.0)),
+            vec2(0.0, 0.5),
+            label,
+            0.78 * rem,
+            TextStyle::Plain(theme::INK_SOFT),
+        );
+        let field = Rect::from_min_max(
+            pos2(rect.left() + 6.5 * rem, rect.top() + 0.2 * rem),
+            rect.max - vec2(0.3 * rem, 0.2 * rem),
+        );
+        let (_, changed) = self.online_field(kit, id, field, text, hint, limit, false);
+        changed
     }
 
     fn lobby_footer(&mut self, kit: &mut Kit, rect: Rect, lobby: &MpLobby, acts: &mut Vec<Act>) {

@@ -921,8 +921,11 @@ pub fn run(asset_root: Option<String>) -> w2_ui::native::Result {
     let options = w2_ui::native::NativeOptions {
         viewport: ui::ViewportBuilder::default()
             .with_title("OpenCan")
-            .with_inner_size([960.0, 720.0])
-            .with_min_inner_size([480.0, 360.0]),
+            // The modern menu is laid out for a large window; below about
+            // 1000 points wide its text stops scaling down and crowds. The
+            // minimum keeps the classic 640×480 pages whole.
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([640.0, 480.0]),
         renderer: w2_ui::native::Renderer::Wgpu,
     };
     w2_ui::native::run_native(

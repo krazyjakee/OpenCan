@@ -1,5 +1,5 @@
 //! Dialogs over the browser: a refused player name, a room's password,
-//! Create room, a room's chat and players, and the servers and
+//! Host game, Create room, a room's chat and players, and the servers and
 //! local-network options.
 
 use super::*;
@@ -42,6 +42,9 @@ impl DesktopShell {
         } else {
             self.menu.online.name_draft = None;
             match self.menu.online.modal {
+                Some((Modal::HostGame(private), opened)) => {
+                    self.online_host_game(kit, screen, private, opened)
+                }
                 Some((Modal::CreateRoom, opened)) => self.online_create_room(kit, screen, opened),
                 Some((Modal::RoomChat, opened)) => self.online_room_chat(kit, screen, opened),
                 Some((Modal::Servers, opened)) => self.online_servers(kit, screen, opened),
@@ -178,6 +181,92 @@ impl DesktopShell {
         } else if leave.activated || back {
             self.mp_leave_room();
             kit.cue(Cue::Back);
+        }
+    }
+
+    /// Host game: an optional name and password, both changeable later in
+    /// the lobby (then Apply).
+    fn online_host_game(&mut self, kit: &mut Kit, screen: Rect, private: bool, opened: f64) {
+        let rem = kit.rem;
+        let title = match (self.mp_lan_tab(), private) {
+            (true, _) => "Host on your network",
+            (false, true) => "Host private game",
+            (false, false) => "Host game",
+        };
+        let inner = kit.modal_box(screen, vec2(34.0 * rem, 26.0 * rem), title, None, opened);
+        caption(kit, inner.min, "Game name");
+        let name = Rect::from_min_size(
+            inner.min + vec2(0.0, 1.5 * rem),
+            vec2(inner.width(), 2.8 * rem),
+        );
+        caption(
+            kit,
+            pos2(inner.left(), name.bottom() + 0.8 * rem),
+            "Password (optional)",
+        );
+        let password = Rect::from_min_size(
+            pos2(inner.left(), name.bottom() + 2.3 * rem),
+            vec2(inner.width(), 2.8 * rem),
+        );
+        let default_name = self.mp_default_game_name();
+        let (cancel, host) = dialog_buttons(inner, rem, (8.0 * rem, 8.0 * rem));
+        let (entered, cancel, host) = scoped(kit, |kit| {
+            self.online_field(
+                kit,
+                Id::new("online-game-name"),
+                name,
+                Text::NewGameName,
+                &default_name,
+                crate::network_discovery::MAX_LISTED_NAME,
+                false,
+            );
+            let (entered, _) = self.online_field(
+                kit,
+                Id::new("online-game-new-password"),
+                password,
+                Text::NewGamePassword,
+                "Leave empty for an open game",
+                w2_net::lobby::MAX_NAME_BYTES,
+                false,
+            );
+            let cancel = kit.button(
+                Id::new("online-game-cancel"),
+                cancel,
+                "Cancel",
+                ButtonStyle::Ghost,
+                true,
+            );
+            let host = kit.button(
+                Id::new("online-game-host"),
+                host,
+                "Host",
+                ButtonStyle::Primary,
+                !self.mp_busy(),
+            );
+            (entered, cancel, host)
+        });
+        refused(
+            kit,
+            &host,
+            "Just a moment",
+            "The lobby service is answering",
+        );
+        let back = self.online_take_back(kit);
+        if host.activated || (entered && !self.mp_busy()) {
+            let name = self.menu.online.new_game_name.clone();
+            let password = self.menu.online.new_game_password.clone();
+            self.mp_host(private, &name, &password);
+            if self.mp_phase() == MpPhase::Menu {
+                kit.cue(Cue::Denied);
+                let message = self.mp_message().to_owned();
+                kit.toast("Game not created", &message);
+            } else {
+                self.menu.online.new_game_name.clear();
+                self.menu.online.new_game_password.clear();
+                self.menu.online.modal = None;
+            }
+        } else if cancel.activated || back {
+            self.online_close(kit);
         }
     }
 

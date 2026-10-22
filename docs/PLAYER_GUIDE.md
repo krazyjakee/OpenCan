@@ -279,6 +279,13 @@ each action, appear in the speech bubble.
   Settings, players' own teams, passwords and spectators (Having a Look) are
   kept. The red arrow leaves the game.
 
+On the modern **Online** screen, **Host game** asks for an optional game name
+and password. The games list shows each game's host and how many are
+watching. In the lobby the host can rename the game or change its password,
+then press **Apply**; the Options and Weapons rows open the Play setup, whose
+changes also wait for Apply. Victories Required is unavailable online: each
+network match is a single round.
+
 Players chat in the lobby and, during a match, in the chat box opened with
 backtick. Chat supports the original `/me`, `/msg` and F-key private messages.
 

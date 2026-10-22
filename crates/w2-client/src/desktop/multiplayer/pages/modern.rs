@@ -52,6 +52,9 @@ pub(in crate::desktop) struct MpGame {
     /// Why it cannot be joined: closed door or another game version.
     pub blocked: Option<&'static str>,
     pub target: JoinTarget,
+    /// The hosting player and how many members watch, when known.
+    pub host: Option<String>,
+    pub watchers: Option<u8>,
 }
 
 /// One room listed by the lobby service.
@@ -78,6 +81,8 @@ pub(in crate::desktop) struct MpSettings {
     pub teams_allowed: u8,
     pub teams_per_player: u8,
     pub password: Option<String>,
+    /// The game's listed name; `None` for the default.
+    pub name: Option<String>,
 }
 
 /// One team position of the shared Setup.
@@ -90,6 +95,8 @@ pub(in crate::desktop) struct MpSlot {
 /// Everything the game lobby shows.
 pub(in crate::desktop) struct MpLobby {
     pub host: bool,
+    /// The applied game name (the host's choice or the default).
+    pub game_name: String,
     pub local: PeerId,
     pub members: Vec<Member>,
     pub slots: Vec<MpSlot>,
@@ -157,6 +164,11 @@ impl DesktopShell {
 
     pub(in crate::desktop) fn mp_message(&self) -> &str {
         &self.multiplayer.message
+    }
+
+    /// The name a game this player hosts is listed under by default.
+    pub(in crate::desktop) fn mp_default_game_name(&self) -> String {
+        room::default_game_name(&self.multiplayer.name)
     }
 
     pub(in crate::desktop) fn mp_named(&self) -> bool {
@@ -281,11 +293,14 @@ impl DesktopShell {
                         protected: advert.protected,
                         blocked: blocked(!advert.open, compatible),
                         target: JoinTarget::Address(listing.join_address()),
+                        host: None,
+                        watchers: None,
                     }
                 })
                 .collect();
         }
         if let Some(room) = &self.multiplayer.room {
+            let members = room.members();
             return room
                 .games()
                 .iter()
@@ -295,6 +310,12 @@ impl DesktopShell {
                     protected: game.protected,
                     blocked: blocked(!game.open, true),
                     target: JoinTarget::Address(game.address.clone()),
+                    // A room game is announced by the member hosting it.
+                    host: members
+                        .iter()
+                        .find(|member| member.peer == game.host)
+                        .map(|member| member.name.clone()),
+                    watchers: None,
                 })
                 .collect();
         }
@@ -311,6 +332,8 @@ impl DesktopShell {
                     listing.compatible(w2_net::PROTOCOL_VERSION, NORMAL_NETWORK_RULES_VERSION),
                 ),
                 target: JoinTarget::Listing(listing.id.clone()),
+                host: listing.host.clone(),
+                watchers: listing.watchers,
             })
             .collect()
     }
@@ -370,10 +393,24 @@ impl DesktopShell {
 
     /// Host a game: on the Internet tab through the relay and listed
     /// (unless `private`), on the Local network tab directly on the port.
-    pub(in crate::desktop) fn mp_host(&mut self, private: bool) {
-        if let Err(error) = self.host_game(private) {
+    /// `name` and `password` may be empty for the default name and an open
+    /// game; both can be changed in the lobby later (then Apply).
+    pub(in crate::desktop) fn mp_host(&mut self, private: bool, name: &str, password: &str) {
+        let saved = std::mem::replace(
+            &mut self.multiplayer.create_password,
+            Some(password.to_owned()).filter(|password| !password.trim().is_empty()),
+        );
+        let hosted = self.host_game(private);
+        self.multiplayer.create_password = saved;
+        if let Err(error) = hosted {
             self.multiplayer.message = error;
+            return;
         }
+        let name = room::chosen_game_name(name, &self.multiplayer.name);
+        if let Phase::Lobby(Lobby::Host(host)) = &mut self.multiplayer.phase {
+            host.set_game_name(name);
+        }
+        self.refresh_advert();
     }
 
     pub(in crate::desktop) fn mp_room(&self) -> Option<MpRoom> {
@@ -475,17 +512,23 @@ impl DesktopShell {
                 .multiplayer
                 .staged
                 .clone()
-                .unwrap_or(room::RoomSettings {
-                    teams_allowed: self.multiplayer.teams_allowed,
-                    teams_per_player: host.policy().teams_per_player,
-                    password: host.password().map(str::to_owned),
-                });
+                .unwrap_or_else(|| room::committed(host, self.multiplayer.teams_allowed));
             MpSettings {
                 teams_allowed: shown.teams_allowed,
                 teams_per_player: shown.teams_per_player,
                 password: shown.password,
+                name: shown.name,
             }
         });
+        let game_name = match self.hosting() {
+            Some(host) => room::game_name(host, &self.multiplayer.name),
+            None => room::default_game_name(
+                view.members
+                    .iter()
+                    .find(|member| member.peer == HOST_PEER)
+                    .map_or("Host", |member| member.name.as_str()),
+            ),
+        };
         let slots = view
             .slots
             .iter()
@@ -497,6 +540,7 @@ impl DesktopShell {
             .collect();
         Some(MpLobby {
             host: view.host,
+            game_name,
             local: view.local,
             members: view.members,
             slots,
@@ -656,12 +700,11 @@ impl DesktopShell {
             password: settings
                 .password
                 .filter(|password| !password.trim().is_empty()),
+            name: settings
+                .name
+                .and_then(|name| room::chosen_game_name(&name, &self.multiplayer.name)),
         };
-        let committed = room::RoomSettings {
-            teams_allowed: self.multiplayer.teams_allowed,
-            teams_per_player: host.policy().teams_per_player,
-            password: host.password().map(str::to_owned),
-        };
+        let committed = room::committed(host, self.multiplayer.teams_allowed);
         self.multiplayer.staged = (staged != committed).then_some(staged);
     }
 

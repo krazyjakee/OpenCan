@@ -245,6 +245,8 @@ impl DesktopShell {
                 capacity: w2_net::MAX_PEERS as u8,
                 protected: host.policy().protected,
                 room: true,
+                host: self.multiplayer.name.trim().to_owned(),
+                watchers: None,
             },
             open: true,
         };
