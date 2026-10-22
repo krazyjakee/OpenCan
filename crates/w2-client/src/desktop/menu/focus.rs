@@ -29,6 +29,20 @@ pub enum Device {
     PlayStation,
 }
 
+impl Device {
+    /// The prompt set for a pad; pads without their own set use Xbox's.
+    pub fn pad(kind: w2_platform::controller::PadKind) -> Self {
+        match kind {
+            w2_platform::controller::PadKind::Xbox => Self::Xbox,
+            w2_platform::controller::PadKind::PlayStation => Self::PlayStation,
+        }
+    }
+
+    pub fn is_pad(self) -> bool {
+        matches!(self, Self::Xbox | Self::PlayStation)
+    }
+}
+
 /// What the player asked for this frame, after focus movement.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Actions {

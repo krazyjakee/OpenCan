@@ -111,6 +111,14 @@ impl DesktopShell {
 }
 
 impl DesktopShell {
+    /// The button labels on pad `id`, for the menu's prompts.
+    fn pad_kind(&self, id: usize) -> w2_platform::controller::PadKind {
+        self.controller
+            .as_ref()
+            .map(|controller| controller.pad_kind(id))
+            .unwrap_or_default()
+    }
+
     /// The modern menu's extra pad buttons, as the keys its prompts name:
     /// shoulders switch tabs (Q/E), West is the context action (X), North and
     /// Start are the menu button (F1).
@@ -121,17 +129,21 @@ impl DesktopShell {
     ) {
         use w2_platform::controller::{GameButton, GamepadEvent};
         let GamepadEvent::Button {
+            id,
             button,
             pressed: true,
-            ..
         } = event
         else {
-            if matches!(event, GamepadEvent::Axis { value, .. } if value.abs() >= 0.5) {
-                self.menu.note_pad(menu::PAD);
+            if let GamepadEvent::Axis { id, value, .. } = event
+                && value.abs() >= 0.5
+            {
+                let kind = self.pad_kind(id);
+                self.menu.note_pad(kind);
             }
             return;
         };
-        self.menu.note_pad(menu::PAD);
+        let kind = self.pad_kind(id);
+        self.menu.note_pad(kind);
         let key = match button {
             GameButton::LeftShoulder => ui::Key::Q,
             GameButton::RightShoulder => ui::Key::E,

@@ -32,9 +32,6 @@ mod workshop;
 
 use focus::{Device, Nav};
 
-/// Pads are shown with Xbox glyphs; the platform layer does not name the pad.
-pub(super) const PAD: Device = Device::Xbox;
-
 /// The menu plays this music track while it is open.
 const MENU_TRACK: u8 = 3;
 use widgets::{Action, Anim, Cue, Kit, Toast};
@@ -320,9 +317,9 @@ impl MenuUi {
         self.core.cues.push(Cue::Back);
     }
 
-    /// The pad was used for menu input.
-    pub fn note_pad(&mut self, device: Device) {
-        self.core.nav.note_pad(device);
+    /// The pad was used for menu input; prompts take its button labels.
+    pub fn note_pad(&mut self, kind: w2_platform::controller::PadKind) {
+        self.core.nav.note_pad(Device::pad(kind));
     }
 
     /// Seconds since the current screen opened, eased 0..1 over `span`.
@@ -510,14 +507,51 @@ impl DesktopShell {
         core.cues = cues;
         self.menu.core = core;
         self.menu.apply_requests();
+        let mut boom = 0.0f32;
         for event in self.menu.diorama.take_events() {
             match event {
-                diorama::DioramaEvent::Boom { .. } => self.menu.core.cues.push(Cue::Boom),
+                diorama::DioramaEvent::Boom { strength } => {
+                    self.menu.core.cues.push(Cue::Boom);
+                    boom = boom.max(strength);
+                }
             }
         }
+        self.menu_rumble(boom);
         self.play_menu_cues();
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
         true
+    }
+
+    /// One short, light pulse a frame for the strongest thing that happened,
+    /// only while a pad drives the menu (mouse hovers must not buzz it).
+    fn menu_rumble(&mut self, boom: f32) {
+        if !self.menu.rumble || !self.menu.core.nav.device.is_pad() {
+            return;
+        }
+        let Some(pad) = self.controller_router.active_pad() else {
+            return;
+        };
+        // (strength 0..1, milliseconds); explosions scale with their size.
+        let pulse = |cue: &Cue| match cue {
+            Cue::Move => Some((0.12, 40)),
+            Cue::Adjust | Cue::Toggle => Some((0.18, 50)),
+            Cue::Tab => Some((0.25, 70)),
+            Cue::Start => Some((0.6, 300)),
+            _ => None,
+        };
+        let strongest = self
+            .menu
+            .core
+            .cues
+            .iter()
+            .filter_map(pulse)
+            .chain((boom > 0.0).then_some((0.4 * boom.min(1.5), 180)))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some((strength, duration)), Some(controller)) =
+            (strongest, self.controller.as_mut())
+        {
+            controller.rumble(pad, strength, duration);
+        }
     }
 
     fn play_menu_cues(&mut self) {
