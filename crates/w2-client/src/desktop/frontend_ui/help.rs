@@ -13,7 +13,7 @@ pub(super) struct HelpPanel {
 }
 
 impl DesktopShell {
-    pub(in crate::desktop) fn open_frontend_help(&mut self, ctx: &ui::Context) {
+    pub(super) fn open_frontend_help(&mut self, ctx: &ui::Context) {
         self.menu_panel.help.open = true;
         self.menu_panel.help.caller = ctx.memory(|memory| memory.focused());
     }

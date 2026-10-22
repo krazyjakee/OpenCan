@@ -1,4 +1,4 @@
-//! Home: six cards over the battlefield, quick games, Quit, Help, Credits.
+//! Home: six cards over the battlefield, Quit and Credits.
 
 use super::*;
 use theme::{Fill, TextStyle};
@@ -143,42 +143,13 @@ impl DesktopShell {
             }
         }
 
-        // Quick games and the footer.
-        let row = base + 1.6 * rem;
-        let quick = vec2(10.0 * rem, 2.8 * rem);
-        let one = Rect::from_min_size(pos2(area.left(), row), quick);
-        let two = Rect::from_min_size(pos2(one.right() + 0.8 * rem, row), quick);
-        let quick_one = kit.button(
-            Id::new("menu-hub-quick-1"),
-            one,
-            "Quick 1 Player",
-            ButtonStyle::Primary,
-            true,
-        );
-        let quick_two = kit.button(
-            Id::new("menu-hub-quick-2"),
-            two,
-            "Quick 2 Player",
-            ButtonStyle::Primary,
-            true,
-        );
-        let footer = one.bottom() + 1.2 * rem;
+        // Footer: Quit and Credits.
+        let footer = base + 1.6 * rem;
         let door = Rect::from_min_size(pos2(area.left(), footer), vec2(8.0 * rem, 4.0 * rem));
         let quit = self.hub_door(kit, door);
-        let help = Rect::from_min_size(
-            pos2(door.right() + 0.8 * rem, footer + 0.6 * rem),
-            vec2(5.0 * rem, 2.6 * rem),
-        );
         let credits = Rect::from_min_size(
-            pos2(help.right() + 0.8 * rem, help.top()),
+            pos2(door.right() + 0.8 * rem, footer + 0.6 * rem),
             vec2(6.2 * rem, 2.6 * rem),
-        );
-        let help = kit.button(
-            Id::new("menu-hub-help"),
-            help,
-            "Help",
-            ButtonStyle::Ghost,
-            true,
         );
         let credits = kit.button(
             Id::new("menu-hub-credits"),
@@ -196,18 +167,8 @@ impl DesktopShell {
             self.menu.audio.say(&mut self.audio, card.line);
             self.menu_open(kit, card.screen);
         }
-        if quick_one.activated {
-            self.open_quick_game(super::team_editor::ai_games::QuickTeams::HumanComputer);
-        }
-        if quick_two.activated {
-            self.open_quick_game(super::team_editor::ai_games::QuickTeams::Humans);
-        }
         if quit {
             self.menu.request(Request::Open(Dialog::Quit));
-        }
-        if help.activated {
-            let ctx = kit.ui.ctx().clone();
-            self.open_frontend_help(&ctx);
         }
         if credits.activated {
             self.menu.request(Request::Open(Dialog::Credits));
