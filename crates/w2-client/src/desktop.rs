@@ -43,10 +43,7 @@ mod preferences;
 mod scene_preview;
 mod setup_ui;
 use data_source::native_data_candidates;
-use preferences::{
-    audio_channel_label, canonical_user_location, native_audio_preferences_store,
-    native_preview_preferences_store,
-};
+use preferences::{audio_channel_label, canonical_user_location, native_preview_preferences_store};
 
 mod controller_input;
 pub use controller_input::gameplay::{Control, GameInput, InputCommand, InputContext, Shortcut};
@@ -349,50 +346,11 @@ impl DesktopShell {
     pub fn new(asset_root: Option<String>) -> Self {
         let explicit = asset_root.is_some();
         let mut result = Self::with_preferences(asset_root, native_preview_preferences_store());
-        result.configure_audio_preferences(native_audio_preferences_store());
+        result.configure_user_storage(
+            native_preview_preferences_store()
+                .map(|store| store.map(|store| store.directory().to_path_buf())),
+        );
         result.request_automatic_audio();
-        result.configure_original_cd_preferences(
-            native_preview_preferences_store()
-                .map(|store| store.map(|store| store.directory().to_path_buf())),
-        );
-        result.configure_original_video_preferences(native_preview_preferences_store().and_then(
-            |store| {
-                store
-                    .map(|store| {
-                        frontend_ui::VideoDetailStore::new(store.directory().to_path_buf())
-                    })
-                    .transpose()
-            },
-        ));
-        result.configure_display_preferences(native_preview_preferences_store().and_then(
-            |store| {
-                store
-                    .map(|store| frontend_ui::DisplayStore::new(store.directory().to_path_buf()))
-                    .transpose()
-            },
-        ));
-        result.configure_comfort(native_preview_preferences_store().and_then(|store| {
-            store
-                .map(|store| comfort::ComfortStore::new(store.directory().to_path_buf()))
-                .transpose()
-        }));
-        // The modern menu's own choices (menu size, live background, …).
-        result.configure_menu_preferences(
-            native_preview_preferences_store()
-                .map(|store| store.map(|store| store.directory().to_path_buf())),
-        );
-        result.configure_multiplayer(native_preview_preferences_store().and_then(|store| {
-            store
-                .map(|store| multiplayer::MultiplayerStore::new(store.directory().to_path_buf()))
-                .transpose()
-        }));
-        result.data_root_store =
-            native_preview_preferences_store()
-                .ok()
-                .flatten()
-                .and_then(|store| {
-                    data_root_store::DataRootStore::new(store.directory().to_path_buf()).ok()
-                });
         if !explicit {
             let mut roots = native_data_candidates();
             // The folder accepted last time is checked first.
@@ -411,6 +369,38 @@ impl DesktopShell {
             }
         }
         result
+    }
+
+    /// Load every choice saved in the user settings `directory`: audio,
+    /// music order, detail, display, comfort, the menu's own choices,
+    /// online identity and the game-data folder.
+    fn configure_user_storage(&mut self, directory: Result<Option<PathBuf>, String>) {
+        fn stores<T>(
+            directory: &Result<Option<PathBuf>, String>,
+            make: impl FnOnce(PathBuf) -> Result<T, String>,
+        ) -> Result<Option<T>, String> {
+            directory
+                .clone()
+                .and_then(|directory| directory.map(make).transpose())
+        }
+        self.configure_audio_preferences(stores(&directory, |directory| {
+            AudioSettingsStore::new(directory.join("audio-settings.bin"))
+                .map_err(|error| error.to_string())
+        }));
+        self.configure_original_cd_preferences(directory.clone());
+        self.configure_original_video_preferences(stores(
+            &directory,
+            frontend_ui::VideoDetailStore::new,
+        ));
+        self.configure_display_preferences(stores(&directory, frontend_ui::DisplayStore::new));
+        self.configure_comfort(stores(&directory, comfort::ComfortStore::new));
+        // The modern menu's own choices (menu size, live background, …).
+        self.configure_menu_preferences(directory.clone());
+        self.configure_multiplayer(stores(&directory, multiplayer::MultiplayerStore::new));
+        self.data_root_store = directory
+            .ok()
+            .flatten()
+            .and_then(|directory| data_root_store::DataRootStore::new(directory).ok());
     }
 
     fn with_preferences(

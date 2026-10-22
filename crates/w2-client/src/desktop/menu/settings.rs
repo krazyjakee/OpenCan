@@ -394,3 +394,6 @@ pub(super) fn fitted(kit: &Kit, rect: Rect, text: &str, size: f32, style: TextSt
     let size = theme::fit_size(painter.ctx(), text, size, rect.width(), style);
     theme::text_in(&painter, rect, vec2(align, 0.5), text, size, style);
 }
+
+#[cfg(test)]
+mod restart_tests;

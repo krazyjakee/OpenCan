@@ -609,15 +609,6 @@ pub(super) fn audio_channel_label(channel: AudioChannel) -> &'static str {
     }
 }
 
-pub(super) fn native_audio_preferences_store() -> Result<Option<AudioSettingsStore>, String> {
-    let Some(preview) = native_preview_preferences_store()? else {
-        return Ok(None);
-    };
-    AudioSettingsStore::new(preview.directory().join("audio-settings.bin"))
-        .map(Some)
-        .string_err()
-}
-
 pub(super) fn native_preview_preferences_store() -> Result<Option<PreviewPreferencesStore>, String>
 {
     #[cfg(target_os = "linux")]
