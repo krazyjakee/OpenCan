@@ -42,19 +42,26 @@ impl TextureManager {
             if let Some(target) = t.images.get_mut(&id) {
                 // Partial writes are rare explicit RGBA edits. Indexed owners
                 // replace their immutable index plane as one checked image.
-                let source = image.to_color_image();
-                let mut expanded = target.to_color_image();
+                // An RGBA target is patched in place, without copying it.
+                let bounds = target.size();
                 if x.checked_add(size[0])
-                    .is_some_and(|right| right <= expanded.size[0])
+                    .is_some_and(|right| right <= bounds[0])
                     && y.checked_add(size[1])
-                        .is_some_and(|bottom| bottom <= expanded.size[1])
+                        .is_some_and(|bottom| bottom <= bounds[1])
                 {
+                    let source = image.to_color_image();
+                    if let ImageData::Indexed(_) = target {
+                        *target = target.to_color_image().into();
+                    }
+                    let ImageData::Color(expanded) = target else {
+                        unreachable!("the target was just expanded to RGBA");
+                    };
+                    let expanded = Arc::make_mut(expanded);
                     for row in 0..size[1] {
                         let dst = (y + row) * expanded.size[0] + x;
                         expanded.pixels[dst..dst + size[0]]
                             .copy_from_slice(&source.pixels[row * size[0]..(row + 1) * size[0]]);
                     }
-                    *target = expanded.into();
                 }
             }
         } else {

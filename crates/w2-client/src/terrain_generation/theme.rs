@@ -238,3 +238,22 @@ pub(super) fn load_theme(
     checkpoint()?;
     Ok((theme, digest))
 }
+
+/// The theme's tiled land texture, `text.img`, in its own palette colours:
+/// the colours generation gives solid pixels before grass and objects.
+pub(super) fn land_texture(source: &dyn AssetSource, theme_path: &str) -> Result<Vec<u8>, String> {
+    w2_assets::AssetPath::parse(theme_path).string_err()?;
+    let path = format!("{}/Level.dir", theme_path.trim_end_matches(['\\', '/']));
+    let asset = source.read(&path).string_err()?;
+    if asset.bytes.len() > crate::source::SHELL_READ_BYTES {
+        return Err("Terrain theme archive exceeds 16 MiB.".to_owned());
+    }
+    let directory = Directory::parse(&asset.bytes).string_err()?;
+    let record = ImageRecord::parse(entry(&directory, "text.img")?).string_err()?;
+    if record.width != 256 || record.height != 256 {
+        return Err("Terrain theme land texture must be 256 × 256.".to_owned());
+    }
+    Ok(crate::indexed_preview::decode_indexed_preview(&record)
+        .string_err()?
+        .rgba)
+}

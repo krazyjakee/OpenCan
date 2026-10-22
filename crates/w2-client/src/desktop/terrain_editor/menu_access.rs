@@ -257,7 +257,8 @@ impl DesktopShell {
     }
 
     /// The canvas picture: the complete landscape while it matches the
-    /// drawing, else the drawing itself (white solid, dark empty).
+    /// drawing, else the drawing textured in its theme, else the drawing
+    /// itself (white solid, dark empty).
     pub(in crate::desktop) fn menu_terrain_canvas(
         &mut self,
         ctx: &ui::Context,
@@ -270,7 +271,12 @@ impl DesktopShell {
                 .as_ref()
                 .is_some_and(|bytes| Arc::ptr_eq(bytes, document.landscape()));
         if complete && let Some(texture) = &self.terrain_panel.color_texture {
-            return Some((texture.id(), texture.size_vec2()));
+            let shown = (texture.id(), texture.size_vec2());
+            self.note_complete_terrain();
+            return Some(shown);
+        }
+        if let Some(live) = self.live_terrain_canvas(ctx) {
+            return Some(live);
         }
         if !self.refresh_terrain_drawing_texture(ctx) {
             return None;
