@@ -51,7 +51,9 @@ fn page_for(
 ) -> Option<Page> {
     match view {
         View::Results if mission => Some(Page::Mission),
-        View::Results => round.filter(|owner| classic != Some(*owner)).map(Page::Round),
+        View::Results => round
+            .filter(|owner| classic != Some(*owner))
+            .map(Page::Round),
         View::Multiplayer if between_rounds => Some(Page::Rounds),
         _ => None,
     }
@@ -87,10 +89,10 @@ fn standings(
 
 fn headline(teams: &[HudTeam], outcome: HotseatOutcome) -> String {
     match outcome {
-        HotseatOutcome::Winner(id) => teams
-            .iter()
-            .find(|team| team.id == id)
-            .map_or_else(|| "Victory!".to_owned(), |team| format!("{} wins!", team.name)),
+        HotseatOutcome::Winner(id) => teams.iter().find(|team| team.id == id).map_or_else(
+            || "Victory!".to_owned(),
+            |team| format!("{} wins!", team.name),
+        ),
         HotseatOutcome::Draw => "It's a draw".to_owned(),
     }
 }
@@ -152,7 +154,14 @@ fn text_height(painter: &ui::Painter, text: &str, size: f32, width: f32) -> f32 
 /// A title on one line, shrunk to fit.
 fn title_line(painter: &ui::Painter, rect: Rect, align: f32, text: &str, size: f32) {
     let size = theme::fit_size(painter.ctx(), text, size, rect.width(), TextStyle::Title);
-    theme::text_in(painter, rect, vec2(align, 0.5), text, size, TextStyle::Title);
+    theme::text_in(
+        painter,
+        rect,
+        vec2(align, 0.5),
+        text,
+        size,
+        TextStyle::Title,
+    );
 }
 
 impl DesktopShell {
@@ -164,13 +173,13 @@ impl DesktopShell {
         {
             return None;
         }
-        let round = self
-            .results_round()
-            .zip(self.shell.app().session())
-            .map(|((_, result), session)| ResultsOwner {
-                session: session.id(),
-                report: result.report,
-            });
+        let round =
+            self.results_round()
+                .zip(self.shell.app().session())
+                .map(|((_, result), session)| ResultsOwner {
+                    session: session.id(),
+                    report: result.report,
+                });
         page_for(
             self.shell.view(),
             round,
@@ -242,7 +251,11 @@ impl DesktopShell {
         };
         let ctx = kit.ui.ctx().clone();
         let progress = match_ui::results_progress(&ctx, &view);
-        let rows = standings(&hud.teams, result.outcome, series.and_then(RoundSeries::progress));
+        let rows = standings(
+            &hud.teams,
+            result.outcome,
+            series.and_then(RoundSeries::progress),
+        );
         let series_text = series.and_then(|series| series_line(series, &hud.teams));
         let round = series.map_or(0, |series| series.rounds().len());
         let message = self.hotseat.message.clone();
@@ -294,9 +307,9 @@ impl DesktopShell {
         let pad = vec2(1.4 * rem, 1.3 * rem);
         let inner_width = column.width() - 2.0 * pad.x;
         let row_gap = 0.6 * rem;
-        let status_height = status
-            .as_ref()
-            .map_or(0.0, |(text, _)| text_height(&painter, text, 0.8 * rem, inner_width) + row_gap);
+        let status_height = status.as_ref().map_or(0.0, |(text, _)| {
+            text_height(&painter, text, 0.8 * rem, inner_width) + row_gap
+        });
         let continue_height = if network {
             0.0
         } else {
@@ -347,7 +360,11 @@ impl DesktopShell {
                 command = Some(ResultsCommand::Continue(RematchSeed::ReuseResolved));
             }
             y += 2.8 * rem + row_gap;
-            kit.kicker(pos2(inner.left(), y), "Rematch with a seed", theme::INK_SOFT);
+            kit.kicker(
+                pos2(inner.left(), y),
+                "Rematch with a seed",
+                theme::INK_SOFT,
+            );
             y += 1.1 * rem + row_gap;
             let use_width = 6.0 * rem;
             let field = Rect::from_min_size(
@@ -532,7 +549,11 @@ impl DesktopShell {
             + body_height
             + gap
             + code.as_ref().map_or(0.0, |_| 3.6 * rem + gap)
-            + if status.is_empty() { 0.0 } else { status_height + gap }
+            + if status.is_empty() {
+                0.0
+            } else {
+                status_height + gap
+            }
             + if retry_save { 2.6 * rem + gap } else { 0.0 }
             + 3.4 * rem
             + if next.is_some() { gap + 2.6 * rem } else { 0.0 };
@@ -670,7 +691,10 @@ impl DesktopShell {
             kit.nav.actions.back = false;
             leave = true;
         }
-        self.menu.prompts = Some(vec![(Action::Confirm, "Select"), (Action::Back, "Missions")]);
+        self.menu.prompts = Some(vec![
+            (Action::Confirm, "Select"),
+            (Action::Back, "Missions"),
+        ]);
         if primary.activated {
             kit.cue(Cue::Confirm);
             self.menu_mission_continue();
@@ -763,10 +787,7 @@ impl DesktopShell {
         let content = kit.panel(rect, Some("Chat"), 67);
         let row = 2.6 * rem;
         let entry = Rect::from_min_max(pos2(content.left(), content.bottom() - row), content.max);
-        let log = Rect::from_min_max(
-            content.min,
-            pos2(content.right(), entry.top() - 0.5 * rem),
-        );
+        let log = Rect::from_min_max(content.min, pos2(content.right(), entry.top() - 0.5 * rem));
         let painter = kit.painter();
         theme::rounded(
             &painter,
@@ -789,9 +810,17 @@ impl DesktopShell {
             let clipped = painter.with_clip_rect(inner);
             let mut y = inner.bottom();
             for line in lobby.chat.iter().rev() {
-                let ink = if line.own { theme::INK_SOFT } else { theme::INK };
-                let galley =
-                    clipped.layout(line.lobby.clone(), theme::body(0.8 * rem), ink, inner.width());
+                let ink = if line.own {
+                    theme::INK_SOFT
+                } else {
+                    theme::INK
+                };
+                let galley = clipped.layout(
+                    line.lobby.clone(),
+                    theme::body(0.8 * rem),
+                    ink,
+                    inner.width(),
+                );
                 y -= galley.size().y + 0.15 * rem;
                 clipped.galley(pos2(inner.left(), y), galley, ink);
                 if y < inner.top() {
@@ -856,7 +885,11 @@ impl DesktopShell {
             )
             .activated
         {
-            acts.push(if lobby.starting { Act::Leave } else { Act::AskLeave });
+            acts.push(if lobby.starting {
+                Act::Leave
+            } else {
+                Act::AskLeave
+            });
         }
         let go_id = Id::new("menu-rounds-go");
         let ready_id = Id::new("menu-rounds-ready");
@@ -869,7 +902,12 @@ impl DesktopShell {
                 enabled && lobby.blocker.is_none() && !lobby.pending,
             );
             if lobby.pending {
-                refused(kit, &go, "Apply your changes first", Some("Everyone confirms them again"));
+                refused(
+                    kit,
+                    &go,
+                    "Apply your changes first",
+                    Some("Everyone confirms them again"),
+                );
             } else {
                 refused(kit, &go, "Not ready to start", lobby.blocker.as_deref());
             }
@@ -1096,7 +1134,8 @@ fn round_report(
                 &painter,
                 cell(wins_right),
                 vec2(1.0, 0.5),
-                &row.wins.map_or_else(|| "—".to_owned(), |wins| wins.to_string()),
+                &row.wins
+                    .map_or_else(|| "—".to_owned(), |wins| wins.to_string()),
                 1.15 * rem,
                 TextStyle::DisplayPlain(theme::CRIMSON_DEEP),
             );
@@ -1298,11 +1337,18 @@ mod tests {
             wins: 1,
         }];
         // The report names the engine's winner, never the healthiest team.
-        let rows = standings(&teams, HotseatOutcome::Winner(TeamId(1)), Some(&progress[..]));
+        let rows = standings(
+            &teams,
+            HotseatOutcome::Winner(TeamId(1)),
+            Some(&progress[..]),
+        );
         assert!(rows[0].winner && !rows[1].winner);
         assert_eq!(rows[0].wins, Some(1));
         assert_eq!(rows[1].wins, None);
-        assert_eq!(headline(&teams, HotseatOutcome::Winner(TeamId(1))), "Reds wins!");
+        assert_eq!(
+            headline(&teams, HotseatOutcome::Winner(TeamId(1))),
+            "Reds wins!"
+        );
         let draw = standings(&teams, HotseatOutcome::Draw, None);
         assert!(draw.iter().all(|row| !row.winner && row.wins.is_none()));
     }

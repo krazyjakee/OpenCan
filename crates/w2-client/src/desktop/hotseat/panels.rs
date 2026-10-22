@@ -814,7 +814,11 @@ impl DesktopShell {
 
     /// The completed round Results shows, unless the match faulted.
     pub(in crate::desktop) fn results_round(&self) -> Option<(&HotseatHud, &HotseatResult)> {
-        let active = self.hotseat.active.as_ref().filter(|active| !active.faulted)?;
+        let active = self
+            .hotseat
+            .active
+            .as_ref()
+            .filter(|active| !active.faulted)?;
         Some((&active.hud, active.result.as_ref()?))
     }
 

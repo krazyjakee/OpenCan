@@ -9,6 +9,11 @@ use std::sync::{Arc, mpsc};
 const TABS: [&str; 3] = ["Random", "Classic", "Missions"];
 
 /// The open browser.
+/// A tile being prepared: (tab, tile) and the landscape it replaces.
+type Waiting = (usize, usize, Option<Arc<[u8]>>);
+/// A preview texture and its size, per tile; `None` until drawn.
+type Previews = Vec<Option<(ui::TextureHandle, Vec2)>>;
+
 pub(super) struct Browser {
     tab: usize,
     opened: f64,
@@ -16,13 +21,13 @@ pub(super) struct Browser {
     /// Back returns to Play.
     from_play: bool,
     /// The tile being prepared (tab, tile) and the landscape it replaces.
-    waiting: Option<(usize, usize, Option<Arc<[u8]>>)>,
+    waiting: Option<Waiting>,
     /// The chosen terrain is being adopted for Setup.
     applying: Option<(usize, usize)>,
     /// The chooser cards were asked for this visit.
     asked: bool,
     /// Classic previews, for one set of original choices.
-    classic: Option<([u8; 32], Vec<Option<(ui::TextureHandle, Vec2)>>)>,
+    classic: Option<([u8; 32], Previews)>,
 }
 
 impl Browser {
@@ -214,24 +219,26 @@ impl DesktopShell {
         }];
         match self.menu_terrain_family(ctx) {
             Some(cards) => {
-                tiles.extend(cards.into_iter().enumerate().map(|(index, card)| Tile {
-                    art: card
-                        .texture
-                        .map_or(Art::Blank, |(id, size)| Art::Texture(id, size)),
-                    label: card.label.unwrap_or_else(|| {
-                        if index == 0 {
-                            "Current terrain".to_owned()
+                tiles.extend(cards.into_iter().enumerate().map(|(index, card)| {
+                    Tile {
+                        art: card
+                            .texture
+                            .map_or(Art::Blank, |(id, size)| Art::Texture(id, size)),
+                        label: card.label.unwrap_or_else(|| {
+                            if index == 0 {
+                                "Current terrain".to_owned()
+                            } else {
+                                format!("Variation {index}")
+                            }
+                        }),
+                        sub: if card.drawn {
+                            format!("{} · drawn", kind_label(card.kind))
                         } else {
-                            format!("Variation {index}")
-                        }
-                    }),
-                    sub: if card.drawn {
-                        format!("{} · drawn", kind_label(card.kind))
-                    } else {
-                        format!("{} · {}", kind_label(card.kind), card.code)
-                    },
-                    current: index == 0,
-                    enabled: !view.busy,
+                            format!("{} · {}", kind_label(card.kind), card.code)
+                        },
+                        current: index == 0,
+                        enabled: !view.busy,
+                    }
                 }));
             }
             None if !view.busy && !browser.asked => {
@@ -259,7 +266,11 @@ impl DesktopShell {
                 enabled: !view.busy,
             }];
         };
-        if browser.classic.as_ref().is_none_or(|(seen, _)| *seen != identity) {
+        if browser
+            .classic
+            .as_ref()
+            .is_none_or(|(seen, _)| *seen != identity)
+        {
             let max_side = ctx.input(|input| input.max_texture_side);
             let textures = choices
                 .iter()
@@ -360,9 +371,9 @@ impl DesktopShell {
                     TerrainKind::Open
                 };
                 Tile {
-                    art: texture
-                        .as_ref()
-                        .map_or(Art::Blank, |(texture, size)| Art::Texture(texture.id(), *size)),
+                    art: texture.as_ref().map_or(Art::Blank, |(texture, size)| {
+                        Art::Texture(texture.id(), *size)
+                    }),
                     label: format!("Mission {}", terrain.mission),
                     sub: if terrain.request.drawing.is_some() {
                         format!("{} · drawn", kind_label(kind))
@@ -523,7 +534,10 @@ fn terrain_grid(
         width * columns as f32 + gap * (columns - 1) as f32,
         height * rows as f32 + gap * (rows - 1) as f32,
     );
-    let origin = pos2(grid.center().x - block.x / 2.0, grid.top() + ((grid.height() - block.y) / 2.0).max(0.0));
+    let origin = pos2(
+        grid.center().x - block.x / 2.0,
+        grid.top() + ((grid.height() - block.y) / 2.0).max(0.0),
+    );
     if let Some(current) = tiles.iter().position(|tile| tile.current) {
         kit.nav.prefer(id.with(current));
     }
@@ -594,7 +608,10 @@ fn terrain_tile(kit: &mut Kit, id: Id, rect: Rect, tile: &Tile, preparing: bool)
         painter.ctx().request_repaint();
     }
     if tile.current {
-        let badge = Rect::from_min_size(art.min + vec2(0.4 * rem, 0.4 * rem), vec2(5.0 * rem, 1.4 * rem));
+        let badge = Rect::from_min_size(
+            art.min + vec2(0.4 * rem, 0.4 * rem),
+            vec2(5.0 * rem, 1.4 * rem),
+        );
         theme::rounded(&painter, badge, 0.7 * rem, Fill::Solid(theme::CRIMSON));
         theme::text_in(
             &painter,

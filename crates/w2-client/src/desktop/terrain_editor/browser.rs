@@ -272,7 +272,11 @@ impl DesktopShell {
 
     /// Prepare complete terrain for one chooser card. The modern browser also
     /// passes an original start.dat choice the outer cards have since replaced.
-    pub(super) fn generate_start_card(&mut self, card: Result<FamilyCard, String>, from: StartCard) {
+    pub(super) fn generate_start_card(
+        &mut self,
+        card: Result<FamilyCard, String>,
+        from: StartCard,
+    ) {
         if self.worker.busy() {
             self.terrain_panel.message =
                 "Wait for the current terrain operation or cancel it first.".to_owned();

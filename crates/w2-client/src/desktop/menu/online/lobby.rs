@@ -943,7 +943,8 @@ impl DesktopShell {
                 vec2(column.width(), row),
             )
         };
-        let wide = |index: usize| Rect::from_min_size(cell(left, index).min, vec2(content.width(), row));
+        let wide =
+            |index: usize| Rect::from_min_size(cell(left, index).min, vec2(content.width(), row));
         let setup = lobby.setup.as_ref();
         let teams = lobby.slots.len().max(1);
         let worms = setup.map_or_else(|| "—".to_owned(), |setup| worms_per_team(setup, teams));
@@ -963,8 +964,12 @@ impl DesktopShell {
                 // The name and password are staged with the rest until Apply.
                 let name_id = Id::new("online-setting-name");
                 if self.menu.online.typing_was != Some(name_id) && !lobby.staged {
-                    self.menu.online.game_name =
-                        Some(settings.name.clone().unwrap_or_else(|| lobby.game_name.clone()));
+                    self.menu.online.game_name = Some(
+                        settings
+                            .name
+                            .clone()
+                            .unwrap_or_else(|| lobby.game_name.clone()),
+                    );
                 }
                 let default_name = self.mp_default_game_name();
                 if self.lobby_text_row(
@@ -1026,8 +1031,18 @@ impl DesktopShell {
                 // The schemes are the host's Play setup, shared on Apply;
                 // loading one needs that screen, so the rows open it.
                 for (column, id, label, kind) in [
-                    (left, "online-setting-options", "Options", SchemeKind::Options),
-                    (right, "online-setting-weapons", "Weapons", SchemeKind::Weapons),
+                    (
+                        left,
+                        "online-setting-options",
+                        "Options",
+                        SchemeKind::Options,
+                    ),
+                    (
+                        right,
+                        "online-setting-weapons",
+                        "Weapons",
+                        SchemeKind::Weapons,
+                    ),
                 ] {
                     let scheme = self.modern_scheme_label(kind);
                     if link_row(kit, Id::new(id), cell(column, 5), label, &scheme, enabled) {
@@ -1085,7 +1100,12 @@ impl DesktopShell {
         limit: usize,
     ) -> bool {
         let rem = kit.rem;
-        theme::rounded(&kit.painter(), rect, 0.5 * rem, Fill::Solid(theme::ink(0.08)));
+        theme::rounded(
+            &kit.painter(),
+            rect,
+            0.5 * rem,
+            Fill::Solid(theme::ink(0.08)),
+        );
         theme::text_in(
             &kit.painter(),
             rect.shrink2(vec2(0.6 * rem, 0.0)),

@@ -322,13 +322,27 @@ impl DesktopShell {
         }
         let theme_label = resource_label(&view.theme);
         let water_label = resource_label(&view.water);
-        if controls::select_box(kit, id.with("theme"), theme_rect, "Theme", &theme_label, !busy)
-            .activated
+        if controls::select_box(
+            kit,
+            id.with("theme"),
+            theme_rect,
+            "Theme",
+            &theme_label,
+            !busy,
+        )
+        .activated
         {
             action = Some(Act::Open(Picker::Theme));
         }
-        if controls::select_box(kit, id.with("water"), water_rect, "Water", &water_label, !busy)
-            .activated
+        if controls::select_box(
+            kit,
+            id.with("water"),
+            water_rect,
+            "Water",
+            &water_label,
+            !busy,
+        )
+        .activated
         {
             action = Some(Act::Open(Picker::Water));
         }
@@ -354,7 +368,13 @@ impl DesktopShell {
             live,
         );
         if kit
-            .button(id.with("load"), load_rect, "Load code", ButtonStyle::Ghost, !busy)
+            .button(
+                id.with("load"),
+                load_rect,
+                "Load code",
+                ButtonStyle::Ghost,
+                !busy,
+            )
             .activated
         {
             action = Some(Act::LoadCode);
@@ -384,7 +404,13 @@ impl DesktopShell {
             screen.square = shape == 1;
         }
         let size = screen.size;
-        let step = kit.stepper(id.with("size"), row.next(13.0 * rem), "Size", &size.to_string(), true);
+        let step = kit.stepper(
+            id.with("size"),
+            row.next(13.0 * rem),
+            "Size",
+            &size.to_string(),
+            true,
+        );
         if step != 0 {
             self.menu.workshop.terrain.size = step_size(size, step);
         }
@@ -394,7 +420,13 @@ impl DesktopShell {
             ("import", 10.0, "Import bitmap…", Act::Import),
         ] {
             if kit
-                .button(id.with(key), row.next(width * rem), label, ButtonStyle::Ghost, !busy)
+                .button(
+                    id.with(key),
+                    row.next(width * rem),
+                    label,
+                    ButtonStyle::Ghost,
+                    !busy,
+                )
                 .activated
             {
                 action = Some(act);
@@ -406,7 +438,10 @@ impl DesktopShell {
         // Saved terrain, Name, Save … Cancel, Use terrain.
         let mut row = Row::new(footer, gap);
         let saved_rect = row.next(11.0 * rem);
-        let saved_label = view.selected.clone().unwrap_or_else(|| "Saved terrain…".to_owned());
+        let saved_label = view
+            .selected
+            .clone()
+            .unwrap_or_else(|| "Saved terrain…".to_owned());
         let has_saved = view.saved.as_ref().is_some_and(|saved| !saved.is_empty());
         if controls::select_box(
             kit,
@@ -440,18 +475,31 @@ impl DesktopShell {
         );
         let can_save = view.ready && view.saved.is_some() && !busy;
         if kit
-            .button(id.with("save"), row.next(6.0 * rem), "Save", ButtonStyle::Ghost, can_save)
+            .button(
+                id.with("save"),
+                row.next(6.0 * rem),
+                "Save",
+                ButtonStyle::Ghost,
+                can_save,
+            )
             .activated
         {
             action = Some(Act::Save);
         }
-        let use_rect = Rect::from_min_max(pos2(footer.right() - 9.5 * rem, footer.top()), footer.max);
+        let use_rect =
+            Rect::from_min_max(pos2(footer.right() - 9.5 * rem, footer.top()), footer.max);
         let cancel_rect = Rect::from_min_size(
             pos2(use_rect.left() - gap - 7.0 * rem, footer.top()),
             vec2(7.0 * rem, footer.height()),
         );
         if kit
-            .button(id.with("cancel"), cancel_rect, "Cancel", ButtonStyle::Ghost, true)
+            .button(
+                id.with("cancel"),
+                cancel_rect,
+                "Cancel",
+                ButtonStyle::Ghost,
+                true,
+            )
             .activated
         {
             action = Some(Act::Cancel);
@@ -481,7 +529,10 @@ impl DesktopShell {
                 id.with("replace"),
                 "Replace saved terrain",
                 &format!("Replace saved terrain “{name}”?"),
-                &[("Replace", ButtonStyle::Danger), ("Keep", ButtonStyle::Ghost)],
+                &[
+                    ("Replace", ButtonStyle::Danger),
+                    ("Keep", ButtonStyle::Ghost),
+                ],
                 1,
             ) {
                 Some(0) => self.menu_terrain_replace(true),
@@ -580,7 +631,14 @@ impl DesktopShell {
 
     /// The canvas: the drawing or complete landscape, painted with the left
     /// button (right erases), or with a cursor from keyboard and controller.
-    fn terrain_screen_canvas(&mut self, kit: &mut Kit, id: Id, rect: Rect, view: &MenuTerrain, layered: bool) {
+    fn terrain_screen_canvas(
+        &mut self,
+        kit: &mut Kit,
+        id: Id,
+        rect: Rect,
+        view: &MenuTerrain,
+        layered: bool,
+    ) {
         let rem = kit.rem;
         let screen = &self.menu.workshop.terrain;
         let radius = brush_radius(screen.size);
@@ -734,7 +792,10 @@ impl DesktopShell {
             if square {
                 theme::stroke_outline(
                     &painter,
-                    &theme::rounded_outline(Rect::from_center_size(at, vec2(2.0 * r, 2.0 * r)), 0.0),
+                    &theme::rounded_outline(
+                        Rect::from_center_size(at, vec2(2.0 * r, 2.0 * r)),
+                        0.0,
+                    ),
                     1.5,
                     theme::WHITE,
                 );
@@ -745,13 +806,27 @@ impl DesktopShell {
     }
 
     /// The open Theme, Water or Saved terrain list.
-    fn terrain_screen_picker(&mut self, kit: &mut Kit, id: Id, anchors: [Rect; 3], view: &MenuTerrain) {
+    fn terrain_screen_picker(
+        &mut self,
+        kit: &mut Kit,
+        id: Id,
+        anchors: [Rect; 3],
+        view: &MenuTerrain,
+    ) {
         let Some((drop, mut scroll)) = self.menu.workshop.terrain.drop.take() else {
             return;
         };
         let (anchor, values, current) = match drop {
-            Picker::Theme => (anchors[0], self.menu_terrain_themes(), Some(view.theme.as_str())),
-            Picker::Water => (anchors[1], self.menu_terrain_waters(), Some(view.water.as_str())),
+            Picker::Theme => (
+                anchors[0],
+                self.menu_terrain_themes(),
+                Some(view.theme.as_str()),
+            ),
+            Picker::Water => (
+                anchors[1],
+                self.menu_terrain_waters(),
+                Some(view.water.as_str()),
+            ),
             Picker::Saved => (
                 anchors[2],
                 view.saved.clone().unwrap_or_default(),
@@ -822,11 +897,10 @@ impl DesktopShell {
         let Some(name) = self.menu.workshop.terrain.saving.take() else {
             return;
         };
-        let saved = view.saved.as_ref().is_some_and(|saved| {
-            saved
-                .iter()
-                .any(|entry| entry.eq_ignore_ascii_case(&name))
-        });
+        let saved = view
+            .saved
+            .as_ref()
+            .is_some_and(|saved| saved.iter().any(|entry| entry.eq_ignore_ascii_case(&name)));
         if saved && !view.unsaved {
             kit.cue(Cue::Pop);
             kit.toast("Terrain saved", &name);
@@ -864,6 +938,9 @@ mod tests {
             [WIDTH as i32 - 1, HEIGHT as i32 - 1]
         );
         let middle = canvas.center() + vec2(0.1, 0.1);
-        assert_eq!(terrain_point(canvas, middle), [WIDTH as i32 / 2, HEIGHT as i32 / 2]);
+        assert_eq!(
+            terrain_point(canvas, middle),
+            [WIDTH as i32 / 2, HEIGHT as i32 / 2]
+        );
     }
 }

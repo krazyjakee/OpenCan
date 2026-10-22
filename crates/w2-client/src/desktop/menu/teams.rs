@@ -472,7 +472,13 @@ impl DesktopShell {
         if self.shell.view() != View::Setup {
             return;
         }
-        let Some(link) = self.menu.teams.play.as_ref().filter(|link| link.open.is_none()) else {
+        let Some(link) = self
+            .menu
+            .teams
+            .play
+            .as_ref()
+            .filter(|link| link.open.is_none())
+        else {
             return;
         };
         let library = self.menu_team_library();

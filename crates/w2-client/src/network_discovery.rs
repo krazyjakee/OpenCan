@@ -566,7 +566,11 @@ mod tests {
             ..advert
         };
         let pairs = room.pairs();
-        assert!(!pairs.iter().any(|(key, _)| key == "host" || key == "watchers"));
+        assert!(
+            !pairs
+                .iter()
+                .any(|(key, _)| key == "host" || key == "watchers")
+        );
         // Every pair stays encodable: the service refuses empty values.
         let mut line = Line::request("lobby/create", "x").param("enet://1.2.3.4:5");
         line.pairs = pairs;

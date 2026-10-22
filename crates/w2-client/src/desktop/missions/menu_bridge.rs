@@ -231,9 +231,7 @@ impl DesktopShell {
     /// The finished mission the shell's Results view shows, once its terminal
     /// result was accepted. The texts are the original result dialogs'.
     pub(in crate::desktop) fn menu_mission_result(&self) -> Option<MissionResult> {
-        if self.missions.attempt.is_none() {
-            return None;
-        }
+        self.missions.attempt.as_ref()?;
         let passwords = || {
             self.menu_panel
                 .startup_label_bytes()

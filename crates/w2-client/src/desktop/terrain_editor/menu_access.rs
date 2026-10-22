@@ -64,7 +64,11 @@ pub(in crate::desktop) fn terrain_point(rect: ui::Rect, point: ui::Pos2) -> [i32
 /// The rows of a square brush of half-width `r` swept from `from` to `to`,
 /// as `(y, x0, x1)` spans on the map. Strokes only paint disks, so each span
 /// becomes a radius-1 stroke.
-pub(in crate::desktop) fn square_rows(from: [i32; 2], to: [i32; 2], r: i32) -> Vec<(i32, i32, i32)> {
+pub(in crate::desktop) fn square_rows(
+    from: [i32; 2],
+    to: [i32; 2],
+    r: i32,
+) -> Vec<(i32, i32, i32)> {
     let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
     let top = (from[1].min(to[1]) - r).max(0);
     let bottom = (from[1].max(to[1]) + r).min(HEIGHT as i32 - 1);
@@ -151,13 +155,16 @@ fn mission_terrain(source: &NativeDirectory, mission: u8) -> Result<MissionTerra
         mission,
         request,
         // A missing preview still leaves the landscape choosable.
-        preview: preview.ok().and_then(|preview| preview.image).and_then(|image| {
-            shrink(
-                [usize::from(image.width), usize::from(image.height)],
-                &image.rgba,
-                MISSION_PREVIEW_WIDTH,
-            )
-        }),
+        preview: preview
+            .ok()
+            .and_then(|preview| preview.image)
+            .and_then(|image| {
+                shrink(
+                    [usize::from(image.width), usize::from(image.height)],
+                    &image.rgba,
+                    MISSION_PREVIEW_WIDTH,
+                )
+            }),
     })
 }
 
@@ -339,11 +346,17 @@ impl DesktopShell {
     }
 
     /// Open or Cavern for the drawing, as the original drawing page's type.
-    pub(in crate::desktop) fn menu_terrain_kind(&mut self, kind: TerrainKind) -> Result<(), String> {
+    pub(in crate::desktop) fn menu_terrain_kind(
+        &mut self,
+        kind: TerrainKind,
+    ) -> Result<(), String> {
         if self.worker.busy() || self.terrain_panel.pending.is_some() {
             return Err("Wait for the current terrain operation first.".to_owned());
         }
-        let (old_kind, old_code) = (self.terrain_panel.settings.kind, self.terrain_panel.code.clone());
+        let (old_kind, old_code) = (
+            self.terrain_panel.settings.kind,
+            self.terrain_panel.code.clone(),
+        );
         self.terrain_panel.settings.kind = kind;
         if self.terrain_panel.code_profile == TerrainCodeProfile::Numeric
             && let Ok(code) = crate::terrain_editor::parse_code(&self.terrain_panel.code)
@@ -424,7 +437,10 @@ impl DesktopShell {
 
     /// Save as the Name field, through the original Save As (preparing the
     /// complete landscape first when the drawing changed).
-    pub(in crate::desktop) fn menu_terrain_save(&mut self, ctx: &ui::Context) -> Result<(), String> {
+    pub(in crate::desktop) fn menu_terrain_save(
+        &mut self,
+        ctx: &ui::Context,
+    ) -> Result<(), String> {
         let name = self.terrain_panel.library.name.trim().to_owned();
         if !library::valid_name(&name) {
             return Err(

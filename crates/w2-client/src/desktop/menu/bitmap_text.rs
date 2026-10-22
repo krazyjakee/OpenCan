@@ -81,7 +81,10 @@ fn atlas(font: &BitmapFont) -> Option<(Rgba, Vec<Rect>)> {
         if glyph.indices.len() != w * h {
             return None;
         }
-        let (x0, y0) = ((index % COLUMNS) * cell_w + 1, (index / COLUMNS) * cell_h + 1);
+        let (x0, y0) = (
+            (index % COLUMNS) * cell_w + 1,
+            (index / COLUMNS) * cell_h + 1,
+        );
         for (at, &source) in glyph.indices.iter().enumerate() {
             if source == 0 {
                 continue;
@@ -177,7 +180,11 @@ fn layout(font: &BitmapFont, text: &str, size: f32, pixels_per_point: f32) -> Op
 }
 
 fn valid_ppp(ppp: f32) -> f32 {
-    if ppp.is_finite() && ppp > 0.0 { ppp } else { 1.0 }
+    if ppp.is_finite() && ppp > 0.0 {
+        ppp
+    } else {
+        1.0
+    }
 }
 
 fn key() -> ui::Id {
@@ -236,10 +243,7 @@ mod tests {
                 assert!((pixels - pixels.round()).abs() < 1e-4 && pixels >= 1.0);
                 let bounds = Rect::from_min_size(Pos2::ZERO, run.size());
                 for (_, cell) in &run.glyphs {
-                    let drawn = Rect::from_min_size(
-                        cell.min * run.scale,
-                        cell.size() * run.scale,
-                    );
+                    let drawn = Rect::from_min_size(cell.min * run.scale, cell.size() * run.scale);
                     assert!(bounds.contains_rect(drawn), "{drawn:?} outside {bounds:?}");
                 }
             }
