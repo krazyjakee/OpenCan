@@ -3,6 +3,8 @@
 use super::*;
 use crate::frontend_cd::Editor;
 use crate::profile_store::ContentStore;
+// The modern menu's Music page.
+pub(in crate::desktop) mod modern;
 mod record;
 
 const UNAVAILABLE: &str =

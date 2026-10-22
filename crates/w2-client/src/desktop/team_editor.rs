@@ -8,7 +8,10 @@ use crate::team_library::{TeamEditor, TeamFields, TeamLibrary, display_narrow};
 pub(in crate::desktop) mod ai_games;
 mod competition;
 mod frontend;
+pub(in crate::desktop) mod menu_access;
 pub(super) mod rankings;
+// The Setup roster remembered between launches.
+mod setup_memory;
 mod starters;
 mod storage;
 
@@ -91,6 +94,12 @@ impl TeamPanel {
         }
         Ok(())
     }
+    /// Teams in the loaded library, once it has loaded.
+    pub(super) fn library_count(&self) -> Option<usize> {
+        self.frontend_library_ready
+            .then(|| self.editor.library().teams().len())
+    }
+
     pub(super) fn cancel(&mut self) {
         self.editor.cancel();
         self.slots = [None; 6];

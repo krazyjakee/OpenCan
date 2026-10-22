@@ -196,6 +196,8 @@ pub(crate) struct MultiplayerState {
     checking: Option<([u8; 32], SetupCheck)>,
     listings: Vec<LobbyListing>,
     discovery: Option<Discovery>,
+    /// How the last request for the lobby service's games ended.
+    lobby_reach: Option<Result<(), String>>,
     /// Host advert worker: dropping the sender closes the listing.
     advert: Option<Sender<Advert>>,
     /// The listing last sent to the worker.
@@ -243,8 +245,6 @@ pub(crate) struct MultiplayerState {
     connection: settings::Connection,
     /// The player's Nation, 1 to 49 or 0 for none.
     nation: u8,
-    /// 4200a0 retains the locale-derived default even with a saved selection.
-    derived_nation: u8,
     /// When this joiner started connecting, until the host admits it.
     joining_since: Option<std::time::Instant>,
     /// Host: the waiting-for-players list last sent to the joiners.
@@ -321,6 +321,7 @@ impl Default for MultiplayerState {
             hosted_address: None,
             listings: Vec::new(),
             discovery: None,
+            lobby_reach: None,
             advert: None,
             advert_sent: None,
             page: MenuPage::Internet,
@@ -345,8 +346,7 @@ impl Default for MultiplayerState {
             joiner_view: joiner_view::JoinerView::default(),
             settings_store: None,
             connection: settings::Connection::default(),
-            nation: 1,
-            derived_nation: 1,
+            nation: 0,
             joining_since: None,
             announced_waiting: None,
             game_sort: pages::GameSort::default(),
@@ -358,6 +358,11 @@ impl Default for MultiplayerState {
 }
 
 impl MultiplayerState {
+    /// The saved player name and nation, for the menu's profile chip.
+    pub(in crate::desktop) fn identity(&self) -> (&str, u8) {
+        (&self.name, self.nation)
+    }
+
     /// A network match (or its Results) currently owns the match view.
     pub(crate) fn in_match(&self) -> bool {
         matches!(self.phase, Phase::Match { .. })
@@ -445,17 +450,12 @@ impl DesktopShell {
         &mut self,
         store: Result<Option<MultiplayerStore>, String>,
     ) {
-        self.configure_multiplayer_for_lcid(store, settings::system_lcid());
+        self.configure_multiplayer_settings(store);
     }
 
-    fn configure_multiplayer_for_lcid(
-        &mut self,
-        store: Result<Option<MultiplayerStore>, String>,
-        lcid: u32,
-    ) {
-        let derived = settings::nation_from_lcid(lcid);
-        self.multiplayer.derived_nation = derived;
-        self.multiplayer.nation = derived;
+    fn configure_multiplayer_settings(&mut self, store: Result<Option<MultiplayerStore>, String>) {
+        // A new player has no nation (Unknown) until they choose one.
+        self.multiplayer.nation = 0;
         self.multiplayer.settings_store = None;
         let loaded = store.and_then(|store| {
             let Some(store) = store else {
@@ -474,10 +474,7 @@ impl DesktopShell {
                 if saved.connection == settings::Connection::Lan {
                     self.multiplayer.page = MenuPage::Lan;
                 }
-                self.multiplayer.nation = settings::effective_nation(
-                    u32::from(saved.nation),
-                    self.multiplayer.derived_nation,
-                );
+                self.multiplayer.nation = settings::effective_nation(u32::from(saved.nation));
                 if self.multiplayer.nation != saved.nation {
                     self.save_multiplayer_settings();
                 }
@@ -487,6 +484,18 @@ impl DesktopShell {
                 self.multiplayer.message = format!("Multiplayer settings not loaded: {error}.");
             }
         }
+    }
+
+    /// The menu's player card: rename or change nation, saved at once.
+    pub(in crate::desktop) fn set_player_identity(&mut self, name: &str, nation: u8) {
+        let name = settings::player_name(name);
+        let nation = crate::network_lobby::valid_nation(nation);
+        if name == self.multiplayer.name && nation == self.multiplayer.nation {
+            return;
+        }
+        self.multiplayer.name = name;
+        self.multiplayer.nation = nation;
+        self.save_multiplayer_settings();
     }
 
     /// 0x40db23/0x453a70 store the edited name and the chosen connection.
@@ -1030,8 +1039,10 @@ impl DesktopShell {
                         self.multiplayer.message.clear();
                         self.multiplayer.listings = listings;
                         self.multiplayer.discovery = None;
+                        self.multiplayer.lobby_reach = Some(Ok(()));
                     }
                     Ok(Err(error)) => {
+                        self.multiplayer.lobby_reach = Some(Err(error.clone()));
                         self.multiplayer.message = error;
                         self.multiplayer.discovery = None;
                     }
@@ -1242,4 +1253,5 @@ mod servers;
 mod settings;
 mod shared_replay;
 
+pub(in crate::desktop) use pages::modern;
 pub(in crate::desktop) use settings::MultiplayerStore;

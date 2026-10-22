@@ -1,0 +1,98 @@
+//! Every Settings choice, changed through the same calls the Settings screen
+//! makes, comes back in a second launch over the same user directory, loaded
+//! by the startup path `DesktopShell::new` uses.
+use super::*;
+use crate::preview_preferences::PreviewPreferencesStore;
+use crate::ui_display::{Comfort, UiSize, WorldZoom};
+use w2_platform::audio_settings::ChannelSettings;
+
+fn launch(user: &Path) -> DesktopShell {
+    let store = PreviewPreferencesStore::new(user).unwrap();
+    let mut desktop = DesktopShell::with_preferences(None, Ok(Some(store)));
+    desktop.configure_user_storage(Ok(Some(user.to_path_buf())));
+    // Saved controls load with the first input frame.
+    desktop.begin_game_input(&ui::Context::default(), &mut ui::RawInput::default());
+    desktop
+}
+
+#[test]
+fn settings_survive_a_restart() {
+    let user = crate::test_support::TestDirectory::new("w2-settings-restart");
+    let ctx = ui::Context::default();
+    let mut first = launch(&user);
+
+    // Audio: a level and a mute, saved as the slider and switch do.
+    first.audio_draft = first
+        .audio_draft
+        .with_channel(AudioChannel::Music, ChannelSettings::new(37, true).unwrap())
+        .with_channel(
+            AudioChannel::Speech,
+            ChannelSettings::new(64, false).unwrap(),
+        );
+    first.menu.settings.audio_unsaved = true;
+    first.leave_settings_page();
+    // Display.
+    first.menu.settings.prefs.size = 125;
+    first.menu.settings.prefs.live_background = false;
+    first.menu.settings.prefs.fullscreen = true;
+    first.save_menu_prefs();
+    first.choose_video_detail(2).unwrap();
+    first
+        .apply_display_preferences(UiSize::Integer(2), WorldZoom::Wide)
+        .unwrap();
+    // Censoring, changed on the original Video page, follows into the record.
+    first.set_censor_chat(false);
+    first.sync_menu_preferences(&ctx);
+    // Accessibility.
+    first
+        .apply_comfort(Comfort {
+            reduced_motion: true,
+            high_contrast: true,
+            captions: !first.comfort.captions,
+            text_percent: 150,
+            ..first.comfort
+        })
+        .unwrap();
+    // Controls: the other preset.
+    let classic = first.game_input.applied != controller_input::gameplay::Bindings::classic();
+    first.game_input.choose_preset(classic);
+    first.commit_game_controls().unwrap();
+    // Online identity (the profile chip).
+    first.set_player_identity("Tester", 7);
+    // Classic menus last: it leaves the modern menu.
+    first.set_classic_menus(true);
+    assert!(
+        first.menu.settings.message.is_empty(),
+        "{}",
+        first.menu.settings.message
+    );
+    let audio = first.audio_draft;
+    let comfort = first.comfort;
+    let bindings = first.game_input.applied.clone();
+    drop(first);
+
+    let second = launch(&user);
+    assert_eq!(second.audio_draft, audio);
+    assert_eq!(second.audio.settings(), audio);
+    assert_eq!(second.menu.menu_size, 1.25);
+    assert!(!second.menu.live_background);
+    assert!(second.menu.settings.prefs.fullscreen);
+    assert!(second.menu.settings.fullscreen_pending);
+    assert_eq!(second.original_video_detail(), 2);
+    assert_eq!(second.display_preferences.ui_size(), UiSize::Integer(2));
+    assert_eq!(second.display_preferences.world_zoom(), WorldZoom::Wide);
+    assert!(!second.censor_chat());
+    assert_eq!(
+        (
+            second.comfort.reduced_motion,
+            second.comfort.high_contrast,
+            second.comfort.captions,
+            second.comfort.text_percent,
+        ),
+        (true, true, comfort.captions, 150)
+    );
+    assert_eq!(second.text_scale, 1.5);
+    assert_eq!(second.game_input.applied, bindings);
+    assert_eq!(second.multiplayer.identity(), ("Tester", 7));
+    assert!(!second.menu.enabled, "classic menus");
+}

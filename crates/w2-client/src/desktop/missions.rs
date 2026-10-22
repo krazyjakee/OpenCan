@@ -8,7 +8,9 @@ use crate::missions::{
 use crate::source::{MissionMenuData, PreparedMissionData};
 use crate::team_library::{TeamLibrary, display_narrow};
 
+mod menu_bridge;
 mod original_page;
+pub(super) use menu_bridge::MissionLaunch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MissionDialog {

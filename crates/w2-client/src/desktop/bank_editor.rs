@@ -12,6 +12,7 @@ mod picker;
 mod preview;
 mod resources;
 mod storage;
+pub(in crate::desktop) use frontend::modern as modern_banks;
 
 pub(super) use picker::draw_picker;
 

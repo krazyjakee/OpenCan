@@ -43,9 +43,13 @@ impl DesktopShell {
         if !self.controller_test_events.is_empty() {
             self.note_frontend_attract_pad_activity();
         }
+        let modern_menu = self.menu.last_screen.is_some();
         for event in events {
             if self.classic_overlay_pad(event) {
                 continue;
+            }
+            if modern_menu {
+                self.menu_pad_event(event, input);
             }
             self.game_input.pad_event(event);
             if let Some(event) = event.menu() {
@@ -84,6 +88,9 @@ impl DesktopShell {
             None => return,
         };
         let (key, modifiers) = match action {
+            // The modern menu moves focus spatially with the D-pad.
+            MenuAction::Next if modern_menu => (ui::Key::ArrowDown, ui::Modifiers::NONE),
+            MenuAction::Previous if modern_menu => (ui::Key::ArrowUp, ui::Modifiers::NONE),
             MenuAction::Next => (ui::Key::Tab, ui::Modifiers::NONE),
             MenuAction::Previous => (ui::Key::Tab, ui::Modifiers::SHIFT),
             MenuAction::Activate => (ui::Key::Enter, ui::Modifiers::NONE),
@@ -98,6 +105,47 @@ impl DesktopShell {
                 pressed,
                 repeat: false,
                 modifiers,
+            });
+        }
+    }
+}
+
+impl DesktopShell {
+    /// The modern menu's extra pad buttons, as the keys its prompts name:
+    /// shoulders switch tabs (Q/E), West is the context action (X), North and
+    /// Start are the menu button (F1).
+    fn menu_pad_event(
+        &mut self,
+        event: w2_platform::controller::GamepadEvent,
+        input: &mut ui::RawInput,
+    ) {
+        use w2_platform::controller::{GameButton, GamepadEvent};
+        let GamepadEvent::Button {
+            button,
+            pressed: true,
+            ..
+        } = event
+        else {
+            if matches!(event, GamepadEvent::Axis { value, .. } if value.abs() >= 0.5) {
+                self.menu.note_pad(menu::PAD);
+            }
+            return;
+        };
+        self.menu.note_pad(menu::PAD);
+        let key = match button {
+            GameButton::LeftShoulder => ui::Key::Q,
+            GameButton::RightShoulder => ui::Key::E,
+            GameButton::West => ui::Key::X,
+            GameButton::North | GameButton::Start => ui::Key::F1,
+            _ => return,
+        };
+        for pressed in [true, false] {
+            input.events.push(ui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: ui::Modifiers::NONE,
             });
         }
     }

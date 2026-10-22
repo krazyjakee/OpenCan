@@ -6,7 +6,10 @@ use super::dialog_geometry;
 use super::*;
 
 mod cd;
+// Shared with the modern menu's Settings screen.
+mod modern;
 mod samples;
+pub(in crate::desktop) use cd::modern::MusicEdit;
 
 pub(in crate::desktop) mod video;
 
@@ -246,6 +249,7 @@ impl DesktopShell {
                         Tab::Display => self.display_settings(ui),
                         Tab::MusicOrder => self.music_order_extension(ui),
                         _ => {
+                            self.modern_menu_switch(ui);
                             self.settings(ui);
                         }
                     });

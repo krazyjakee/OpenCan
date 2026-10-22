@@ -63,7 +63,7 @@ pub(in crate::desktop) fn draw_picker(desktop: &mut DesktopShell, ui: &mut ui::U
 }
 
 impl DesktopShell {
-    pub(super) fn bank_choices(&self) -> Vec<String> {
+    pub(in crate::desktop) fn bank_choices(&self) -> Vec<String> {
         let mut names: BTreeSet<String> = self
             .bank_panel
             .editor

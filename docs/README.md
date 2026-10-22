@@ -15,6 +15,8 @@
   versions, and how upgrades and downgrades treat them.
 - [Developer guide](DEVELOPER_GUIDE.md): architecture, crates, build, checks
   and release packaging.
+- [Menu art recipes](MENU_ART_RECIPES.md): how the menu derives its images
+  from the player's own game files at startup.
 - [Fidelity report](FIDELITY_REPORT.md): how fidelity to the original is
   checked, rules versions and accepted differences.
 - [Walking render audit](WALKING_RENDER_AUDIT.md): walking animation placement

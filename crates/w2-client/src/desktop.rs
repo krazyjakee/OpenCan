@@ -36,16 +36,14 @@ use crate::weapon_editor::WeaponEditor;
 
 mod bank_preview;
 mod comfort;
+mod data_root_store;
 mod data_source;
 mod navigation;
 mod preferences;
 mod scene_preview;
 mod setup_ui;
 use data_source::native_data_candidates;
-use preferences::{
-    audio_channel_label, canonical_user_location, native_audio_preferences_store,
-    native_preview_preferences_store,
-};
+use preferences::{audio_channel_label, canonical_user_location, native_preview_preferences_store};
 
 mod controller_input;
 pub use controller_input::gameplay::{Control, GameInput, InputCommand, InputContext, Shortcut};
@@ -61,6 +59,7 @@ mod frontend_ui;
 pub mod hotseat;
 mod job_storage_acceptance;
 pub(crate) mod match_ui;
+mod menu;
 mod missions;
 
 mod multiplayer;
@@ -72,6 +71,10 @@ mod strike_setup;
 pub struct DesktopShell {
     shell: Shell,
     menu_panel: frontend_ui::MenuPanel,
+    /// The modern full-window menu.
+    menu: Box<menu::MenuUi>,
+    /// Remembers the accepted game-data folder for the next launch.
+    data_root_store: Option<data_root_store::DataRootStore>,
     quick_start: quick_start::QuickStart,
     missions: missions::MissionUi,
     team_panel: team_editor::TeamPanel,
@@ -343,45 +346,63 @@ impl DesktopShell {
     pub fn new(asset_root: Option<String>) -> Self {
         let explicit = asset_root.is_some();
         let mut result = Self::with_preferences(asset_root, native_preview_preferences_store());
-        result.configure_audio_preferences(native_audio_preferences_store());
-        result.request_automatic_audio();
-        result.configure_original_cd_preferences(
+        result.configure_user_storage(
             native_preview_preferences_store()
                 .map(|store| store.map(|store| store.directory().to_path_buf())),
         );
-        result.configure_original_video_preferences(native_preview_preferences_store().and_then(
-            |store| {
-                store
-                    .map(|store| {
-                        frontend_ui::VideoDetailStore::new(store.directory().to_path_buf())
-                    })
-                    .transpose()
-            },
-        ));
-        result.configure_display_preferences(native_preview_preferences_store().and_then(
-            |store| {
-                store
-                    .map(|store| frontend_ui::DisplayStore::new(store.directory().to_path_buf()))
-                    .transpose()
-            },
-        ));
-        result.configure_comfort(native_preview_preferences_store().and_then(|store| {
-            store
-                .map(|store| comfort::ComfortStore::new(store.directory().to_path_buf()))
-                .transpose()
-        }));
-        result.configure_multiplayer(native_preview_preferences_store().and_then(|store| {
-            store
-                .map(|store| multiplayer::MultiplayerStore::new(store.directory().to_path_buf()))
-                .transpose()
-        }));
+        result.request_automatic_audio();
         if !explicit {
-            let roots = native_data_candidates();
+            let mut roots = native_data_candidates();
+            // The folder accepted last time is checked first.
+            if let Some(saved) = result
+                .data_root_store
+                .as_ref()
+                .and_then(|store| store.load().ok().flatten())
+            {
+                roots.retain(|root| *root != saved);
+                roots.insert(0, saved);
+                // Discovery checks a bounded list; the last usual place gives way.
+                roots.truncate(crate::data_detection::MAX_CANDIDATES);
+            }
             if !roots.is_empty() {
                 result.start_data_discovery(roots);
             }
         }
         result
+    }
+
+    /// Load every choice saved in the user settings `directory`: audio,
+    /// music order, detail, display, comfort, the menu's own choices, the
+    /// last battle setup, online identity and the game-data folder.
+    fn configure_user_storage(&mut self, directory: Result<Option<PathBuf>, String>) {
+        fn stores<T>(
+            directory: &Result<Option<PathBuf>, String>,
+            make: impl FnOnce(PathBuf) -> Result<T, String>,
+        ) -> Result<Option<T>, String> {
+            directory
+                .clone()
+                .and_then(|directory| directory.map(make).transpose())
+        }
+        self.configure_audio_preferences(stores(&directory, |directory| {
+            AudioSettingsStore::new(directory.join("audio-settings.bin"))
+                .map_err(|error| error.to_string())
+        }));
+        self.configure_original_cd_preferences(directory.clone());
+        self.configure_original_video_preferences(stores(
+            &directory,
+            frontend_ui::VideoDetailStore::new,
+        ));
+        self.configure_display_preferences(stores(&directory, frontend_ui::DisplayStore::new));
+        self.configure_comfort(stores(&directory, comfort::ComfortStore::new));
+        // The modern menu's own choices (menu size, live background, …).
+        self.configure_menu_preferences(directory.clone());
+        // The Play screen's last battle setup, restored when Setup opens.
+        self.configure_play_setup(directory.clone());
+        self.configure_multiplayer(stores(&directory, multiplayer::MultiplayerStore::new));
+        self.data_root_store = directory
+            .ok()
+            .flatten()
+            .and_then(|directory| data_root_store::DataRootStore::new(directory).ok());
     }
 
     fn with_preferences(
@@ -398,6 +419,8 @@ impl DesktopShell {
         let mut result = Self {
             shell: Shell::default(),
             menu_panel: frontend_ui::MenuPanel::default(),
+            menu: Box::default(),
+            data_root_store: None,
             quick_start: quick_start::QuickStart::default(),
             missions: missions::MissionUi::default(),
             team_panel: team_editor::TeamPanel::default(),
@@ -567,6 +590,7 @@ impl w2_ui::native::App for DesktopShell {
 impl DesktopShell {
     fn show_root_ui(&mut self, ui: &mut ui::Ui) {
         self.poll_game_pick(ui.ctx());
+        self.sync_menu_preferences(ui.ctx());
         self.show_root_ui_contents(ui);
         //All pages, including data-only fallbacks and an artwork result that
         //arrives while327 is open, share the same final modal owner.
@@ -574,6 +598,8 @@ impl DesktopShell {
     }
 
     fn show_root_ui_contents(&mut self, ui: &mut ui::Ui) {
+        // Set again below only if the modern menu draws this frame.
+        self.menu.last_screen = None;
         self.video_detail.publish(ui.ctx());
         self.display_preferences.publish(ui.ctx());
         self.publish_comfort(ui.ctx());
@@ -591,6 +617,8 @@ impl DesktopShell {
                 .request_repaint_after(Duration::from_millis(milliseconds));
         }
         if matches!(self.shell.view(), View::Match | View::Results) {
+            // The match owns the music channel; the menu restarts its own after.
+            self.menu.audio.music_on = false;
             self.hotseat_ui(ui);
             return;
         }
@@ -611,6 +639,9 @@ impl DesktopShell {
         }
         //Escape belongs to327 while it is open; it must not also navigate
         //the fallback Library/editor beneath the confirmation.
+        if !self.frontend_exit_pending() && self.modern_menu(ui) {
+            return;
+        }
         if !self.frontend_exit_pending() {
             self.route_shortcuts(ui.ctx());
         }

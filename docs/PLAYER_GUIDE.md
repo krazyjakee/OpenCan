@@ -49,8 +49,10 @@ Start the client with the folder on the command line:
 `--help` prints usage. The only option is `--asset-root`, whose path must be 1
 to 4096 characters long.
 
-Without `--asset-root`, the client looks in a few fixed places, in order,
-starting with `./game` and `./Worms2`:
+The client remembers the last folder it accepted, however you chose it, in
+`data-folder-v1.conf` in your user settings folder. Without `--asset-root`, it
+checks that folder first, then a few fixed places, in order, starting with
+`./game` and `./Worms2`:
 
 - **Linux:** `~/Games/worms2`, `~/Games/Worms2`, `~/Games/Worms 2`,
   `~/Games/worms2/game`, then `Worms 2` in the two usual Steam library folders.
@@ -70,6 +72,38 @@ inspected. The executable is never opened or run. To type a path instead,
 expand **Type the folder path instead** on Home, or use
 **Settings → Data and controls**, and choose **Inspect folder**. Cancelling the
 dialog keeps the current folder.
+
+## The menu
+
+The menu runs over a live battlefield built from your own copy of the game.
+Mouse, keyboard and controller all move the same focus:
+
+| | Keyboard | Controller | Mouse |
+| --- | --- | --- | --- |
+| Move | Arrows / WASD | D-pad / left stick | Hover |
+| Select | Enter / Space | A | Click |
+| Back | Esc / Backspace | B | Right-click |
+| Change a value | ← → | ← → | Wheel or the arrows |
+| Switch tab | Q / E | LB / RB | Click the tab |
+| Context action | X | X | |
+| Start battle | F1 | Y / Start | |
+
+The prompts at the bottom of the screen follow whichever device you used
+last. On the title screen, click the island to drop a bomb on it.
+
+Settings → Display → **Classic menus** brings back the original screens. On
+the original Settings page, **Modern menus** returns to this menu.
+
+The steps below describe the original screens; the modern Play screen offers
+the same choices.
+
+The Play screen remembers your last battle setup between launches: the teams
+in the roster, worms per team, wins needed, the option and weapon schemes
+(rule edits included, shown as **Custom**) and a generated landscape. It saves
+whenever these change, on either set of screens, and restores them the next
+time you open Play. A team deleted from your library is left out. Hand-drawn
+and imported landscapes are not remembered. In the Workshop, **Apply** on the
+option or weapon editor makes that scheme the one your next battles use.
 
 ## First offline match
 
@@ -286,15 +320,19 @@ The working directory is never used.
 
 | File | Contents |
 | --- | --- |
+| `play-setup-v1.conf` | Last battle setup: roster, worms, wins, schemes, landscape |
 | `setup-profile.w2` | Saved Setup |
 | `teams-v1.w2lib` | Team library |
 | `schemes-v1.w2schemes` | Option and weapon scheme copies |
 | `terrain-v1.w2terrain` | Saved terrain |
-| `sound-banks-v1.w2lib` | Sound banks |
+| `sound-banks-v1.w2lib`, `bank-editor-wave-directory.txt` | Sound banks |
 | `missions-v1.w2progress` | Mission progress |
 | `gameplay-controls.conf`, `preview-keys-v1.conf` | Controls |
-| `audio-settings.bin`, `cd-order-v1.bin` | Audio and music order |
+| `audio-settings.bin`, `cd-order-v1.bin`, `music-files-v1.txt` | Audio and music order |
 | `display-v1.conf`, `video-detail-v1.conf` | Display |
+| `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus; accessibility |
+| `multiplayer-v1.conf`, `multiplayer-servers-v1.conf` | Online name, nation and servers |
+| `data-folder-v1.conf` | The game-data folder last used |
 | `language.w2lang`, `logic-seed-v1.bin` | Language and seed state |
 | `ui/frontend-menu-2057.w2ui` | Cached original menu artwork |
 

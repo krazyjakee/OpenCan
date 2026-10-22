@@ -5,11 +5,14 @@ use w2_ui as ui;
 
 mod bindings;
 mod classic_ui;
+// The modern menu's Controls page.
+mod modern;
 mod settings;
 mod shortcut_settings;
 mod shortcuts;
 mod store;
 pub use bindings::{Binding, Bindings, Control, control_label};
+pub(crate) use modern::{Column, Target};
 pub use shortcuts::{Shortcut, ShortcutBindings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

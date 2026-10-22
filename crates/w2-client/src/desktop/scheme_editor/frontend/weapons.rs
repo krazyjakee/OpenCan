@@ -61,14 +61,12 @@ struct FieldPlacement {
     readout: Option<ui::Rect>,
 }
 
-/// Cached42fd90 and the captured408fd0/408d10/408d30 helpers. Dimensions
-/// originate in mapped template controls; the constants between them are
-/// literal pixels. Keep the font-dependent mapping separate from the algorithm.
-fn page_layout(
+/// The words a weapon page shows, in the original's ascending display order:
+/// the saved template's controls, or the recorded per-row fallback.
+pub(super) fn page_words(
     row: WeaponRowId,
-    du: ui::Vec2,
     template: Option<&crate::frontend_menu::DialogTemplate>,
-) -> Result<(Vec<FieldPlacement>, f32), String> {
+) -> Vec<u8> {
     let mut words = if let Some(template) = template {
         weapon_controls()
             .filter(|control| template.controls.contains_key(&u32::from(control.base_id)))
@@ -78,6 +76,18 @@ fn page_layout(
         ROW_FIELDS[row.index()].to_vec()
     };
     words.sort_unstable();
+    words
+}
+
+/// Cached42fd90 and the captured408fd0/408d10/408d30 helpers. Dimensions
+/// originate in mapped template controls; the constants between them are
+/// literal pixels. Keep the font-dependent mapping separate from the algorithm.
+fn page_layout(
+    row: WeaponRowId,
+    du: ui::Vec2,
+    template: Option<&crate::frontend_menu::DialogTemplate>,
+) -> Result<(Vec<FieldPlacement>, f32), String> {
+    let words = page_words(row, template);
     let mut y = 7.0;
     let mut result = Vec::with_capacity(words.len());
     for word in words {
@@ -175,7 +185,11 @@ fn page_layout(
     Ok((result, y + 16.0))
 }
 
-fn readout(panel: &crate::desktop::frontend_ui::MenuPanel, input: u16, value: i32) -> String {
+pub(super) fn readout(
+    panel: &crate::desktop::frontend_ui::MenuPanel,
+    input: u16,
+    value: i32,
+) -> String {
     let special = match (input, value) {
         (5001, 10) => Some(4950),
         (5011, 10) => Some(4951),

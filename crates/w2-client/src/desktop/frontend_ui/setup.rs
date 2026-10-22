@@ -4,6 +4,10 @@ use super::*;
 use crate::scheme_library::SchemeKind;
 use w2_app::ProfileId;
 mod list_layout;
+// The battle setup remembered between launches.
+pub(in crate::desktop) mod memory;
+// The modern Play screen's view of this Setup.
+pub(in crate::desktop) mod modern;
 
 #[derive(Default)]
 pub(super) struct SetupPanel {
@@ -23,6 +27,7 @@ pub(super) struct SetupPanel {
     pending_team: bool,
     advanced_from_controls: bool,
     restore_controls: bool,
+    memory: memory::PlayMemory,
 }
 
 impl SetupPanel {
@@ -197,6 +202,7 @@ impl DesktopShell {
             self.menu_panel.setup.advanced = true;
         }
         self.prepare_initial_team_setup();
+        self.maintain_play_setup();
         if self.quick_start.enabled {
             self.maintain_quick_start();
         }
@@ -1318,11 +1324,12 @@ impl DesktopShell {
             };
             match result {
                 Ok(()) => {
-                    self.worker.bind_owner(self.job_owner_stamp());
                     match kind {
                         SchemeKind::Options => self.options_path = path,
                         SchemeKind::Weapons => self.weapon_path = path,
                     }
+                    // The owner stamp covers the path: bind after changing it.
+                    self.worker.bind_owner(self.job_owner_stamp());
                     self.menu_panel.setup.message = format!(
                         "Loading {title}… Previous selection retained until validation succeeds."
                     );
