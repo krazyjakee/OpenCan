@@ -96,6 +96,9 @@ pub struct PreparedMatchResources {
     pub(super) strike_footprint5: Option<MatchFootprint>,
     pub(super) world_footprints: Option<super::engine::world_objects::WorldFootprints>,
     pub sprites: Vec<MatchSprite>,
+    ///41c0c0 uphill/downhill rows of prepared families. Drawn, never
+    ///simulated, so they stay out of `sprites` and its replay identity.
+    pub(in crate::hotseat_match) slope_sprites: Vec<MatchSprite>,
     pub movement_metadata: MovementResources,
     ///Checked selected-Water provider, independent of generic movement capacity.
     common_drowning_pose: Option<w2_sim::provider_phase::ProviderPhaseEntry>,
@@ -421,7 +424,7 @@ impl PreparedMatchResources {
         if let Some(mask) = &self.strike_footprint5 {
             add(mask.rows.len())?;
         }
-        for sprite in &self.sprites {
+        for sprite in self.sprites.iter().chain(&self.slope_sprites) {
             add(sprite.bytes.len())?;
         }
         for masks in [&self.melee_masks, &self.melee_rings].into_iter().flatten() {
@@ -873,6 +876,7 @@ impl PreparedMatchResources {
                 bytes: entry.data.to_vec(),
             });
         }
+        let slope_sprites = slope_variant_sprites(&directory, &sprites, &[])?;
         let walk = directory
             .get(crate::match_scene::DEFAULT_WORM_ENTRY)
             .expect("loaded movement sprite");
@@ -905,6 +909,7 @@ impl PreparedMatchResources {
             strike_footprint5: None,
             world_footprints: None,
             sprites,
+            slope_sprites,
             movement_metadata: MovementResources::new(&metadata).string_err()?,
             common_drowning_pose: None,
             common_bubble_profiles: [None; 4],
@@ -923,6 +928,58 @@ impl PreparedMatchResources {
             environment_scene_art,
         })
     }
+}
+
+///Prepare the4496e0 +1/+2 rows of every slope family in `sprites` that is
+///not yet held. 449120 skips rows absent from the archive; the painter then
+///keeps the flat row. Present rows are checked like any other pose.
+pub(super) fn slope_variant_sprites(
+    directory: &Directory<'_>,
+    sprites: &[MatchSprite],
+    held: &[MatchSprite],
+) -> Result<Vec<MatchSprite>, String> {
+    use super::runtime::presentation::slope_pose::variant_bindings;
+    let mut total = sprites
+        .iter()
+        .chain(held)
+        .map(|sprite| sprite.bytes.len())
+        .sum::<usize>();
+    let mut prepared: Vec<MatchSprite> = Vec::new();
+    for base in sprites {
+        for (resource, path) in variant_bindings(base.resource) {
+            if sprites
+                .iter()
+                .chain(held)
+                .chain(&prepared)
+                .any(|sprite| sprite.resource == resource)
+            {
+                continue;
+            }
+            let Some(entry) = directory.get(&path) else {
+                continue;
+            };
+            total = total
+                .checked_add(entry.data.len())
+                .ok_or("Match sprite size overflow.")?;
+            if total > SHELL_READ_BYTES {
+                return Err("Match sprites exceed the supported byte limit.".to_owned());
+            }
+            let profile = sprite_profile_for_bytes(resource, entry.data);
+            let envelope = SpriteEnvelope::parse_with_profile(entry.data, profile)
+                .map_err(|error| format!("Match sprite {resource:#x} ({path}): {error}"))?;
+            let aggregate = SpriteLayout::parse_with_profile(&envelope, profile)
+                .map_err(|error| format!("Match sprite {resource:#x} ({path}): {error}"))?
+                .aggregate();
+            if aggregate.frame_count == 0 {
+                return Err(format!("{path} has an unsupported frame count."));
+            }
+            prepared.push(MatchSprite {
+                resource,
+                bytes: entry.data.to_vec(),
+            });
+        }
+    }
+    Ok(prepared)
 }
 
 pub(in crate::hotseat_match) fn footprint(

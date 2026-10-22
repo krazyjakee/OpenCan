@@ -17,11 +17,14 @@ const SIDE_SAMPLES: usize = 3;
 /// returnedY-previousY, with low32 wrapping arithmetic throughout.
 ///
 /// ReturnSome(signedaccumulator/count) with truncation towardzero for any positive
-/// count, including slopezero; otherwiseNone. Errors stop immediately without
-/// later trials. Callback observations/effects survive; caller storage is not
-/// mutated by this pure-output API. The original temporarymask0x40000 and full
-/// prior-mask restoration are obligations of the enclosing service profile,
-/// not an inferred terrain category or mask substitution owned by this helper.
+/// count, including slopezero; otherwiseNone. With Y down, ground rising to the
+/// right is negative: 41e12e multiplies by facing1a0 for the1a4 pose latch, so
+/// a right-facing worm reads it as uphill (41c0c0 then draws row+1).
+/// Errors stop immediately without later trials. Callback observations/effects
+/// survive; caller storage is not mutated by this pure-output API. The original
+/// temporarymask0x40000 and full prior-mask restoration are obligations of the
+/// enclosing service profile, not an inferred terrain category or mask
+/// substitution owned by this helper.
 pub fn ground_angle<E>(
     position: GroundPosition,
     search_limit: i32,
@@ -216,6 +219,28 @@ mod tests {
             Ok(step(ONE, 0, GroundStepStatus::Blocked)),
         ];
         assert_eq!(run(position, 8, Ok(true), &answers).0, Ok(Some(0)));
+    }
+
+    #[test]
+    fn ground_rising_to_the_right_is_negative_and_falling_is_positive() {
+        let position = GroundPosition::new(10 * ONE, 10 * ONE);
+        for (rise, expected) in [(ONE, -ONE), (-ONE, ONE), (ONE / 2, -ONE / 2)] {
+            //Left trials step down by `rise`, right trials step up by it.
+            let answers: [_; 6] = core::array::from_fn(|index| {
+                let steps = (index % 3 + 1) as i32;
+                let (dx, dy) = if index < 3 {
+                    (-steps * ONE, steps * rise)
+                } else {
+                    (steps * ONE, -steps * rise)
+                };
+                Ok(step(
+                    position.x + dx,
+                    position.y + dy,
+                    GroundStepStatus::Supported,
+                ))
+            });
+            assert_eq!(run(position, 8, Ok(true), &answers).0, Ok(Some(expected)));
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! 41d3c0 mode65 principal41fe40. Every idle worm runs the SAME principal; a
 //! surrendered team only changes its target. It returns a finished weapon,
 //! walk or landing pose to breathing instead of leaving that provider in place.
-use super::{MatchControls, PreparedMatchResources};
+use super::{CheckedHotseatSetup, MatchControls, PreparedMatchResources};
 use w2_sim::{
     fixed_word::fixed_mul,
     provider_phase::ProviderPhaseEntry,
@@ -175,6 +175,53 @@ pub(super) fn plan(resource: u32, phase: u32, target: u32) -> Plan {
     Plan::Replace(target)
 }
 
+///41d7a0..41d80f, straight after the controlled actor's15c increment.
+///`eligible` is the same13c/140/415ed0/f0 predicate that gates15c (41d7e7
+///repeats415ed0 with no write between). From the25th such visit in65 a
+///retained168 weapon comes back out through virtual80(67); no input, clock
+///or RNG takes part. Descriptor kind4 subkinds6/c (Bungee, Parachute) stay
+///holstered. Retirement (surrender included) clears13c/168/260 first.
+fn takes_weapon_out(
+    eligible: bool,
+    idle_15c: i32,
+    mode: u32,
+    selected_168: u32,
+    input_260: u32,
+    descriptor: [u32; 3],
+) -> bool {
+    eligible
+        && idle_15c >= 0x19
+        && selected_168 != 0
+        && input_260 != 0
+        && mode == 0x65
+        && !(descriptor[0] == 4 && matches!(descriptor[1], 6 | 0xc))
+}
+
+///The prepared profile standing in for2f8 when41d80b fires this visit.
+pub(super) fn weapon_out(
+    controls: &MatchControls,
+    configuration: &CheckedHotseatSetup,
+    slot: usize,
+    mode: u32,
+    eligible: bool,
+) -> Option<usize> {
+    if !controls.selection_present[slot] {
+        return None;
+    }
+    let index = controls.selected_weapons[slot];
+    let weapon = configuration.weapons.get(index)?;
+    let cells = controls.animal_actor[slot];
+    takes_weapon_out(
+        eligible,
+        controls.actor_draw[slot].idle_15c,
+        mode,
+        cells.selected_168,
+        cells.input_260,
+        configuration.weapon_discriminators[weapon.id.index()],
+    )
+    .then_some(index)
+}
+
 ///Call only after the actual serialized41d/death receiver has consumed its
 ///visit and before the common suffix. Other modes keep their own principal.
 pub(super) fn control(
@@ -266,5 +313,106 @@ pub(in crate::hotseat_match) fn entry(
             },
         )),
         None => Ok((false, Vec::new())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::takes_weapon_out;
+    use crate::hotseat_match::controls::actor_draw::ActorDrawState;
+    use w2_formats::game_weapon_dispatch::GameWeaponId;
+
+    fn descriptor(physical: u32) -> [u32; 3] {
+        let metadata = GameWeaponId::new(physical)
+            .expect("physical weapon")
+            .metadata();
+        [metadata.kind, metadata.subkind, metadata.mode]
+    }
+
+    ///Visits after the worm stops (the input prefix zeroed15c) until41d80b
+    ///fires, or None within `limit`.
+    fn visits_until_draw(
+        eligible: impl Fn(usize) -> bool,
+        selected_168: u32,
+        input_260: u32,
+        limit: usize,
+    ) -> Option<usize> {
+        let mut draw = ActorDrawState::new();
+        draw.idle_15c = 0x1234;
+        draw.input_prefix();
+        (1..=limit).find(|&visit| {
+            draw.advance_actor(eligible(visit));
+            takes_weapon_out(
+                eligible(visit),
+                draw.idle_15c,
+                0x65,
+                selected_168,
+                input_260,
+                descriptor(selected_168.max(1)),
+            )
+        })
+    }
+
+    #[test]
+    fn standing_controlled_worm_takes_its_weapon_out_on_the_25th_visit() {
+        assert_eq!(visits_until_draw(|_| true, 1, 1, 200), Some(25));
+        //Deterministic: no clock or RNG, so a replay reaches the same visit.
+        assert_eq!(visits_until_draw(|_| true, 1, 1, 200), Some(25));
+        //Airborne/moving visits (f0 nonzero) neither count nor draw.
+        assert_eq!(visits_until_draw(|visit| visit > 10, 1, 1, 200), Some(35));
+    }
+
+    #[test]
+    fn only_a_retained_controllable_weapon_in_idle65_comes_out() {
+        assert_eq!(visits_until_draw(|_| true, 0, 1, 200), None);
+        assert_eq!(visits_until_draw(|_| true, 1, 0, 200), None);
+        for mode in [0x66, 0x67, 0x68, 0x6b, 0x78] {
+            assert!(!takes_weapon_out(true, 0x19, mode, 1, 1, descriptor(1)));
+        }
+        assert!(!takes_weapon_out(false, 0x19, 0x65, 1, 1, descriptor(1)));
+        assert!(!takes_weapon_out(true, 0x18, 0x65, 1, 1, descriptor(1)));
+        assert!(!takes_weapon_out(true, i32::MIN, 0x65, 1, 1, descriptor(1)));
+    }
+
+    #[test]
+    fn bungee_and_parachute_stay_holstered_but_other_kind4_tools_draw() {
+        assert_eq!(descriptor(30)[..2], [4, 6]);
+        assert_eq!(descriptor(31)[..2], [4, 12]);
+        assert!(!takes_weapon_out(true, 0x19, 0x65, 30, 1, descriptor(30)));
+        assert!(!takes_weapon_out(true, 0x19, 0x65, 31, 1, descriptor(31)));
+        for physical in [29, 32, 25, 28] {
+            assert!(takes_weapon_out(
+                true,
+                0x19,
+                0x65,
+                physical,
+                1,
+                descriptor(physical)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_surrendered_teams_retired_worm_never_takes_a_weapon_out() {
+        //41bba0 retirement (surrender's416) clears168 and260, and drops13c,
+        //so the eligibility that advances15c is false as well.
+        assert_eq!(visits_until_draw(|_| false, 0, 0, 500), None);
+        assert!(!takes_weapon_out(
+            false,
+            0x7fff_ffff,
+            0x65,
+            0,
+            0,
+            descriptor(1)
+        ));
+        //Even a stale selection cannot draw once13c is gone.
+        assert!(!takes_weapon_out(
+            false,
+            0x7fff_ffff,
+            0x65,
+            1,
+            1,
+            descriptor(1)
+        ));
     }
 }

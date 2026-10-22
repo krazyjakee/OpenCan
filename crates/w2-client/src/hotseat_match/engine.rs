@@ -1743,7 +1743,7 @@ impl MatchCore {
                     }
                     Ok(())
                     })?;
-                    {
+                    let weapon_out={
                         let actor=*services.actor(slot)?;
                         let mut controls=controls.borrow_mut();
                         let enabled=controls.rope[slot].word_23c!=0 && controls.animal_actor[slot].selected_168!=0;
@@ -1756,6 +1756,31 @@ impl MatchCore {
                         let eligible=actor.words().control.word_13c!=0 && actor.tools().word_140==0
                             && actor.tools().roster_f00==0 && super::controls::ready(&actor);
                         controls.actor_draw[slot].advance_actor(eligible);
+                        idle_pose::weapon_out(&controls,configuration,slot,
+                            actor.words().body.contact.landing.entry.word_8c,eligible)
+                    };
+                    //41d80b virtual80(67): the same4194f0/420060 old-65 entry an
+                    //Aim press makes, so each family's lnk->aim pair is reused.
+                    if let Some(index)=weapon_out {
+                        if configuration.weapons[index].rope.is_some() {
+                            let mut entities=entities.borrow_mut();let(projectiles,sequence,graves)=&mut *entities;
+                            let mut attached_environment=nuclear_state.borrow_mut();
+                            let (attached_rules,attached_controller)=&mut *attached_environment;
+                            let mut attached_activity=registry_activity.borrow_mut();
+                            let mut attached_marker=focus_marker.borrow_mut();
+                            rope_host::RopeFamilies{resources,configuration,turn:&mut turn.borrow_mut(),
+                                projectiles,sequence,graves,changes:&mut blasts,launches:&mut launches.borrow_mut(),
+                                use_requests:&mut rope_uses.borrow_mut(),fire:&mut fire_state.borrow_mut(),
+                                focus:&mut strike_focus.borrow_mut(),
+                                busy:&mut carrier_busy.borrow_mut(),kamikaze_started:&mut kamikaze_started.borrow_mut(),
+                                environment:Some(mobility_tools::AttachedToolEnvironment {rules:attached_rules,controller:attached_controller,
+                                    action_pending:&mut attached_activity.pending_278,marker:&mut attached_marker})}.visit(services,&mut controls.borrow_mut(),
+                                    &mut journal.borrow_mut(),|ctx| rope_host::common_entry(ctx,slot,0x67,false,&[]))
+                                .map_err(|error|{*action_error.borrow_mut()=Some(error);
+                                    MovementSessionError::Bounds("rope idle weapon draw")})?;
+                        } else {
+                            controls.borrow_mut().take_weapon_out(services,slot,resources,configuration)?;
+                        }
                     }
                     //41d3c0: the live421c90 head prefix follows424330,
                     //before water/death admission and before the principal.
