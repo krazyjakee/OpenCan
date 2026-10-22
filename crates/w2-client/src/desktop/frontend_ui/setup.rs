@@ -1320,11 +1320,12 @@ impl DesktopShell {
             };
             match result {
                 Ok(()) => {
-                    self.worker.bind_owner(self.job_owner_stamp());
                     match kind {
                         SchemeKind::Options => self.options_path = path,
                         SchemeKind::Weapons => self.weapon_path = path,
                     }
+                    // The owner stamp covers the path: bind after changing it.
+                    self.worker.bind_owner(self.job_owner_stamp());
                     self.menu_panel.setup.message = format!(
                         "Loading {title}… Previous selection retained until validation succeeds."
                     );

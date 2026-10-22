@@ -263,11 +263,13 @@ impl DesktopShell {
             SchemeKind::Options => self.worker.options(source, path.clone())?,
             SchemeKind::Weapons => self.worker.weapons(source, path.clone())?,
         }
-        self.worker.bind_owner(self.job_owner_stamp());
         match kind {
             SchemeKind::Options => self.options_path = path.clone(),
             SchemeKind::Weapons => self.weapon_path = path.clone(),
         }
+        // The owner stamp covers the path: bind after changing it, or the
+        // load is cancelled as stale on its first poll.
+        self.worker.bind_owner(self.job_owner_stamp());
         let title = if kind == SchemeKind::Options {
             "Option scheme"
         } else {
