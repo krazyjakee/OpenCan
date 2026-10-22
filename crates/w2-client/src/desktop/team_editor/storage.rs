@@ -85,7 +85,21 @@ impl DesktopShell {
                     }
                     Ok(None) => {
                         self.team_panel.frontend_library_ready = true;
-                        if !self.team_panel.install_starter_teams() {
+                        if self.team_panel.install_starter_teams() {
+                            // Open the first team, as a restored library does,
+                            // so the editor never depends on which of the load
+                            // and an earlier selection finished first.
+                            if in_teams {
+                                let first = self
+                                    .team_panel
+                                    .editor
+                                    .library()
+                                    .teams()
+                                    .first()
+                                    .map(|team| team.id());
+                                self.team_panel.select(first);
+                            }
+                        } else {
                             self.team_panel.message =
                                 "No saved team library yet. Existing teams retained.".to_owned();
                         }
