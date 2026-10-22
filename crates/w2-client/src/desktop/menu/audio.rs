@@ -131,6 +131,8 @@ impl MenuAudio {
             return;
         }
         self.source = source.clone();
+        // A new data folder stops every channel; start the music again.
+        self.music_on = false;
         self.effects.clear();
         self.lines.clear();
         self.receiver = source.map(|source| {
@@ -216,6 +218,10 @@ impl MenuAudio {
         service: &mut AudioService<B>,
         path: &w2_assets::AssetPath,
     ) {
+        // The device opens shortly after launch; try again next frame.
+        if service.status().device != w2_platform::audio::DeviceStatus::Ready {
+            return;
+        }
         self.music_on = true;
         let Some(source) = &self.source else {
             return;

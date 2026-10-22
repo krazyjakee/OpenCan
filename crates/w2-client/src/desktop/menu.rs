@@ -404,8 +404,7 @@ impl DesktopShell {
             self.menu.apply_requests();
         }
 
-        if self.menu.greeted
-            && !self.menu.audio.music_on
+        if !self.menu.audio.music_on
             && let Ok(path) = self.music_track_path(MENU_TRACK)
         {
             self.menu.audio.start_music(&mut self.audio, &path);
