@@ -245,8 +245,6 @@ pub(crate) struct MultiplayerState {
     connection: settings::Connection,
     /// The player's Nation, 1 to 49 or 0 for none.
     nation: u8,
-    /// 4200a0 retains the locale-derived default even with a saved selection.
-    derived_nation: u8,
     /// When this joiner started connecting, until the host admits it.
     joining_since: Option<std::time::Instant>,
     /// Host: the waiting-for-players list last sent to the joiners.
@@ -348,8 +346,7 @@ impl Default for MultiplayerState {
             joiner_view: joiner_view::JoinerView::default(),
             settings_store: None,
             connection: settings::Connection::default(),
-            nation: 1,
-            derived_nation: 1,
+            nation: 0,
             joining_since: None,
             announced_waiting: None,
             game_sort: pages::GameSort::default(),
@@ -453,17 +450,12 @@ impl DesktopShell {
         &mut self,
         store: Result<Option<MultiplayerStore>, String>,
     ) {
-        self.configure_multiplayer_for_lcid(store, settings::system_lcid());
+        self.configure_multiplayer_settings(store);
     }
 
-    fn configure_multiplayer_for_lcid(
-        &mut self,
-        store: Result<Option<MultiplayerStore>, String>,
-        lcid: u32,
-    ) {
-        let derived = settings::nation_from_lcid(lcid);
-        self.multiplayer.derived_nation = derived;
-        self.multiplayer.nation = derived;
+    fn configure_multiplayer_settings(&mut self, store: Result<Option<MultiplayerStore>, String>) {
+        // A new player has no nation (Unknown) until they choose one.
+        self.multiplayer.nation = 0;
         self.multiplayer.settings_store = None;
         let loaded = store.and_then(|store| {
             let Some(store) = store else {
@@ -482,10 +474,7 @@ impl DesktopShell {
                 if saved.connection == settings::Connection::Lan {
                     self.multiplayer.page = MenuPage::Lan;
                 }
-                self.multiplayer.nation = settings::effective_nation(
-                    u32::from(saved.nation),
-                    self.multiplayer.derived_nation,
-                );
+                self.multiplayer.nation = settings::effective_nation(u32::from(saved.nation));
                 if self.multiplayer.nation != saved.nation {
                     self.save_multiplayer_settings();
                 }
