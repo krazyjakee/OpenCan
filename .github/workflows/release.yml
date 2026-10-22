@@ -2,12 +2,15 @@
 # with the checked pipeline in docs/DEVELOPER_GUIDE.md#release-packaging.
 # A v* tag that matches the workspace version publishes a GitHub release; a
 # manual run builds the same artifacts with a -dev version and keeps them as
-# workflow artifacts only.
+# workflow artifacts only. Tag a main commit whose CI passed: the release does
+# not rerun the test suite.
 #
 # Every job runs on the self-hosted runners (myoung34 Ubuntu 22.04 images
-# labelled `wormies`, using the host's Docker daemon):
-# - Windows is cross-built with MinGW; its MSI is built with msitools' wixl and
-#   installed and started under Wine, in an Ubuntu 24.04 container.
+# labelled `wormies`, using the host's Docker daemon). Each build keeps its
+# Cargo target, the Linux sysroot and the macOS SDK beside the checkout, so
+# repeat releases reuse compiled dependencies and downloads.
+# - Windows is cross-built with MinGW; its MSI is built with msitools' wixl in
+#   tools/ci/msi.Dockerfile and checked by extracting it (not installed).
 # - macOS is cross-built with clang and lld against a pinned macOS SDK. The
 #   DMG is an ISO 9660 image macOS opens as a disk image. A Mac client cannot
 #   start here, so its Mach-O header and ad-hoc signature are checked instead.
@@ -25,36 +28,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  version:
-    runs-on: [self-hosted, wormies]
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-    steps:
-      - uses: actions/checkout@v4
-      # tomllib needs Python 3.11; the runner image has 3.10.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - id: version
-        run: |
-          workspace=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#v}
-          else
-            version="$workspace-dev.g${GITHUB_SHA::12}"
-          fi
-          case $version in
-            "$workspace"|"$workspace"-*) ;;
-            *) echo "::error::Tag $GITHUB_REF_NAME does not match workspace version $workspace"; exit 1 ;;
-          esac
-          case $version in *-*) prerelease=true ;; *) prerelease=false ;; esac
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-
   build:
     name: ${{ matrix.platform }} ${{ matrix.arch }}
-    needs: version
     runs-on: [self-hosted, wormies]
     timeout-minutes: 120
     strategy:
@@ -65,26 +40,24 @@ jobs:
           - platform: linux
             arch: x86_64
             formats: deb,rpm
-            options: --verify-checkout --repeat
-          # Cross-built with MinGW; the MSI is built and installed under Wine below.
+            packages: dpkg-dev rpm desktop-file-utils
           - platform: windows
             arch: x86_64
             rust_target: x86_64-pc-windows-gnu
-            options: --repeat
+            packages: gcc-mingw-w64-x86-64
           - platform: macos
             arch: x86_64
             rust_target: x86_64-apple-darwin
             target_option: --target x86_64-apple-darwin
             formats: dmg
-            options: --repeat
+            packages: clang lld genisoimage xorriso
           - platform: macos
             arch: aarch64
             rust_target: aarch64-apple-darwin
             target_option: --target aarch64-apple-darwin
             formats: dmg
-            options: --repeat
+            packages: clang lld genisoimage xorriso
     env:
-      VERSION: ${{ needs.version.outputs.version }}
       # Matches LSMinimumSystemVersion in the app's Info.plist.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       # The macOS SDK the cross build links against. Apple's licence does not
@@ -97,57 +70,31 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      # The release tools need Python 3.11 or newer; the runner image has 3.10.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install tools
-        run: |
-          # tzdata: the provenance records the finish time in Europe/London.
-          packages='build-essential binutils gpgv curl tzdata libasound2-dev libudev-dev pkg-config'
-          case '${{ matrix.platform }}' in
-            # --verify-checkout's w2-ui text tests measure real DejaVu glyphs.
-            linux) packages="$packages dpkg-dev rpm desktop-file-utils fonts-dejavu-core fonts-dejavu-extra" ;;
-            windows) packages="$packages gcc-mingw-w64-x86-64" ;;
-            macos) packages="$packages clang lld genisoimage xorriso" ;;
-          esac
-          # Runner containers persist between jobs; finish and repair any
-          # install a cancelled job interrupted before installing more.
-          export DEBIAN_FRONTEND=noninteractive
-          sudo -E dpkg --configure -a
-          sudo apt-get update
-          sudo -E apt-get -f install -y
-          sudo -E apt-get install -y $packages
-      # The runner image has no Rust; install rustup into its cached
-      # CARGO_HOME, then the toolchain pinned in rust-toolchain.toml. Docker
-      # creates the cache volumes root-owned, and jobs run as `runner`.
-      - name: Install Rust
-        run: |
-          for cache in "$CARGO_HOME" "$RUSTUP_HOME"; do
-            if [ -n "$cache" ] && [ ! -O "$cache" ]; then sudo chown "$(id -u):$(id -g)" "$cache"; fi
-          done
-          bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-          if [ ! -x "$bin/rustup" ]; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
-              sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
-          fi
-          echo "$bin" >> "$GITHUB_PATH"
-          export PATH="$bin:$PATH"
-          rustup toolchain install
-          rustup show active-toolchain
-          if [ -n '${{ matrix.rust_target }}' ]; then rustup target add '${{ matrix.rust_target }}'; fi
-      - name: Fetch dependencies
-        run: cargo fetch --locked
+      - run: tools/ci/release-version.sh
+      # tzdata: the provenance records the finish time in Europe/London.
+      - run: >-
+          tools/ci/apt-install.sh build-essential binutils gpgv curl tzdata libasound2-dev
+          libudev-dev pkg-config ${{ matrix.packages }}
+      - run: tools/ci/setup-rust.sh release-target ${{ matrix.rust_target }}
+      - run: cargo fetch --locked
       # clang drives lld's Mach-O linker (ld64.lld) for the target. The
       # declared linker version makes clang pass -platform_version and -arch.
       - name: Prepare macOS SDK and linker
         if: matrix.platform == 'macos'
         run: |
-          sdk="$RUNNER_TEMP/macos-sdk"
-          mkdir -p "$sdk"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.xz" "$MACOS_SDK_URL"
-          echo "$MACOS_SDK_SHA256  $RUNNER_TEMP/sdk.tar.xz" | sha256sum --strict -c -
-          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$sdk"
-          rm "$RUNNER_TEMP/sdk.tar.xz"
+          sdk="$(dirname "$GITHUB_WORKSPACE")/macos-sdk/$MACOS_SDK_SHA256"
+          if [ ! -e "$sdk/.complete" ]; then
+            rm -rf "$sdk" && mkdir -p "$sdk"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.xz" "$MACOS_SDK_URL"
+            echo "$MACOS_SDK_SHA256  $RUNNER_TEMP/sdk.tar.xz" | sha256sum --strict -c -
+            tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$sdk"
+            rm "$RUNNER_TEMP/sdk.tar.xz"
+            touch "$sdk/.complete"
+          fi
           root=$(echo "$sdk"/MacOSX*.sdk)
           case '${{ matrix.arch }}' in aarch64) clang_arch=arm64 ;; *) clang_arch='${{ matrix.arch }}' ;; esac
           linker="$RUNNER_TEMP/${{ matrix.rust_target }}-cc"
@@ -157,21 +104,42 @@ jobs:
           variable=CARGO_TARGET_$(echo '${{ matrix.rust_target }}' | tr 'a-z-' 'A-Z_')_LINKER
           echo "SDKROOT=$root" >> "$GITHUB_ENV"
           echo "$variable=$linker" >> "$GITHUB_ENV"
+      # linux_sysroot.py verifies an existing sysroot instead of fetching it again.
       - name: Prepare Linux sysroot
         if: matrix.platform == 'linux'
         run: |
-          python3 tools/reference/linux_sysroot.py "$RUNNER_TEMP/sysroot"
-          echo "SYSROOT_OPTION=--linux-sysroot $RUNNER_TEMP/sysroot" >> "$GITHUB_ENV"
+          sysroot="$(dirname "$GITHUB_WORKSPACE")/linux-sysroot"
+          python3 tools/reference/linux_sysroot.py "$sysroot"
+          echo "SYSROOT_OPTION=--linux-sysroot $sysroot" >> "$GITHUB_ENV"
       - name: Build, package and inspect
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           python3 tools/reference/release_pipeline.py "$GITHUB_SHA" "$RUNNER_TEMP/release" \
-            --platform '${{ matrix.platform }}' --release-version "$VERSION" \
-            ${{ matrix.target_option }} ${{ matrix.options }} ${SYSROOT_OPTION:-}
+            --platform '${{ matrix.platform }}' --release-version "$VERSION" --repeat \
+            ${{ matrix.target_option }} ${SYSROOT_OPTION:-}
       - name: Package native installers
         if: matrix.formats
         run: python3 tools/reference/package_installers.py "$RUNNER_TEMP"/release/out/*.provenance.json --formats '${{ matrix.formats }}'
+      # wixl needs msitools 0.103; the runner image is Ubuntu 22.04, so the MSI
+      # is built and checked in tools/ci/msi.Dockerfile (Ubuntu 24.04). Files
+      # are copied in and out because the host's Docker daemon cannot see this
+      # runner's paths.
+      - name: Package and check the MSI
+        if: matrix.platform == 'windows'
+        run: |
+          docker build -q -t opencan-msi -f tools/ci/msi.Dockerfile tools/ci
+          out="$RUNNER_TEMP/release/out"
+          id=$(docker create -w /src opencan-msi bash -euc '
+            python3 tools/reference/package_installers.py dist/*.provenance.json --formats msi
+            python3 tools/reference/verify_installation.py dist --platform windows --logs /src/logs')
+          status=0
+          git archive --format=tar HEAD | docker cp - "$id:/src" &&
+            docker cp "$out" "$id:/src/dist" &&
+            docker start -a "$id" || status=$?
+          docker cp "$id:/src/dist/." "$out/" || true
+          mkdir -p "$RUNNER_TEMP/release/logs"
+          docker cp "$id:/src/logs/." "$RUNNER_TEMP/release/logs/" 2>/dev/null || true
+          docker rm -f "$id" >/dev/null
+          exit "$status"
       - name: Verify packages, installation and startup
         if: matrix.platform != 'windows'
         run: |
@@ -215,68 +183,18 @@ jobs:
           path: ${{ runner.temp }}/release/out/*
           if-no-files-found: error
 
-  windows-installer:
-    name: windows x86_64 installer
-    needs: [version, build]
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
     runs-on: [self-hosted, wormies]
-    timeout-minutes: 30
+    permissions:
+      contents: write
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: worms2-windows-x86_64
-          path: dist
-      # wixl needs msitools 0.103 and msiexec a current Wine; the runner image
-      # is Ubuntu 22.04, so both run in tools/ci/wine.Dockerfile (Ubuntu
-      # 24.04). Files are copied in and out because the host's Docker daemon
-      # cannot see this runner's paths.
-      - name: Build the Wine image
-        run: |
-          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          docker build -q -t opencan-wine --build-arg RUST_TOOLCHAIN="$toolchain" \
-            -f tools/ci/wine.Dockerfile tools/ci
-      - name: Package MSI and verify it under Wine
-        run: |
-          id=$(docker create -w /src opencan-wine bash -euc '
-            python3 tools/reference/package_installers.py dist/*.provenance.json --formats msi
-            python3 tools/reference/verify_installation.py dist --platform windows --logs /src/logs')
-          status=0
-          git archive --format=tar HEAD | docker cp - "$id:/src" &&
-            docker cp dist "$id:/src/dist" &&
-            docker start -a "$id" || status=$?
-          docker cp "$id:/src/dist/." dist/ || true
-          mkdir -p "$RUNNER_TEMP/logs" && docker cp "$id:/src/logs/." "$RUNNER_TEMP/logs/" 2>/dev/null || true
-          docker rm -f "$id" >/dev/null
-          exit "$status"
-      - name: Upload logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logs-windows-installer
-          path: ${{ runner.temp }}/logs
-          if-no-files-found: ignore
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: worms2-windows-x86_64-installer
-          path: |
-            dist/*.msi
-            dist/*.msi.sha256
-          if-no-files-found: error
-
-  publish:
-    needs: [version, build, windows-installer]
-    if: github.ref_type == 'tag'
-    runs-on: [self-hosted, wormies]
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      PRERELEASE: ${{ needs.version.outputs.prerelease }}
-    steps:
+      - run: tools/ci/release-version.sh
       - uses: actions/download-artifact@v4
         with:
           pattern: worms2-*
@@ -291,11 +209,7 @@ jobs:
             sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
             echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" |
               sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
-            export DEBIAN_FRONTEND=noninteractive
-            sudo -E dpkg --configure -a
-            sudo apt-get update
-            sudo -E apt-get -f install -y
-            sudo -E apt-get install -y gh
+            tools/ci/apt-install.sh gh
           fi
       - name: Publish release
         env:
@@ -308,7 +222,7 @@ jobs:
 
           Supply your own original Worms 2 data. No original binaries, artwork, audio or decoded assets are included. Choose the data folder in Settings, or start the client with `--asset-root "/path/to/Worms 2"`. See the README and the support matrix for what is supported.
 
-          Linux x86_64 on X11 is the supported platform. CI installs every package and starts the client on Linux and, under Wine, Windows; the macOS apps are cross-built on Linux and checked without being started. Windows and macOS builds have not been played on real hardware. Windows installers are not signed, and Mac apps are unsigned and not notarized: if macOS blocks the first launch, use System Settings > Privacy & Security > Open Anyway.
+          Linux x86_64 on X11 is the supported platform. CI installs and starts the Linux packages; the Windows MSI and the macOS apps are built and checked on Linux without being installed or started. Windows and macOS builds have not been played on real hardware. Windows installers are not signed, and Mac apps are unsigned and not notarized: if macOS blocks the first launch, use System Settings > Privacy & Security > Open Anyway.
 
           Each file has an adjacent `.sha256`. The `.provenance.json` files record the source commit, toolchain, compiler inputs, dependency licences and artifact hashes for each platform.
           EOF

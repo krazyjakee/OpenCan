@@ -6,10 +6,11 @@ plus this platform's installers. Every installer payload must equal the checked
 archive's files byte for byte. Each installed client must be the expected
 architecture and answer --help; no original game data is used or needed.
 
-Off Windows, Windows clients and msiexec run under Wine. Off macOS, the DMG is
-extracted with xorriso and a Mac client cannot be started, so its Mach-O
-header and code signature are checked instead (Apple Silicon requires the
-linker's ad-hoc signature, and every signed page must match it).
+A client only starts on its own platform. Off Windows, the MSI is extracted
+with msitools instead of installed, and its files and shortcut are checked.
+Off macOS, the DMG is extracted with xorriso, and the client's Mach-O header
+and code signature are checked (Apple Silicon requires the linker's ad-hoc
+signature, and every signed page must match it).
 """
 import argparse
 import hashlib
@@ -115,19 +116,12 @@ def check_code_signature(client, target):
     raise ValueError("Code signature has no code directory")
 
 
-def _launcher(client):
-    if str(client).endswith(".exe") and os.name != "nt":
-        return ["wine", str(client)]
-    return [str(client)]
-
-
 def smoke(client):
     """The client must load, print usage and refuse unknown options."""
-    usage = subprocess.run([*_launcher(client), "--help"], capture_output=True, text=True, timeout=60)
+    usage = subprocess.run([str(client), "--help"], capture_output=True, text=True, timeout=60)
     if usage.returncode or not usage.stdout.startswith("Usage: w2-client"):
         raise RuntimeError(f"{client} --help failed ({usage.returncode}): {usage.stdout}{usage.stderr}")
-    refused = subprocess.run([*_launcher(client), "--not-an-option"], capture_output=True, text=True,
-                             timeout=60)
+    refused = subprocess.run([str(client), "--not-an-option"], capture_output=True, text=True, timeout=60)
     if refused.returncode == 0 or "--help" not in refused.stderr:
         raise RuntimeError(f"{client} accepted an unknown option")
     print(f"started: {client}", flush=True)
@@ -180,19 +174,26 @@ def verify_rpm(rpm, stage):
     subprocess.run(["rpm", "--checksig", "--nosignature", str(rpm)], check=True)
 
 
-def _windows_path(path):
-    if os.name == "nt":
-        return str(path)
-    return subprocess.run(["winepath", "-w", str(path)], check=True, capture_output=True,
-                          text=True).stdout.strip()
+def inspect_msi(msi, stage, workspace):
+    """Off Windows: extract the MSI's files and check them and its shortcut."""
+    extracted = workspace / "msi"
+    subprocess.run(["msiextract", "-C", str(extracted), str(msi)], check=True, capture_output=True,
+                   timeout=300)
+    compare_tree(extracted, {f"Programs/Worms2/{name}": (stage / name).read_bytes()
+                             for name in package_installers.WINDOWS_FILES})
+    shortcut = subprocess.run(["msiinfo", "export", str(msi), "Shortcut"], check=True, capture_output=True,
+                              text=True, timeout=60).stdout
+    if "\t[INSTALLDIR]w2-client.exe\t" not in shortcut:
+        raise ValueError("MSI Start menu shortcut does not target the installed client")
 
 
 def verify_msi(msi, stage, workspace, logs):
+    if os.name != "nt":
+        inspect_msi(msi, stage, workspace)
+        return
     directory = workspace / "installed"
-    msiexec = ["msiexec"] if os.name == "nt" else ["wine", "msiexec"]
-    install = subprocess.run([*msiexec, "/i", _windows_path(msi), "/qn", "/norestart",
-                              f"INSTALLDIR={_windows_path(directory)}\\",
-                              "/l*v", _windows_path(logs / "msi-install.log")], timeout=300)
+    install = subprocess.run(["msiexec", "/i", str(msi), "/qn", "/norestart", f"INSTALLDIR={directory}\\",
+                              "/l*v", str(logs / "msi-install.log")], timeout=300)
     if install.returncode not in (0, 3010):
         raise RuntimeError(f"MSI install failed ({install.returncode}); see msi-install.log")
     sentinel = directory / "user-file.txt"
@@ -202,8 +203,8 @@ def verify_msi(msi, stage, workspace, logs):
         smoke(directory / "w2-client.exe")
         sentinel.write_text("Files the user adds must survive uninstalling.\n")
     finally:
-        removal = subprocess.run([*msiexec, "/x", _windows_path(msi), "/qn", "/norestart",
-                                  "/l*v", _windows_path(logs / "msi-uninstall.log")], timeout=300)
+        removal = subprocess.run(["msiexec", "/x", str(msi), "/qn", "/norestart",
+                                  "/l*v", str(logs / "msi-uninstall.log")], timeout=300)
     if removal.returncode not in (0, 3010):
         raise RuntimeError(f"MSI uninstall failed ({removal.returncode}); see msi-uninstall.log")
     if (directory / "w2-client.exe").exists() or not sentinel.exists():
@@ -264,10 +265,12 @@ def verify(directory, platform, system_install=False, logs=None):
         check_architecture(client, platform, provenance["target"])
         if platform == "macos":
             check_code_signature(client, provenance["target"])
-        if platform != "macos" or sys.platform == "darwin":
+        native = {"linux": sys.platform.startswith("linux"), "windows": os.name == "nt",
+                  "macos": sys.platform == "darwin"}[platform]
+        if native:
             smoke(client)
         else:
-            print(f"not started (needs macOS): {client}", flush=True)
+            print(f"not started (needs {platform}): {client}", flush=True)
         if platform == "linux":
             verify_deb(installers["deb"], stage, workspace, system_install)
             verify_rpm(installers["rpm"], stage)

@@ -132,10 +132,9 @@ content after restarting. It uses synthetic files and needs no window, GPU or
 audio device. The first run still compiles the desktop dependencies.
 
 These are the checks CI runs (see `.github/workflows/ci.yml`). On Linux they
-need the system libraries listed above. CI also runs Clippy for
-`x86_64-pc-windows-gnu` in
-[`tools/ci/wine.Dockerfile`](../tools/ci/wine.Dockerfile); the tests are not run
-for Windows. The `ci` profile is the dev
+need the system libraries listed above. CI also runs Clippy for the MinGW
+target `x86_64-pc-windows-gnu`; the tests are not run for Windows. The `ci`
+profile is the dev
 profile without debuginfo or the optimised `w2-sim`, `w2-ui` and `w2-client`
 builds that the dev launch needs, so the workspace tests build about four times
 faster with the same assertions.
@@ -227,15 +226,19 @@ The pipeline then refuses an executable that imports glibc symbols newer than
 2.35. No sysroot library is bundled.
 
 **Release CI.** [`release.yml`](../.github/workflows/release.yml) runs the
-pipeline for Linux x86_64 (against the sysroot, with `--verify-checkout`),
-Windows x86_64 (cross-built), macOS Intel and macOS Apple Silicon, all with
-`--repeat`. It builds deb and rpm, a DMG for each Mac and an MSI, then runs
+pipeline for Linux x86_64 (against the sysroot), Windows x86_64
+(cross-built), macOS Intel and macOS Apple Silicon, all with `--repeat`. It
+does not rerun the test suite, so tag a `main` commit whose CI passed. It builds deb and rpm, a DMG for each Mac and an MSI, then runs
 `verify_installation.py` for each platform. The Linux packages are also
 installed and started in Ubuntu 22.04 and Fedora containers. Pushing a tag `v<workspace version>` (optionally with a
 pre-release suffix, published as a prerelease) publishes every archive,
 installer, `.sha256` and provenance file as a GitHub release. A manual run
 builds `<version>-dev.g<commit>` artifacts without publishing.
-Every job runs on the project's self-hosted Linux runners (label `wormies`):
+Every job runs on the project's self-hosted Linux runners (label `wormies`),
+whose containers persist between jobs. The scripts in
+[`tools/ci`](../tools/ci) skip packages that are already installed and keep
+each job's Cargo target, the Linux sysroot and the macOS SDK beside the
+checkout, so later runs reuse compiled dependencies and downloads.
 
 - macOS is cross-built with clang and `ld64.lld` against a macOS SDK fetched
   from a pinned, checksummed URL; the SDK never enters an artifact. Apple
@@ -243,9 +246,11 @@ Every job runs on the project's self-hosted Linux runners (label `wormies`):
   image (`genisoimage`) that macOS opens as a disk image. A Mac client cannot
   start on Linux, so verification checks its Mach-O header and that every
   signed page matches its code signature instead.
-- The MSI is built with msitools' `wixl` (0.103 or newer) and installed,
-  started and removed with `msiexec` under Wine, in
-  [`tools/ci/wine.Dockerfile`](../tools/ci/wine.Dockerfile).
+- The MSI is built with msitools' `wixl` (0.103 or newer) in
+  [`tools/ci/msi.Dockerfile`](../tools/ci/msi.Dockerfile). Off
+  Windows, verification extracts it with `msiextract` and checks its files
+  and Start menu shortcut instead of installing it; the client is not
+  started.
 
 CI runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
 

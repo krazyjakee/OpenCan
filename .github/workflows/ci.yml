@@ -1,6 +1,11 @@
 # Mirrors the checks in docs/DEVELOPER_GUIDE.md. A public checkout has no
 # original game data, so this runs the same test set as the release
 # pipeline's asset-free export (`release_pipeline.py --verify-export`).
+#
+# Every job runs on the self-hosted runners (myoung34 Ubuntu 22.04 images
+# labelled `wormies`). Their containers persist between jobs and keep
+# CARGO_HOME and RUSTUP_HOME in volumes; tools/ci/setup-rust.sh keeps each
+# job's Cargo target beside the checkout, so dependencies stay compiled.
 name: CI
 
 on:
@@ -17,101 +22,55 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Pull requests that only change Markdown or docs/ skip the Rust jobs; the
-  # policy job still checks their links.
-  changes:
-    if: github.event_name == 'pull_request'
-    runs-on: [self-hosted, wormies]
-    permissions:
-      pull-requests: read
-    outputs:
-      rust: ${{ steps.filter.outputs.rust }}
-    steps:
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          predicate-quantifier: every
-          filters: |
-            rust:
-              - '!**/*.md'
-              - '!docs/**'
-
-  # Every job runs on the self-hosted runners (myoung34 Ubuntu 22.04 images
-  # labelled `wormies`), which keep CARGO_HOME and RUSTUP_HOME in persistent
-  # volumes.
+  # Pull requests that only change Markdown or docs/ skip the Rust work
+  # (tools/ci/rust-changed.sh); the policy job still checks their links.
   rust:
-    needs: changes
-    # Runs unless the filter positively found a docs-only change.
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: [self-hosted, wormies]
     steps:
       - uses: actions/checkout@v4
-      # The client links ALSA (rodio) and udev (gilrs). The w2-ui text tests
-      # measure real DejaVu glyphs, which the runner image lacks. Runner
-      # containers persist between jobs, so first finish and repair any
-      # install a cancelled job interrupted.
-      - name: Install system packages
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          sudo -E dpkg --configure -a
-          sudo apt-get update
-          sudo -E apt-get -f install -y
-          sudo -E apt-get install -y build-essential libasound2-dev libudev-dev pkg-config \
-            fonts-dejavu-core fonts-dejavu-extra
-      # The runner image has no Rust; install rustup into the cached CARGO_HOME.
-      # Docker creates the cache volumes root-owned, and jobs run as `runner`.
-      - name: Install rustup
-        run: |
-          for cache in "$CARGO_HOME" "$RUSTUP_HOME"; do
-            if [ -n "$cache" ] && [ ! -O "$cache" ]; then sudo chown "$(id -u):$(id -g)" "$cache"; fi
-          done
-          bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-          if [ ! -x "$bin/rustup" ]; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
-              sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
-          fi
-          echo "$bin" >> "$GITHUB_PATH"
-          # Beside the checkout, so checkout's clean keeps the build cache; the
-          # runner owns this directory but not the work volume's root above it.
-          echo "CARGO_TARGET_DIR=$(dirname "$GITHUB_WORKSPACE")/cargo-target" >> "$GITHUB_ENV"
-      # Installs the toolchain pinned in rust-toolchain.toml.
-      - run: rustup toolchain install
-      - run: rustup show active-toolchain
-      - run: cargo fmt --all -- --check
+        with:
+          fetch-depth: 2
+      - id: scope
+        run: tools/ci/rust-changed.sh
+      # The client links ALSA (rodio) and udev (gilrs); the w2-ui text tests
+      # measure real DejaVu glyphs, which the runner image lacks.
+      - if: steps.scope.outputs.rust == 'true'
+        run: >-
+          tools/ci/apt-install.sh build-essential libasound2-dev libudev-dev pkg-config
+          fonts-dejavu-core fonts-dejavu-extra
+      - if: steps.scope.outputs.rust == 'true'
+        run: tools/ci/setup-rust.sh ci-target
+      - if: steps.scope.outputs.rust == 'true'
+        run: cargo fmt --all -- --check
       # The ci profile (Cargo.toml) builds the workspace unoptimised and
       # without debuginfo, about four times faster than dev.
-      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
-      # The unoptimised network lobby rebuild test needs about 2 MiB of stack
-      # here too, at the edge of the default test thread; match Windows.
-      - run: cargo test --locked --workspace --profile ci
+      - if: steps.scope.outputs.rust == 'true'
+        run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      # The unoptimised network lobby rebuild test needs about 2 MiB of stack,
+      # at the edge of the default test thread.
+      - if: steps.scope.outputs.rust == 'true'
+        run: cargo test --locked --workspace --profile ci
         env:
           RUST_MIN_STACK: 8388608
 
-  # Windows: Clippy on the MinGW cross target in tools/ci/wine.Dockerfile,
-  # on the self-hosted runners. The tests are not run under Wine. The source
-  # is piped in because the host's Docker daemon cannot see this runner's
-  # paths; named volumes keep the registry and build output between runs.
+  # Clippy for the Windows release target (MinGW); the tests are not run for
+  # Windows.
   windows:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: [self-hosted, wormies]
     steps:
       - uses: actions/checkout@v4
-      - name: Build the Wine image
-        run: |
-          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          docker build -q -t opencan-wine --build-arg RUST_TOOLCHAIN="$toolchain" \
-            -f tools/ci/wine.Dockerfile tools/ci
-      - name: Clippy for the Windows target
-        run: |
-          git archive --format=tar HEAD | docker run --rm -i \
-            -e CARGO_TERM_COLOR=always -e CARGO_TARGET_DIR=/target \
-            -v opencan-wine-registry:/usr/local/cargo/registry -v opencan-wine-target:/target \
-            opencan-wine bash -euc '
-              mkdir /src && tar -x -C /src && cd /src
-              cargo clippy --locked --workspace --all-targets --profile ci \
-                --target x86_64-pc-windows-gnu -- -D warnings'
+        with:
+          fetch-depth: 2
+      - id: scope
+        run: tools/ci/rust-changed.sh
+      - if: steps.scope.outputs.rust == 'true'
+        run: tools/ci/apt-install.sh build-essential gcc-mingw-w64-x86-64
+      - if: steps.scope.outputs.rust == 'true'
+        run: tools/ci/setup-rust.sh ci-target x86_64-pc-windows-gnu
+      - if: steps.scope.outputs.rust == 'true'
+        run: >-
+          cargo clippy --locked --workspace --all-targets --profile ci
+          --target x86_64-pc-windows-gnu -- -D warnings
 
   policy:
     runs-on: [self-hosted, wormies]
