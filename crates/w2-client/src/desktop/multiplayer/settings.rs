@@ -137,8 +137,10 @@ pub(super) fn nation_from_lcid(lcid: u32) -> u8 {
     }
 }
 
+/// A saved Nation 1 to 49, or 0 (Unknown) when the player chose no nation in
+/// the modern player card; anything else uses the locale's nation.
 pub(super) fn effective_nation(saved: u32, derived: u8) -> u8 {
-    if (1..=49).contains(&saved) {
+    if (0..=49).contains(&saved) {
         saved as u8
     } else {
         derived

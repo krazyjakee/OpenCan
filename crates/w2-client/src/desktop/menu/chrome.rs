@@ -541,9 +541,17 @@ impl DesktopShell {
             inner.min + vec2(0.0, 1.6 * rem),
             vec2(inner.width().min(24.0 * rem), 2.8 * rem),
         );
-        let grid_top = field.bottom() + 1.2 * rem;
-        let cell = vec2(4.4 * rem, 4.2 * rem);
-        let columns = ((inner.width() / cell.x).floor() as usize).max(1);
+        let grid = Rect::from_min_max(pos2(inner.left(), field.bottom() + 1.2 * rem), inner.max);
+        // Unknown (no nation), then Nations 1 to 49 as the original offers.
+        let nations: Vec<u8> = (0..=49).collect();
+        // Fit every flag: the most columns of at least 4.4rem, rows to suit.
+        let columns = ((grid.width() / (4.4 * rem)).floor() as usize).max(1);
+        let rows = nations.len().div_ceil(columns);
+        let cell = vec2(
+            grid.width() / columns as f32,
+            (grid.height() / rows as f32).min(4.6 * rem),
+        );
+        let names: Vec<String> = nations.iter().map(|n| self.nation_name(*n)).collect();
         let chosen = scoped(kit, |kit| {
             kit.text_field(
                 Id::new("menu-player-name"),
@@ -554,20 +562,17 @@ impl DesktopShell {
                 false,
             );
             let mut chosen = None;
-            for nation_index in 1..50usize {
-                let index = nation_index - 1;
+            for (index, (&choice, label)) in nations.iter().zip(&names).enumerate() {
                 let at = pos2(
-                    inner.left() + (index % columns) as f32 * cell.x,
-                    grid_top + (index / columns) as f32 * cell.y,
+                    grid.left() + (index % columns) as f32 * cell.x,
+                    grid.top() + (index / columns) as f32 * cell.y,
                 );
-                let rect = Rect::from_min_size(at, cell - vec2(0.4 * rem, 0.4 * rem));
-                if rect.bottom() > inner.bottom() {
-                    break;
-                }
-                let id = Id::new(("menu-nation", nation_index));
+                let rect = Rect::from_min_size(at, cell - vec2(0.3 * rem, 0.3 * rem));
+                let id = Id::new(("menu-nation", choice));
                 let state = kit.item(id, rect, focus::Kind::Button, true);
+                kit.describe(id, rect, ui::WidgetType::RadioButton, label, true);
                 let painter = kit.painter();
-                let selected = usize::from(nation) == nation_index;
+                let selected = nation == choice;
                 if selected || state.focused {
                     theme::rounded(
                         &painter,
@@ -580,12 +585,36 @@ impl DesktopShell {
                         }),
                     );
                 }
-                if let Some((texture, uv)) = kit.art.flag(nation_index) {
-                    let flag = Rect::from_center_size(rect.center(), vec2(2.9 * rem, 2.4 * rem));
+                let label_height = (0.62 * rem).min(rect.height() * 0.25);
+                let flag_area = Rect::from_min_max(
+                    rect.min + vec2(0.2 * rem, 0.15 * rem),
+                    pos2(
+                        rect.right() - 0.2 * rem,
+                        rect.bottom() - label_height - 0.25 * rem,
+                    ),
+                );
+                if let Some((texture, uv)) = kit.art.flag(usize::from(choice)) {
+                    let flag = theme::contain(flag_area, vec2(44.0, 36.0));
                     painter.image(texture, flag, uv, Color32::WHITE);
                 }
+                let size = theme::fit_size(
+                    painter.ctx(),
+                    label,
+                    label_height,
+                    rect.width() - 0.2 * rem,
+                    TextStyle::Plain(theme::INK),
+                );
+                let colour = if selected { theme::WHITE } else { theme::INK };
+                theme::text_in(
+                    &painter,
+                    Rect::from_min_max(pos2(rect.left(), flag_area.bottom()), rect.max),
+                    vec2(0.5, 0.5),
+                    label,
+                    size,
+                    TextStyle::Plain(colour),
+                );
                 if state.activated {
-                    chosen = Some(nation_index as u8);
+                    chosen = Some(choice);
                 }
             }
             chosen
@@ -597,6 +626,25 @@ impl DesktopShell {
             kit.cue(Cue::Toggle);
             self.menu.request(Request::Close);
         }
+    }
+}
+
+impl DesktopShell {
+    /// A nation's name from the original string table (392 Unknown, 391 the
+    /// United Kingdom, then 393 onwards), or its number.
+    fn nation_name(&self, nation: u8) -> String {
+        let id = match nation {
+            0 => 392,
+            1 => 391,
+            n => 391 + u16::from(n),
+        };
+        self.menu_panel
+            .original_string(id)
+            .map(str::to_owned)
+            .unwrap_or_else(|| match nation {
+                0 => "Unknown".to_owned(),
+                n => format!("Nation {n}"),
+            })
     }
 }
 
