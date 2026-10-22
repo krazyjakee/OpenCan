@@ -626,6 +626,7 @@ impl DesktopShell {
         if matches!(self.shell.view(), View::Match | View::Results) {
             // The match owns the music channel; the menu restarts its own after.
             self.menu.audio.music_on = false;
+            self.poll_mission_save(ui.ctx());
             self.hotseat_ui(ui);
             return;
         }
