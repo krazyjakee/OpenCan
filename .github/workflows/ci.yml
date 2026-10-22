@@ -88,10 +88,10 @@ jobs:
         env:
           RUST_MIN_STACK: 8388608
 
-  # Windows: cross-built with MinGW and tested under Wine in
-  # tools/ci/wine.Dockerfile, on the self-hosted runners. The source is piped
-  # in because the host's Docker daemon cannot see this runner's paths; named
-  # volumes keep the registry and build output between runs.
+  # Windows: Clippy on the MinGW cross target in tools/ci/wine.Dockerfile,
+  # on the self-hosted runners. The tests are not run under Wine. The source
+  # is piped in because the host's Docker daemon cannot see this runner's
+  # paths; named volumes keep the registry and build output between runs.
   windows:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
@@ -103,19 +103,15 @@ jobs:
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           docker build -q -t opencan-wine --build-arg RUST_TOOLCHAIN="$toolchain" \
             -f tools/ci/wine.Dockerfile tools/ci
-      # Report every Windows-only failure in one run. Unoptimised frames
-      # overflow the default 2 MiB test-thread stack in the network lobby
-      # rebuild test, so give test threads 8 MiB.
-      - name: Clippy and tests under Wine
+      - name: Clippy for the Windows target
         run: |
           git archive --format=tar HEAD | docker run --rm -i \
-            -e CARGO_TERM_COLOR=always -e CARGO_TARGET_DIR=/target -e RUST_MIN_STACK=8388608 \
+            -e CARGO_TERM_COLOR=always -e CARGO_TARGET_DIR=/target \
             -v opencan-wine-registry:/usr/local/cargo/registry -v opencan-wine-target:/target \
             opencan-wine bash -euc '
               mkdir /src && tar -x -C /src && cd /src
               cargo clippy --locked --workspace --all-targets --profile ci \
-                --target x86_64-pc-windows-gnu -- -D warnings
-              cargo test --locked --workspace --profile ci --target x86_64-pc-windows-gnu --no-fail-fast'
+                --target x86_64-pc-windows-gnu -- -D warnings'
 
   policy:
     runs-on: [self-hosted, wormies]

@@ -132,9 +132,10 @@ content after restarting. It uses synthetic files and needs no window, GPU or
 audio device. The first run still compiles the desktop dependencies.
 
 These are the checks CI runs (see `.github/workflows/ci.yml`). On Linux they
-need the system libraries listed above. CI also cross-builds the workspace
-for `x86_64-pc-windows-gnu` and runs Clippy and the tests under Wine, in
-[`tools/ci/wine.Dockerfile`](../tools/ci/wine.Dockerfile). The `ci` profile is the dev
+need the system libraries listed above. CI also runs Clippy for
+`x86_64-pc-windows-gnu` in
+[`tools/ci/wine.Dockerfile`](../tools/ci/wine.Dockerfile); the tests are not run
+for Windows. The `ci` profile is the dev
 profile without debuginfo or the optimised `w2-sim`, `w2-ui` and `w2-client`
 builds that the dev launch needs, so the workspace tests build about four times
 faster with the same assertions.
