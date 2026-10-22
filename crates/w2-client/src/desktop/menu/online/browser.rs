@@ -56,7 +56,7 @@ impl DesktopShell {
         ]);
     }
 
-    /// Host game, Host private, Quick join, Join a friend, the latest
+    /// Host game, Quick join, Join a friend, the latest
     /// message and the Servers dialog.
     fn online_actions(&mut self, kit: &mut Kit, rect: Rect, lan: bool, reach: &Reach) {
         let rem = kit.rem;
@@ -66,33 +66,13 @@ impl DesktopShell {
         let mut y = rect.top();
         let host_id = Id::new("online-host");
         kit.nav.prefer(host_id);
-        let (host, private) = if lan {
-            let host = kit.button(
-                host_id,
-                Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), row)),
-                "Host game",
-                ButtonStyle::Primary,
-                !busy,
-            );
-            (host, None)
-        } else {
-            let half = (rect.width() - rem) / 2.0;
-            let host = kit.button(
-                host_id,
-                Rect::from_min_size(pos2(rect.left(), y), vec2(half, row)),
-                "Host game",
-                ButtonStyle::Primary,
-                lobby && !busy,
-            );
-            let private = kit.button(
-                Id::new("online-host-private"),
-                Rect::from_min_size(pos2(rect.left() + half + rem, y), vec2(half, row)),
-                "Host private",
-                ButtonStyle::Primary,
-                lobby && !busy,
-            );
-            (host, Some(private))
-        };
+        let host = kit.button(
+            host_id,
+            Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), row)),
+            "Host game",
+            ButtonStyle::Primary,
+            lobby && !busy,
+        );
         y += row + 1.0 * rem;
         let quick = (!lan).then(|| {
             let state = kit.button(
@@ -203,17 +183,11 @@ impl DesktopShell {
             Reach::Offline => ("You're offline", "Host on the local network instead"),
             _ => ("Can't reach the lobby", "Host on the local network instead"),
         };
-        for state in [Some(&host), private.as_ref(), quick.as_ref()]
-            .into_iter()
-            .flatten()
-        {
+        for state in std::iter::once(&host).chain(quick.as_ref()) {
             refused(kit, state, why, sub);
         }
-        if (host.activated || private.as_ref().is_some_and(|state| state.activated))
-            && !self.online_need_name(kit)
-        {
-            let private = private.as_ref().is_some_and(|state| state.activated);
-            self.online_open(kit, Modal::HostGame(private));
+        if host.activated && !self.online_need_name(kit) {
+            self.online_open(kit, Modal::HostGame);
         }
         if quick.is_some_and(|state| state.activated) && !self.online_need_name(kit) {
             self.menu.online.joined = None;

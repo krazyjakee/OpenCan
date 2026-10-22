@@ -17,6 +17,7 @@ use crate::network_transport::{
     self as network_transport, HOST_PEER, SessionTransport, SharedTransport, TransportError,
 };
 use network_match::{NetworkDriver, NetworkHotseatRuntime};
+use network_transport::noray::NorayRegistration;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use w2_net::lobby::SlotOwner;
 use w2_net::{PeerId, SessionId};
@@ -60,12 +61,13 @@ pub(crate) const CONNECT_DEADLINE: std::time::Duration = std::time::Duration::fr
 /// Opens connections: the native ENet/Noray transport by default; tests
 /// install the in-memory loopback.
 pub(crate) trait NetworkTransports {
-    /// Host directly on `port`, or through a Noray `server`. Returns the
-    /// transport and, when known, the public join address to share.
+    /// Host directly on `port`, or on a finished Noray `relay`
+    /// registration. Returns the transport and, when known, the public join
+    /// address to share.
     fn host(
         &self,
         port: u16,
-        noray: Option<&str>,
+        relay: Option<NorayRegistration>,
     ) -> Result<(Box<dyn SessionTransport>, Option<String>), TransportError>;
     /// Join `enet://IP:PORT` or `noray://SERVER[:PORT]/ID[?relay]`.
     fn connect(&self, address: &str) -> Result<Box<dyn SessionTransport>, TransportError>;
@@ -77,11 +79,12 @@ impl NetworkTransports for EnetTransports {
     fn host(
         &self,
         port: u16,
-        noray: Option<&str>,
+        relay: Option<NorayRegistration>,
     ) -> Result<(Box<dyn SessionTransport>, Option<String>), TransportError> {
-        match noray {
-            Some(server) => {
-                let host = network_transport::noray::host(server, w2_net::MAX_PEERS)?;
+        match relay {
+            Some(registration) => {
+                let host =
+                    network_transport::noray::host_registered(registration, w2_net::MAX_PEERS)?;
                 let address = host.join_address();
                 Ok((Box::new(host), Some(address)))
             }
@@ -149,11 +152,40 @@ enum Phase {
     },
 }
 
-/// A background lobby-service request.
+/// A background lobby-service or relay request.
 enum Discovery {
     Listing(Receiver<Result<Vec<LobbyListing>, String>>),
     /// A listed game or (`true`) room's join address.
     Resolving(Receiver<Result<String, String>>, bool),
+    /// Registering with the Noray relay, then hosting what it is for.
+    Registering(Receiver<Result<NorayRegistration, String>>, AfterRelay),
+}
+
+/// What a relay registration was made for: hosting waits on the relay's
+/// answers, so it registers on a worker thread and finishes here.
+enum AfterRelay {
+    Game(Box<PendingGame>),
+    Room(PendingRoom),
+}
+
+/// A game checked and set up, waiting only for its transport.
+struct PendingGame {
+    /// Unlisted: only its join code finds it.
+    private: bool,
+    port: u16,
+    internet: bool,
+    setup: NetworkSetup,
+    skills: Vec<Option<u8>>,
+    password: Option<String>,
+    /// The game name chosen in the Host game dialog.
+    name: Option<String>,
+}
+
+/// A room checked, waiting only for its transport.
+struct PendingRoom {
+    port: u16,
+    name: String,
+    password: Option<String>,
 }
 
 pub(crate) struct MultiplayerState {
@@ -586,7 +618,13 @@ impl DesktopShell {
     /// Create a game: on the Internet page through the relay and listed by
     /// the lobby service, unless `private`, which lists it only by its join
     /// code and opens the door at once; on the Lan page directly on the port.
+    /// Through the relay the game opens once the relay has answered.
     fn host_game(&mut self, private: bool) -> Result<(), String> {
+        self.host_game_named(private, None)
+    }
+
+    /// Create a game called `name` (`None`: the default name).
+    fn host_game_named(&mut self, private: bool, name: Option<String>) -> Result<(), String> {
         let port: u16 = self
             .multiplayer
             .port
@@ -603,16 +641,68 @@ impl DesktopShell {
         }
         let (setup, skills) = self.host_setup()?;
         let internet = self.multiplayer.page != MenuPage::Lan;
-        let noray = if internet {
-            self.multiplayer.servers.relay.clone()
-        } else {
-            String::new()
+        let game = PendingGame {
+            private,
+            port,
+            internet,
+            setup,
+            skills,
+            password: self.multiplayer.create_password.clone(),
+            name,
         };
-        let (transport, public) = self
-            .multiplayer
-            .transports
-            .host(port, (!noray.is_empty()).then_some(noray.as_str()))
-            .string_err()?;
+        let relay = self.multiplayer.servers.relay.clone();
+        if internet && !relay.is_empty() {
+            self.register_relay(relay, AfterRelay::Game(Box::new(game)));
+            return Ok(());
+        }
+        self.open_game(game, None)
+    }
+
+    /// Register with the Noray `relay` on a worker thread; `multiplayer_logic`
+    /// hosts `then` when it answers.
+    fn register_relay(&mut self, relay: String, then: AfterRelay) {
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = network_transport::noray::register_host(&relay).map_err(|error| {
+                let detail = match error {
+                    TransportError::ServiceUnavailable { detail, .. } => detail,
+                    error => error.to_string(),
+                };
+                format!(
+                    "The relay server {relay} is not answering ({detail}). Try again later, \
+                     or choose another relay under Servers."
+                )
+            });
+            let _ = sender.send(result);
+        });
+        self.multiplayer.discovery = Some(Discovery::Registering(receiver, then));
+        self.multiplayer.message = "Contacting the relay server…".into();
+    }
+
+    /// Stop waiting for the relay; nothing is hosted.
+    pub(super) fn cancel_registering(&mut self) {
+        if matches!(self.multiplayer.discovery, Some(Discovery::Registering(..))) {
+            self.multiplayer.discovery = None;
+            self.multiplayer.message.clear();
+        }
+    }
+
+    /// Open a checked game on its transport.
+    fn open_game(
+        &mut self,
+        game: PendingGame,
+        relay: Option<NorayRegistration>,
+    ) -> Result<(), String> {
+        let PendingGame {
+            private,
+            port,
+            internet,
+            setup,
+            skills,
+            password,
+            name,
+        } = game;
+        let (transport, public) = self.multiplayer.transports.host(port, relay).string_err()?;
         let shared = SharedTransport::new(transport);
         let mut host = LobbyHost::new(
             shared.clone(),
@@ -625,8 +715,11 @@ impl DesktopShell {
         let (filter, censor) = self.chat_filter();
         host.chat_box_mut().set_filter(filter, censor);
         self.multiplayer.base = Some((setup, skills));
-        if let Some(password) = &self.multiplayer.create_password {
+        if let Some(password) = &password {
             host.set_password(Some(password)).string_err()?;
+        }
+        if let Some(name) = name {
+            host.set_game_name(room::chosen_game_name(&name, &self.multiplayer.name));
         }
         // A game created inside a room is listed in that room only, unless
         // it is private.
@@ -1283,6 +1376,24 @@ impl DesktopShell {
                         Err(TryRecvError::Disconnected) => self.multiplayer.discovery = None,
                     }
                 }
+                Discovery::Registering(receiver, _) => match receiver.try_recv() {
+                    Ok(result) => {
+                        let Some(Discovery::Registering(_, then)) =
+                            self.multiplayer.discovery.take()
+                        else {
+                            unreachable!()
+                        };
+                        let opened = result.and_then(|relay| match then {
+                            AfterRelay::Game(game) => self.open_game(*game, Some(relay)),
+                            AfterRelay::Room(room) => self.open_room(room, Some(relay)),
+                        });
+                        if let Err(error) = opened {
+                            self.multiplayer.message = error;
+                        }
+                    }
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) => self.multiplayer.discovery = None,
+                },
             }
         }
         // An interrupted session (host lost, player unavailable) shows no

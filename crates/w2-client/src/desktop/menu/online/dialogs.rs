@@ -30,6 +30,20 @@ fn dialog_buttons(inner: Rect, rem: f32, widths: (f32, f32)) -> (Rect, Rect) {
     )
 }
 
+/// A dialog's progress or failure line above its buttons, wrapped.
+fn status_line(kit: &Kit, rect: Rect, text: &str, colour: Color32) {
+    let painter = kit.painter();
+    let galley = painter.layout(
+        text.to_owned(),
+        theme::body(0.85 * kit.rem),
+        colour,
+        rect.width(),
+    );
+    painter
+        .with_clip_rect(rect)
+        .galley(rect.min, galley, colour);
+}
+
 impl DesktopShell {
     /// The dialogs of the menu phase, most urgent first, and Back for them.
     pub(super) fn online_menu_dialogs(&mut self, kit: &mut Kit, screen: Rect) {
@@ -42,9 +56,7 @@ impl DesktopShell {
         } else {
             self.menu.online.name_draft = None;
             match self.menu.online.modal {
-                Some((Modal::HostGame(private), opened)) => {
-                    self.online_host_game(kit, screen, private, opened)
-                }
+                Some((Modal::HostGame, opened)) => self.online_host_game(kit, screen, opened),
                 Some((Modal::CreateRoom, opened)) => self.online_create_room(kit, screen, opened),
                 Some((Modal::RoomChat, opened)) => self.online_room_chat(kit, screen, opened),
                 Some((Modal::Servers, opened)) => self.online_servers(kit, screen, opened),
@@ -185,15 +197,17 @@ impl DesktopShell {
     }
 
     /// Host game: an optional name and password, both changeable later in
-    /// the lobby (then Apply).
-    fn online_host_game(&mut self, kit: &mut Kit, screen: Rect, private: bool, opened: f64) {
+    /// the lobby (then Apply), and on the Internet tab whether the game is
+    /// left out of the public list.
+    fn online_host_game(&mut self, kit: &mut Kit, screen: Rect, opened: f64) {
         let rem = kit.rem;
-        let title = match (self.mp_lan_tab(), private) {
-            (true, _) => "Host on your network",
-            (false, true) => "Host private game",
-            (false, false) => "Host game",
+        let lan = self.mp_lan_tab();
+        let title = if lan {
+            "Host on your network"
+        } else {
+            "Host game"
         };
-        let inner = kit.modal_box(screen, vec2(34.0 * rem, 26.0 * rem), title, None, opened);
+        let inner = kit.modal_box(screen, vec2(34.0 * rem, 28.0 * rem), title, None, opened);
         caption(kit, inner.min, "Game name");
         let name = Rect::from_min_size(
             inner.min + vec2(0.0, 1.5 * rem),
@@ -208,8 +222,17 @@ impl DesktopShell {
             pos2(inner.left(), name.bottom() + 2.3 * rem),
             vec2(inner.width(), 2.8 * rem),
         );
+        let unlisted = Rect::from_min_size(
+            pos2(inner.left(), password.bottom() + 1.2 * rem),
+            vec2(inner.width(), 2.8 * rem),
+        );
         let default_name = self.mp_default_game_name();
         let (cancel, host) = dialog_buttons(inner, rem, (8.0 * rem, 8.0 * rem));
+        let status = Rect::from_min_max(
+            pos2(inner.left(), unlisted.bottom() + 0.8 * rem),
+            pos2(inner.right(), host.top() - 0.6 * rem),
+        );
+        let waiting = self.menu.online.hosting && self.mp_registering();
         let (entered, cancel, host) = scoped(kit, |kit| {
             self.online_field(
                 kit,
@@ -229,6 +252,15 @@ impl DesktopShell {
                 w2_net::lobby::MAX_NAME_BYTES,
                 false,
             );
+            if !lan {
+                kit.toggle(
+                    Id::new("online-game-unlisted"),
+                    unlisted,
+                    "Unlisted (join by invite code only)",
+                    &mut self.menu.online.new_game_unlisted,
+                    true,
+                );
+            }
             let cancel = kit.button(
                 Id::new("online-game-cancel"),
                 cancel,
@@ -239,34 +271,81 @@ impl DesktopShell {
             let host = kit.button(
                 Id::new("online-game-host"),
                 host,
-                "Host",
+                if waiting { "Waiting…" } else { "Host" },
                 ButtonStyle::Primary,
                 !self.mp_busy(),
             );
             (entered, cancel, host)
         });
-        refused(
-            kit,
-            &host,
-            "Just a moment",
-            "The lobby service is answering",
-        );
+        if waiting {
+            kit.ui.ctx().request_repaint();
+            status_line(kit, status, "Contacting the relay server…", theme::INK_SOFT);
+        } else if let Some(error) = &self.menu.online.host_error {
+            status_line(kit, status, error, theme::CRIMSON);
+        }
+        if !waiting {
+            refused(
+                kit,
+                &host,
+                "Just a moment",
+                "The lobby service is answering",
+            );
+        }
         let back = self.online_take_back(kit);
+        let mut tried = false;
         if host.activated || (entered && !self.mp_busy()) {
             let name = self.menu.online.new_game_name.clone();
             let password = self.menu.online.new_game_password.clone();
-            self.mp_host(private, &name, &password);
-            if self.mp_phase() == MpPhase::Menu {
-                kit.cue(Cue::Denied);
-                let message = self.mp_message().to_owned();
-                kit.toast("Game not created", &message);
-            } else {
-                self.menu.online.new_game_name.clear();
-                self.menu.online.new_game_password.clear();
-                self.menu.online.modal = None;
-            }
+            let unlisted = !lan && self.menu.online.new_game_unlisted;
+            self.menu.online.host_error = None;
+            self.mp_host(unlisted, &name, &password);
+            self.menu.online.hosting = self.mp_registering();
+            tried = !self.menu.online.hosting;
         } else if cancel.activated || back {
+            if waiting {
+                self.mp_cancel_registering();
+            }
+            self.menu.online.hosting = false;
             self.online_close(kit);
+        } else if self.menu.online.hosting && !self.mp_registering() {
+            // The relay answered, or failed; a lobby that opened has
+            // already replaced this screen.
+            self.menu.online.hosting = false;
+            tried = true;
+        }
+        if tried {
+            if self.mp_phase() == MpPhase::Menu {
+                self.online_host_failed(kit, "Game not created");
+            } else {
+                self.online_hosted();
+            }
+        }
+    }
+
+    /// Hosting from a dialog failed: say why there and in a toast.
+    fn online_host_failed(&mut self, kit: &mut Kit, title: &str) {
+        kit.cue(Cue::Denied);
+        let message = self.mp_message().to_owned();
+        kit.toast(title, &message);
+        self.menu.online.host_error = Some(message);
+    }
+
+    /// A game or room is hosted: its dialog closes and forgets its fields.
+    pub(super) fn online_hosted(&mut self) {
+        let state = &mut self.menu.online;
+        state.hosting = false;
+        state.host_error = None;
+        match state.modal.take() {
+            Some((Modal::HostGame, _)) => {
+                state.new_game_name.clear();
+                state.new_game_password.clear();
+            }
+            Some((Modal::CreateRoom, _)) => {
+                state.room_name.clear();
+                state.room_password.clear();
+                state.scroll = 0;
+            }
+            other => state.modal = other,
         }
     }
 
@@ -294,6 +373,11 @@ impl DesktopShell {
             vec2(inner.width(), 2.8 * rem),
         );
         let (cancel, create) = dialog_buttons(inner, rem, (8.0 * rem, 8.0 * rem));
+        let status = Rect::from_min_max(
+            pos2(inner.left(), password.bottom() + 1.0 * rem),
+            pos2(inner.right(), create.top() - 0.6 * rem),
+        );
+        let waiting = self.menu.online.hosting && self.mp_registering();
         let (entered, cancel, create) = scoped(kit, |kit| {
             self.online_field(
                 kit,
@@ -323,29 +407,43 @@ impl DesktopShell {
             let create = kit.button(
                 Id::new("online-room-create"),
                 create,
-                "Create",
+                if waiting { "Waiting…" } else { "Create" },
                 ButtonStyle::Primary,
-                true,
+                !self.mp_busy(),
             );
             (entered, cancel, create)
         });
+        if waiting {
+            kit.ui.ctx().request_repaint();
+            status_line(kit, status, "Contacting the relay server…", theme::INK_SOFT);
+        } else if let Some(error) = &self.menu.online.host_error {
+            status_line(kit, status, error, theme::CRIMSON);
+        }
         let back = self.online_take_back(kit);
-        if create.activated || entered {
+        let mut tried = false;
+        if create.activated || (entered && !self.mp_busy()) {
             let name = self.menu.online.room_name.clone();
             let password = self.menu.online.room_password.clone();
+            self.menu.online.host_error = None;
             self.mp_create_room(&name, &password);
-            if self.mp_room().is_some() {
-                self.menu.online.room_name.clear();
-                self.menu.online.room_password.clear();
-                self.menu.online.modal = None;
-                self.menu.online.scroll = 0;
-            } else {
-                kit.cue(Cue::Denied);
-                let message = self.mp_message().to_owned();
-                kit.toast("Room not created", &message);
-            }
+            self.menu.online.hosting = self.mp_registering();
+            tried = !self.menu.online.hosting;
         } else if cancel.activated || back {
+            if waiting {
+                self.mp_cancel_registering();
+            }
+            self.menu.online.hosting = false;
             self.online_close(kit);
+        } else if self.menu.online.hosting && !self.mp_registering() {
+            self.menu.online.hosting = false;
+            tried = true;
+        }
+        if tried {
+            if self.mp_room().is_some() {
+                self.online_hosted();
+            } else {
+                self.online_host_failed(kit, "Room not created");
+            }
         }
     }
 

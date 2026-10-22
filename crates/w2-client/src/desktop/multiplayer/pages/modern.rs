@@ -179,9 +179,19 @@ impl DesktopShell {
         !self.multiplayer.name.is_empty()
     }
 
-    /// A lobby-service request (listing or resolving a game) is running.
+    /// A lobby-service or relay request (listing or resolving a game,
+    /// registering to host) is running.
     pub(in crate::desktop) fn mp_busy(&self) -> bool {
         self.multiplayer.discovery.is_some()
+    }
+
+    /// Hosting a game or room is waiting for the relay server.
+    pub(in crate::desktop) fn mp_registering(&self) -> bool {
+        matches!(self.multiplayer.discovery, Some(Discovery::Registering(..)))
+    }
+
+    pub(in crate::desktop) fn mp_cancel_registering(&mut self) {
+        self.cancel_registering();
     }
 
     pub(in crate::desktop) fn mp_listing(&self) -> bool {
@@ -398,23 +408,18 @@ impl DesktopShell {
     /// Host a game: on the Internet tab through the relay and listed
     /// (unless `private`), on the Local network tab directly on the port.
     /// `name` and `password` may be empty for the default name and an open
-    /// game; both can be changed in the lobby later (then Apply).
+    /// game; both can be changed in the lobby later (then Apply). Through
+    /// the relay the lobby opens once it answers (`mp_registering`).
     pub(in crate::desktop) fn mp_host(&mut self, private: bool, name: &str, password: &str) {
         let saved = std::mem::replace(
             &mut self.multiplayer.create_password,
             Some(password.to_owned()).filter(|password| !password.trim().is_empty()),
         );
-        let hosted = self.host_game(private);
+        let hosted = self.host_game_named(private, Some(name.to_owned()));
         self.multiplayer.create_password = saved;
         if let Err(error) = hosted {
             self.multiplayer.message = error;
-            return;
         }
-        let name = room::chosen_game_name(name, &self.multiplayer.name);
-        if let Phase::Lobby(Lobby::Host(host)) = &mut self.multiplayer.phase {
-            host.set_game_name(name);
-        }
-        self.refresh_advert();
     }
 
     pub(in crate::desktop) fn mp_room(&self) -> Option<MpRoom> {

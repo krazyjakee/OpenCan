@@ -301,6 +301,39 @@ impl NorayClient {
     }
 }
 
+/// A host's finished Noray registration and the UDP socket Noray knows,
+/// before ENet opens on it. Registering waits on the network (up to the
+/// config's timeout per step), so it can run on a worker thread.
+#[derive(Debug)]
+pub struct NorayRegistration {
+    client: NorayClient,
+    oid: String,
+    socket: UdpSocket,
+}
+impl NorayRegistration {
+    pub fn register(config: NorayConfig) -> Result<Self, TransportError> {
+        let mut client = NorayClient::connect(config)?;
+        let oid = client.register()?;
+        let socket = UdpSocket::bind(unspecified_for(client.server()))
+            .map_err(|e| TransportError::Failed(format!("cannot open a UDP socket: {e}")))?;
+        client.register_remote(&socket)?;
+        Ok(Self {
+            client,
+            oid,
+            socket,
+        })
+    }
+    /// Open the ENet host on the registered socket.
+    pub fn host(self, limits: Limits) -> Result<NorayHost, TransportError> {
+        let transport = EnetTransport::host_on(self.socket, limits)?;
+        Ok(NorayHost {
+            transport,
+            client: self.client,
+            oid: self.oid,
+        })
+    }
+}
+
 /// A host registered with Noray. Its public id goes into the lobby listing;
 /// each introduction opens the host socket's NAT mapping toward that joiner.
 #[derive(Debug)]
@@ -311,17 +344,7 @@ pub struct NorayHost {
 }
 impl NorayHost {
     pub fn start(config: NorayConfig, limits: Limits) -> Result<Self, TransportError> {
-        let mut client = NorayClient::connect(config)?;
-        let oid = client.register()?;
-        let socket = UdpSocket::bind(unspecified_for(client.server()))
-            .map_err(|e| TransportError::Failed(format!("cannot open a UDP socket: {e}")))?;
-        client.register_remote(&socket)?;
-        let transport = EnetTransport::host_on(socket, limits)?;
-        Ok(Self {
-            transport,
-            client,
-            oid,
-        })
+        NorayRegistration::register(config)?.host(limits)
     }
     #[cfg(test)]
     pub fn oid(&self) -> &str {
@@ -373,8 +396,9 @@ impl SessionTransport for NorayHost {
         self.transport.disconnect(peer);
     }
 }
-/// Host through `server` (`name` or `name:port`) for up to `max_peers` players.
-pub fn host(server: &str, max_peers: usize) -> Result<NorayHost, TransportError> {
+/// Register a host with `server` (`name` or `name:port`); this waits on the
+/// network, so callers with a UI run it on a worker thread.
+pub fn register_host(server: &str) -> Result<NorayRegistration, TransportError> {
     let mut config = NorayConfig::new(server);
     if let Some((name, port)) = server.rsplit_once(':')
         && !name.contains(':')
@@ -383,13 +407,24 @@ pub fn host(server: &str, max_peers: usize) -> Result<NorayHost, TransportError>
         config.server = name.to_owned();
         config.tcp_port = port;
     }
-    NorayHost::start(
-        config,
-        Limits {
-            max_joiners: max_peers.saturating_sub(1),
-            ..Limits::default()
-        },
-    )
+    NorayRegistration::register(config)
+}
+/// Host through `server` (`name` or `name:port`) for up to `max_peers` players.
+pub fn host(server: &str, max_peers: usize) -> Result<NorayHost, TransportError> {
+    register_host(server)?.host(host_limits(max_peers))
+}
+/// Open a registered host for up to `max_peers` players.
+pub fn host_registered(
+    registration: NorayRegistration,
+    max_peers: usize,
+) -> Result<NorayHost, TransportError> {
+    registration.host(host_limits(max_peers))
+}
+fn host_limits(max_peers: usize) -> Limits {
+    Limits {
+        max_joiners: max_peers.saturating_sub(1),
+        ..Limits::default()
+    }
 }
 /// Join by public id: punch-through first, then the relay, within `deadline`.
 pub fn connect(
