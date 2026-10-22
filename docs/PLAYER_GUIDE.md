@@ -97,6 +97,14 @@ the original Settings page, **Modern menus** returns to this menu.
 The steps below describe the original screens; the modern Play screen offers
 the same choices.
 
+The Play screen remembers your last battle setup between launches: the teams
+in the roster, worms per team, wins needed, the option and weapon schemes
+(rule edits included, shown as **Custom**) and a generated landscape. It saves
+whenever these change, on either set of screens, and restores them the next
+time you open Play. A team deleted from your library is left out. Hand-drawn
+and imported landscapes are not remembered. In the Workshop, **Apply** on the
+option or weapon editor makes that scheme the one your next battles use.
+
 ## First offline match
 
 1. Start the client and, if asked, choose **Locate game…** on the Home screen.
@@ -312,15 +320,19 @@ The working directory is never used.
 
 | File | Contents |
 | --- | --- |
+| `play-setup-v1.conf` | Last battle setup: roster, worms, wins, schemes, landscape |
 | `setup-profile.w2` | Saved Setup |
 | `teams-v1.w2lib` | Team library |
 | `schemes-v1.w2schemes` | Option and weapon scheme copies |
 | `terrain-v1.w2terrain` | Saved terrain |
-| `sound-banks-v1.w2lib` | Sound banks |
+| `sound-banks-v1.w2lib`, `bank-editor-wave-directory.txt` | Sound banks |
 | `missions-v1.w2progress` | Mission progress |
 | `gameplay-controls.conf`, `preview-keys-v1.conf` | Controls |
-| `audio-settings.bin`, `cd-order-v1.bin` | Audio and music order |
+| `audio-settings.bin`, `cd-order-v1.bin`, `music-files-v1.txt` | Audio and music order |
 | `display-v1.conf`, `video-detail-v1.conf` | Display |
+| `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus; accessibility |
+| `multiplayer-v1.conf`, `multiplayer-servers-v1.conf` | Online name, nation and servers |
+| `data-folder-v1.conf` | The game-data folder last used |
 | `language.w2lang`, `logic-seed-v1.bin` | Language and seed state |
 | `ui/frontend-menu-2057.w2ui` | Cached original menu artwork |
 

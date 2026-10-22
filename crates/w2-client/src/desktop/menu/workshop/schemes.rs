@@ -403,7 +403,8 @@ impl DesktopShell {
                 match ask {
                     Ask::Leave => (
                         "Unapplied changes",
-                        "Apply them for this session, discard them, or keep editing.".to_owned(),
+                        "Apply them for your next battles, discard them, or keep editing."
+                            .to_owned(),
                         &[
                             ("Apply", ButtonStyle::Primary),
                             ("Discard", ButtonStyle::Ghost),

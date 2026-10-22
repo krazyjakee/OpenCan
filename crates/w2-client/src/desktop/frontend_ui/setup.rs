@@ -4,6 +4,8 @@ use super::*;
 use crate::scheme_library::SchemeKind;
 use w2_app::ProfileId;
 mod list_layout;
+// The battle setup remembered between launches.
+pub(in crate::desktop) mod memory;
 // The modern Play screen's view of this Setup.
 pub(in crate::desktop) mod modern;
 
@@ -25,6 +27,7 @@ pub(super) struct SetupPanel {
     pending_team: bool,
     advanced_from_controls: bool,
     restore_controls: bool,
+    memory: memory::PlayMemory,
 }
 
 impl SetupPanel {
@@ -199,6 +202,7 @@ impl DesktopShell {
             self.menu_panel.setup.advanced = true;
         }
         self.prepare_initial_team_setup();
+        self.maintain_play_setup();
         if self.quick_start.enabled {
             self.maintain_quick_start();
         }

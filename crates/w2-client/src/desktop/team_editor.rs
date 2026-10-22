@@ -10,6 +10,8 @@ mod competition;
 mod frontend;
 pub(in crate::desktop) mod menu_access;
 pub(super) mod rankings;
+// The Setup roster remembered between launches.
+mod setup_memory;
 mod starters;
 mod storage;
 

@@ -512,11 +512,27 @@ impl DesktopShell {
             .unwrap_or_else(|error| error);
     }
 
-    /// Keep the edits for this run (the original Apply), then leave.
+    /// Keep the edits (the original Apply), then leave. Applied in the
+    /// Workshop, the scheme also becomes the next battle's ("Custom" on the
+    /// Play screen) and is remembered between launches.
     pub(in crate::desktop) fn modern_scheme_apply(&mut self, kind: SchemeKind) {
+        let view = View::LibraryFeature(match kind {
+            SchemeKind::Options => EditorKind::Options,
+            SchemeKind::Weapons => EditorKind::Weapons,
+        });
+        let workshop = self.shell.view() == view;
+        let bytes = self.scheme_bytes(kind).map(<[u8]>::to_vec);
         match kind {
             SchemeKind::Options => self.apply_option_changes(),
             SchemeKind::Weapons => self.apply_weapon_changes(),
+        }
+        // Applying closes the editor; a refusal leaves it open.
+        if workshop
+            && self.shell.view() != view
+            && let Some(bytes) = bytes
+        {
+            self.data_message = "Applied. Your next battles use this scheme.".to_owned();
+            self.choose_workshop_scheme(kind, bytes);
         }
     }
 }

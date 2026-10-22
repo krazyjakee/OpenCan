@@ -106,6 +106,10 @@ Settings → Display → **Classic menus** switches to the original screens.
 - Every image is derived at startup from the player's files; see
   [MENU_ART_RECIPES.md](MENU_ART_RECIPES.md). The menu prefers the Lilita One
   and Nunito fonts when installed and otherwise uses a heavy system face.
+- Every saved choice loads through `DesktopShell::configure_user_storage`.
+  The Play setup (roster, worms, wins, schemes, generated landscape) is
+  remembered by `frontend_ui/setup/memory.rs`, which saves on change from
+  either Setup and restores once Setup's own defaults are in place.
 - Unit tests run with the modern menu disabled (`MenuUi::enabled`), so the
   original screens' acceptance journeys are unchanged.
 - `OPENCAN_MENU_SCREEN=hub|play|online|missions|teams|workshop|settings`

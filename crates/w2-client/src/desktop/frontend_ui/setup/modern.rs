@@ -102,6 +102,7 @@ impl DesktopShell {
         self.menu_panel.setup.resume_advanced = false;
         self.menu_panel.setup.advanced = false;
         self.prepare_initial_team_setup();
+        self.maintain_play_setup();
         if self.quick_start.enabled {
             self.maintain_quick_start();
         }
@@ -341,6 +342,7 @@ impl DesktopShell {
     /// Start the match, or open Missions for the one human team, exactly as
     /// the original Go button does.
     pub(in crate::desktop) fn modern_start(&mut self) -> Result<(), String> {
+        self.remember_play_setup();
         let result = if let Some(index) = self.original_setup_mission_team_index() {
             let record = self
                 .shell

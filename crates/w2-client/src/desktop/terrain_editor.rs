@@ -21,6 +21,8 @@ mod library;
 // Setup terrain for the modern Play screen.
 pub(in crate::desktop) mod modern_setup;
 mod regeneration;
+// The Setup landscape remembered between launches.
+mod setup_memory;
 mod storage;
 
 mod themes;

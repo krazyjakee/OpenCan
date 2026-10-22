@@ -372,8 +372,8 @@ impl DesktopShell {
     }
 
     /// Load every choice saved in the user settings `directory`: audio,
-    /// music order, detail, display, comfort, the menu's own choices,
-    /// online identity and the game-data folder.
+    /// music order, detail, display, comfort, the menu's own choices, the
+    /// last battle setup, online identity and the game-data folder.
     fn configure_user_storage(&mut self, directory: Result<Option<PathBuf>, String>) {
         fn stores<T>(
             directory: &Result<Option<PathBuf>, String>,
@@ -396,6 +396,8 @@ impl DesktopShell {
         self.configure_comfort(stores(&directory, comfort::ComfortStore::new));
         // The modern menu's own choices (menu size, live background, …).
         self.configure_menu_preferences(directory.clone());
+        // The Play screen's last battle setup, restored when Setup opens.
+        self.configure_play_setup(directory.clone());
         self.configure_multiplayer(stores(&directory, multiplayer::MultiplayerStore::new));
         self.data_root_store = directory
             .ok()
