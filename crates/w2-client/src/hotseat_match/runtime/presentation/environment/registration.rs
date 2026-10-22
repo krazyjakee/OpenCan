@@ -78,7 +78,7 @@ pub(super) const WATER: &[(u32, &str, u32)] = &[
 ];
 
 ///Complete4496e0 table in original registration order; group1, data\spr prefix.
-pub(super) const GRAPHICS: &[(u32, &str, u32)] = &[
+pub(in crate::hotseat_match) const GRAPHICS: &[(u32, &str, u32)] = &[
     (0x9, "tvtop.spr", 0x0),
     (0xa, "tvbottom.spr", 0x0),
     (0xb, "tvleft.spr", 0x0),

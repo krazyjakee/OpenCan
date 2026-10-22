@@ -101,6 +101,7 @@ impl PreparedMatchResources {
             .unwrap_or_else(|| {
                 self.sprites
                     .iter()
+                    .chain(&self.slope_sprites)
                     .find(|sprite| sprite.resource == resource)
                     .map(|sprite| sprite_profile_for_bytes(resource, &sprite.bytes))
                     .unwrap_or_else(|| sprite_profile(resource))

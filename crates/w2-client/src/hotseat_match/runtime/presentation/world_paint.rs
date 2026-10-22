@@ -66,10 +66,24 @@ impl MatchPresentation {
             );
         }
         let provider = words.provider.current;
-        let sprite = sprites
-            .iter_mut()
-            .find(|sprite| sprite.resource == provider.resource_8)
+        //41c153 swaps in the family's uphill/downhill row from the committed
+        //1a4 slope latch (or the torch's220 aim). An archive without that
+        //registered row keeps the flat pose rather than drawing nothing.
+        let drawn = super::slope_pose::drawn_resource(
+            provider.resource_8,
+            actor.reconcile().word_1a4,
+            core.controls.shooting[slot].aim,
+        );
+        let prepared = sprites
+            .iter()
+            .position(|sprite| sprite.resource == drawn)
+            .or_else(|| {
+                sprites
+                    .iter()
+                    .position(|sprite| sprite.resource == provider.resource_8)
+            })
             .ok_or("The committed worm pose has no prepared sprite.")?;
+        let sprite = &mut sprites[prepared];
         let index = usize::from(
             select_index(
                 sprite.aggregate,

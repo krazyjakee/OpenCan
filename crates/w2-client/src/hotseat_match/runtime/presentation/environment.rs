@@ -16,6 +16,7 @@ mod projection;
 pub(in crate::hotseat_match) use projection::SceneView as CameraView;
 mod queue;
 mod registration;
+pub(in crate::hotseat_match) use registration::GRAPHICS;
 pub(in crate::hotseat_match) use ordinary::prepare_ordinary_resource_frames;
 pub(in crate::hotseat_match) use ordinary::prepare_ordinary_resource_palette_frames;
 pub(in crate::hotseat_match) use ordinary::{
