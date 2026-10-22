@@ -366,11 +366,11 @@ pub(super) fn choice_row(
         &format!("{caption}: {readout}"),
         enabled,
     );
-    if state.activated && state.step == 0 {
-        state.step = 1;
-    }
     let pop = kit.anim.focus(id, state.focused);
     let control = row_frame(kit, rect, caption, pop, enabled);
+    if state.activated && state.step == 0 {
+        state.step = kit.stepper_click_step(rect, control, readout, state.click_at);
+    }
     let mut next = None;
     if state.step != 0 && !choices.is_empty() {
         let position = choices
