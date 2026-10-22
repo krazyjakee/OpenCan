@@ -12,7 +12,7 @@ yet tested.
 | Linux x86_64, X11 | **Supported.** The packaged client runs a full offline journey (Setup, match, Results, rematch) from an empty install with Vulkan (hardware and Mesa software drivers) and OpenGL. Needs glibc 2.35 or newer. Orca screen reader verified. |
 | Linux x86_64, Wayland | Starts and closes under a headless compositor with Vulkan and OpenGL; full play is untested. |
 | Windows x86_64 | Reproducible cross build. It runs under Wine/Proton with Vulkan, DirectX 12 and OpenGL, but has not been verified on real Windows hardware. Under Wine, activating Settings can crash inside the Windows accessibility (UI Automation) layer; the same crash reproduces in AccessKit's own example, so it is treated as a Wine limitation pending a real Windows test. |
-| macOS 11+, Apple Silicon and Intel | Released as an unsigned app (`.dmg` and `.zip`). Each release builds on GitHub's macOS runners, installs the app from the DMG and starts the client; a full match has not been played on a Mac. |
+| macOS 11+, Apple Silicon and Intel | Released as an unsigned app (`.dmg` and `.zip`). Each release cross-builds it on Linux against a macOS SDK and checks the DMG, the Mach-O headers and the Apple Silicon ad-hoc signature; the client is not started on a Mac in CI, and a full match has not been played on one. |
 | Linux ARM64 | Not released. Simulation replays produce byte-identical results to x86-64 under `qemu-aarch64` emulation; physical ARM64 hardware is untested. |
 | Steam Deck | Automated checks only: controller navigation at 1280×800, a HUD anchored to the 16:10 edges, on-screen keyboard text entry and suspend handling. Not yet run on a physical Deck. |
 

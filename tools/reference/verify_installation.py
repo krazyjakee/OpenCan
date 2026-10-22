@@ -5,12 +5,20 @@ The directory must hold exactly the pipeline's archive, provenance and checksum
 plus this platform's installers. Every installer payload must equal the checked
 archive's files byte for byte. Each installed client must be the expected
 architecture and answer --help; no original game data is used or needed.
+
+Off Windows, Windows clients and msiexec run under Wine. Off macOS, the DMG is
+extracted with xorriso and a Mac client cannot be started, so its Mach-O
+header and code signature are checked instead (Apple Silicon requires the
+linker's ad-hoc signature, and every signed page must match it).
 """
 import argparse
 import hashlib
+import os
 import pathlib
 import shutil
+import struct
 import subprocess
+import sys
 import tempfile
 
 import package_installers
@@ -64,12 +72,62 @@ def check_architecture(client, platform, target):
         raise ValueError(f"Client is not a {platform} x86_64 executable: {client}")
 
 
+def check_code_signature(client, target):
+    """Check a Mach-O's embedded code directory against every signed page.
+
+    Apple Silicon refuses unsigned code, so aarch64 needs the linker's ad-hoc
+    signature; an Intel client may be unsigned, but a signature it has must hold.
+    """
+    data = pathlib.Path(client).read_bytes()
+    commands, _ = struct.unpack_from("<II", data, 16)
+    offset, signature = 32, None
+    for _ in range(commands):
+        command, size = struct.unpack_from("<II", data, offset)
+        if command == 0x1D:  # LC_CODE_SIGNATURE
+            signature = struct.unpack_from("<II", data, offset + 8)
+        offset += size
+    if signature is None:
+        if target == "aarch64-apple-darwin":
+            raise ValueError(f"Apple Silicon client has no code signature: {client}")
+        return None
+    start, length = signature
+    blob = data[start:start + length]
+    magic, _, count = struct.unpack_from(">III", blob, 0)
+    if magic != 0xFADE0CC0:
+        raise ValueError("Code signature is not an embedded signature superblob")
+    for index in range(count):
+        slot, at = struct.unpack_from(">II", blob, 12 + 8 * index)
+        if slot != 0:
+            continue
+        directory = blob[at:]
+        (magic, _, _, flags, hashes, ident, _, pages, limit,
+         hash_size, hash_type, _, page_shift) = struct.unpack_from(">IIIIIIIIIBBBB", directory, 0)
+        page = 1 << page_shift
+        if (magic != 0xFADE0C02 or hash_type != 2 or hash_size != 32
+                or limit != start or pages != (limit + page - 1) // page):
+            raise ValueError("Code directory does not cover the client up to its signature")
+        for number in range(pages):
+            expected = directory[hashes + 32 * number:hashes + 32 * (number + 1)]
+            if hashlib.sha256(data[number * page:min((number + 1) * page, limit)]).digest() != expected:
+                raise ValueError(f"Code signature does not match page {number} of {client}")
+        print(f"signed ({flags:#x}, {pages} pages): {client}", flush=True)
+        return flags
+    raise ValueError("Code signature has no code directory")
+
+
+def _launcher(client):
+    if str(client).endswith(".exe") and os.name != "nt":
+        return ["wine", str(client)]
+    return [str(client)]
+
+
 def smoke(client):
     """The client must load, print usage and refuse unknown options."""
-    usage = subprocess.run([str(client), "--help"], capture_output=True, text=True, timeout=60)
+    usage = subprocess.run([*_launcher(client), "--help"], capture_output=True, text=True, timeout=60)
     if usage.returncode or not usage.stdout.startswith("Usage: w2-client"):
         raise RuntimeError(f"{client} --help failed ({usage.returncode}): {usage.stdout}{usage.stderr}")
-    refused = subprocess.run([str(client), "--not-an-option"], capture_output=True, text=True, timeout=60)
+    refused = subprocess.run([*_launcher(client), "--not-an-option"], capture_output=True, text=True,
+                             timeout=60)
     if refused.returncode == 0 or "--help" not in refused.stderr:
         raise RuntimeError(f"{client} accepted an unknown option")
     print(f"started: {client}", flush=True)
@@ -122,10 +180,19 @@ def verify_rpm(rpm, stage):
     subprocess.run(["rpm", "--checksig", "--nosignature", str(rpm)], check=True)
 
 
+def _windows_path(path):
+    if os.name == "nt":
+        return str(path)
+    return subprocess.run(["winepath", "-w", str(path)], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
 def verify_msi(msi, stage, workspace, logs):
     directory = workspace / "installed"
-    install = subprocess.run(["msiexec", "/i", str(msi), "/qn", "/norestart", f"INSTALLDIR={directory}\\",
-                              "/l*v", str(logs / "msi-install.log")], timeout=300)
+    msiexec = ["msiexec"] if os.name == "nt" else ["wine", "msiexec"]
+    install = subprocess.run([*msiexec, "/i", _windows_path(msi), "/qn", "/norestart",
+                              f"INSTALLDIR={_windows_path(directory)}\\",
+                              "/l*v", _windows_path(logs / "msi-install.log")], timeout=300)
     if install.returncode not in (0, 3010):
         raise RuntimeError(f"MSI install failed ({install.returncode}); see msi-install.log")
     sentinel = directory / "user-file.txt"
@@ -135,19 +202,24 @@ def verify_msi(msi, stage, workspace, logs):
         smoke(directory / "w2-client.exe")
         sentinel.write_text("Files the user adds must survive uninstalling.\n")
     finally:
-        removal = subprocess.run(["msiexec", "/x", str(msi), "/qn", "/norestart",
-                                  "/l*v", str(logs / "msi-uninstall.log")], timeout=300)
+        removal = subprocess.run([*msiexec, "/x", _windows_path(msi), "/qn", "/norestart",
+                                  "/l*v", _windows_path(logs / "msi-uninstall.log")], timeout=300)
     if removal.returncode not in (0, 3010):
         raise RuntimeError(f"MSI uninstall failed ({removal.returncode}); see msi-uninstall.log")
     if (directory / "w2-client.exe").exists() or not sentinel.exists():
         raise RuntimeError("MSI uninstall removed the wrong files")
 
 
-def verify_dmg(dmg, stage, workspace):
+def verify_dmg(dmg, stage, workspace, target):
     mount = workspace / "mounted"
     mount.mkdir()
-    subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(dmg)],
-                   check=True, timeout=300)
+    macos = sys.platform == "darwin"
+    if macos:
+        subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(dmg)],
+                       check=True, timeout=300)
+    else:
+        subprocess.run(["xorriso", "-osirrox", "on", "-indev", str(dmg), "-extract", "/", str(mount)],
+                       check=True, capture_output=True, timeout=300)
     try:
         applications = mount / "Applications"
         if not applications.is_symlink() or str(applications.readlink()) != "/Applications":
@@ -164,11 +236,18 @@ def verify_dmg(dmg, stage, workspace):
         for name, data in documents.items():
             if (mount / name).read_bytes() != data:
                 raise ValueError(f"DMG {name} differs from the archive")
-        installed = workspace / release_policy.MACOS_BUNDLE
-        subprocess.run(["ditto", str(mount / release_policy.MACOS_BUNDLE), str(installed)], check=True)
-        smoke(installed / "Contents/MacOS/w2-client")
+        client = mount / release_policy.MACOS_CLIENT
+        if not os.access(client, os.X_OK):
+            raise ValueError("DMG client is not executable")
+        if macos:
+            installed = workspace / release_policy.MACOS_BUNDLE
+            subprocess.run(["ditto", str(mount / release_policy.MACOS_BUNDLE), str(installed)], check=True)
+            smoke(installed / "Contents/MacOS/w2-client")
+        else:
+            check_code_signature(client, target)
     finally:
-        subprocess.run(["hdiutil", "detach", str(mount)], check=True, timeout=300)
+        if macos:
+            subprocess.run(["hdiutil", "detach", str(mount)], check=True, timeout=300)
 
 
 def verify(directory, platform, system_install=False, logs=None):
@@ -183,14 +262,19 @@ def verify(directory, platform, system_install=False, logs=None):
         stage = package_installers.extract(archive, inspected["files"], workspace / "portable")
         client = stage / CLIENTS[platform]
         check_architecture(client, platform, provenance["target"])
-        smoke(client)
+        if platform == "macos":
+            check_code_signature(client, provenance["target"])
+        if platform != "macos" or sys.platform == "darwin":
+            smoke(client)
+        else:
+            print(f"not started (needs macOS): {client}", flush=True)
         if platform == "linux":
             verify_deb(installers["deb"], stage, workspace, system_install)
             verify_rpm(installers["rpm"], stage)
         elif platform == "windows":
             verify_msi(installers["msi"], stage, workspace, logs)
         else:
-            verify_dmg(installers["dmg"], stage, workspace)
+            verify_dmg(installers["dmg"], stage, workspace, provenance["target"])
     print(f"verified {archive.name} and {', '.join(path.name for path in installers.values())}")
 
 

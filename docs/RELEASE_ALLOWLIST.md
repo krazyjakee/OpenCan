@@ -104,8 +104,8 @@ metadata:
 | Installer | Contents |
 | --- | --- |
 | `.deb`, `.rpm` | `/usr/bin/w2-client`, `/usr/share/doc/worms2/README.md` and `THIRD_PARTY_NOTICES.md`, and the generated `/usr/share/applications/worms2.desktop`. Dependencies come from the client's `DT_NEEDED` entries and GLIBC floor; an unreviewed library fails packaging. File times are the commit time. |
-| `.msi` | A per-user install of `w2-client.exe`, `README.md` and `THIRD_PARTY_NOTICES.md` in `%LOCALAPPDATA%\Programs\Worms2` and one Start menu shortcut. Built with WiX 3 on Windows; not signed. |
-| `.dmg` | The checked `Worms2.app`, an `/Applications` link, `README.md` and `THIRD_PARTY_NOTICES.md`. Unsigned and not notarised. |
+| `.msi` | A per-user install of `w2-client.exe`, `README.md` and `THIRD_PARTY_NOTICES.md` in `%LOCALAPPDATA%\Programs\Worms2` and one Start menu shortcut. Built with msitools' `wixl` (WiX 3 also works); not signed. |
+| `.dmg` | The checked `Worms2.app`, an `/Applications` link, `README.md` and `THIRD_PARTY_NOTICES.md`. Built with `hdiutil` on macOS, or off macOS as an ISO 9660 image that macOS opens as a disk image. Unsigned (Apple Silicon clients carry the linker's ad-hoc signature) and not notarised. |
 
 [`verify_installation.py`](../tools/reference/verify_installation.py) checks a
 platform's release directory: the exact file set, every `.sha256`, each

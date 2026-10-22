@@ -145,6 +145,17 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertEqual(referenced, {element.get("Id") for element in root.iterfind(".//w:Component", ns)})
         # Major upgrades find earlier installs by this code; it must never change.
         self.assertEqual(later.find("w:Product", ns).get("UpgradeCode"), product.get("UpgradeCode"))
+        # wixl accepts only stage-relative sources and has no Package/@Platform,
+        # MajorUpgrade/@Schedule or RemoveFolder/@Directory.
+        self.assertEqual([element.get("Source") for element in root.iterfind(".//w:File", ns)], files)
+        self.assertIsNone(root.find(".//w:Package", ns).get("Platform"))
+        self.assertIsNone(root.find(".//w:MajorUpgrade", ns).get("Schedule"))
+        parents = {child: parent for parent in root.iter() for child in parent}
+        removed = {}
+        for folder in root.iterfind(".//w:RemoveFolder", ns):
+            self.assertIsNone(folder.get("Directory"))
+            removed[folder.get("Id")] = parents[parents[folder]].get("Id")
+        self.assertEqual(removed, {"RemoveInstallDir": "INSTALLDIR", "RemoveUserPrograms": "UserPrograms"})
 
 
 class VerificationTests(unittest.TestCase):

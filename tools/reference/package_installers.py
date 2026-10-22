@@ -256,7 +256,12 @@ cp -a %{{_sourcedir}}/payload/. %{{buildroot}}/
 
 
 def wix_source(stage, version, path):
-    """Per-user MSI: the three archive files and one Start menu shortcut."""
+    """Per-user MSI: the three archive files and one Start menu shortcut.
+
+    Valid for both WiX 3 and wixl: the architecture comes from the tool's x64
+    option, each RemoveFolder sits in the directory it removes, and File
+    sources are relative to the stage, which is the tool's working directory.
+    """
     ET.register_namespace("", WIX)
 
     def add(parent, tag, **attributes):
@@ -274,8 +279,8 @@ def wix_source(stage, version, path):
                   Version=version.partition("-")[0], Manufacturer=MAINTAINER.split(" <")[0],
                   UpgradeCode=guid("upgrade"))
     add(product, "Package", InstallerVersion="500", Compressed="yes", InstallScope="perUser",
-        Platform="x64", Description=SUMMARY)
-    add(product, "MajorUpgrade", Schedule="afterInstallInitialize", AllowSameVersionUpgrades="yes",
+        Description=SUMMARY)
+    add(product, "MajorUpgrade", AllowSameVersionUpgrades="yes",
         DowngradeErrorMessage=f"A newer {TITLE} version is already installed.")
     add(product, "MediaTemplate", EmbedCab="yes")
     location = add(product, "Property", Id="INSTALLDIR", Secure="yes")
@@ -288,39 +293,55 @@ def wix_source(stage, version, path):
     components = []
     for index, name in enumerate(WINDOWS_FILES):
         component = add(install, "Component", Id=f"File{index}", Guid=guid(name), Win64="yes")
-        add(component, "File", Id=f"F{index}", Name=name, Source=str((stage / name).resolve()))
+        add(component, "File", Id=f"F{index}", Name=name, Source=name)
         registry(component, f"File{index}")
         components.append(f"File{index}")
     cleanup = add(install, "Component", Id="Cleanup", Guid=guid("cleanup"), Win64="yes")
     registry(cleanup, "Cleanup")
     registry(cleanup, "InstallLocation", Type="string", Value="[INSTALLDIR]", KeyPath="no")
-    add(cleanup, "RemoveFolder", Id="RemoveInstallDir", Directory="INSTALLDIR", On="uninstall")
-    add(cleanup, "RemoveFolder", Id="RemoveUserPrograms", Directory="UserPrograms", On="uninstall")
+    add(cleanup, "RemoveFolder", Id="RemoveInstallDir", On="uninstall")
+    programs_cleanup = add(programs, "Component", Id="ProgramsCleanup", Guid=guid("programs-cleanup"),
+                           Win64="yes")
+    registry(programs_cleanup, "ProgramsCleanup")
+    add(programs_cleanup, "RemoveFolder", Id="RemoveUserPrograms", On="uninstall")
     menu = add(target, "Directory", Id="ProgramMenuFolder")
     shortcut = add(menu, "Component", Id="Shortcut", Guid=guid("shortcut"), Win64="yes")
     add(shortcut, "Shortcut", Id="ClientShortcut", Name=TITLE, Description=SUMMARY,
         Target="[INSTALLDIR]w2-client.exe", WorkingDirectory="INSTALLDIR")
     registry(shortcut, "Shortcut")
     feature = add(product, "Feature", Id="Complete", Title=TITLE, Level="1")
-    for component in [*components, "Cleanup", "Shortcut"]:
+    for component in [*components, "Cleanup", "ProgramsCleanup", "Shortcut"]:
         add(feature, "ComponentRef", Id=component)
     ET.indent(root)
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
 
 
+# wixl before 0.103 drops Property/@Secure and MajorUpgrade/@AllowSameVersionUpgrades.
+WIXL_MINIMUM = (0, 103)
+
+
 def msi(stage, version, base, workspace, wix=None):
+    """Build with WiX 3 when given its directory, otherwise with msitools' wixl."""
     wix = wix or os.environ.get("WIX")
-    if not wix:
-        raise ValueError("MSI packaging needs WiX 3: pass --wix or set WIX")
     source = workspace / f"{PACKAGE}.wxs"
     wix_source(stage, version, source)
-    tools = pathlib.Path(wix) / "bin"
-    obj = workspace / f"{PACKAGE}.wixobj"
-    subprocess.run([str(tools / "candle.exe"), "-nologo", "-arch", "x64", str(source), "-out", str(obj)],
-                   check=True)
-    result = base.with_name(base.name + ".msi")
-    # -spdb: light otherwise leaves a .wixpdb beside the MSI, which is not a release file.
-    subprocess.run([str(tools / "light.exe"), "-nologo", "-spdb", str(obj), "-out", str(result)], check=True)
+    result = (base.with_name(base.name + ".msi")).resolve()
+    if wix:
+        tools = pathlib.Path(wix) / "bin"
+        obj = workspace / f"{PACKAGE}.wixobj"
+        subprocess.run([str(tools / "candle.exe"), "-nologo", "-arch", "x64", str(source.resolve()),
+                        "-out", str(obj.resolve())], cwd=stage, check=True)
+        # -spdb: light otherwise leaves a .wixpdb beside the MSI, which is not a release file.
+        subprocess.run([str(tools / "light.exe"), "-nologo", "-spdb", str(obj.resolve()), "-out", str(result)],
+                       cwd=stage, check=True)
+        return result
+    wixl = shutil.which("wixl")
+    if not wixl:
+        raise ValueError("MSI packaging needs wixl (msitools) or WiX 3: pass --wix or set WIX")
+    reported = subprocess.run([wixl, "--version"], check=True, capture_output=True, text=True).stdout.strip()
+    if tuple(int(part) for part in reported.split(".")[:2]) < WIXL_MINIMUM:
+        raise ValueError(f"wixl {reported} is too old; MSI packaging needs msitools 0.103 or newer")
+    subprocess.run([wixl, "-a", "x64", "-o", str(result), str(source.resolve())], cwd=stage, check=True)
     return result
 
 
@@ -332,9 +353,17 @@ def dmg(stage, version, base, workspace):
     for path in (release_policy.MACOS_README, release_policy.MACOS_NOTICES):
         shutil.copyfile(stage / path, source / pathlib.PurePosixPath(path).name)
     result = base.with_name(base.name + ".dmg")
-    subprocess.run(["hdiutil", "create", "-volname", TITLE, "-srcfolder", str(source), "-ov",
-                    "-format", "UDZO", str(result)], check=True)
-    subprocess.run(["hdiutil", "verify", str(result)], check=True)
+    if shutil.which("hdiutil"):
+        subprocess.run(["hdiutil", "create", "-volname", TITLE, "-srcfolder", str(source), "-ov",
+                        "-format", "UDZO", str(result)], check=True)
+        subprocess.run(["hdiutil", "verify", str(result)], check=True)
+        return result
+    # Off macOS: an ISO 9660 image with Rock Ridge (modes and the Applications
+    # symlink) and Apple extensions, which macOS opens as a disk image.
+    if not shutil.which("genisoimage"):
+        raise ValueError("DMG packaging needs hdiutil (macOS) or genisoimage")
+    subprocess.run(["genisoimage", "-quiet", "-V", TITLE, "-D", "-R", "-apple", "-no-pad",
+                    "-o", str(result), str(source)], check=True)
     return result
 
 

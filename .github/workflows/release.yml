@@ -4,9 +4,13 @@
 # manual run builds the same artifacts with a -dev version and keeps them as
 # workflow artifacts only.
 #
-# Linux jobs run on the self-hosted runners (myoung34 Ubuntu 22.04 images
-# labelled `wormies`, with the host's Docker daemon). macOS and the Windows
-# MSI need their own operating systems, so they stay on GitHub-hosted runners.
+# Every job runs on the self-hosted runners (myoung34 Ubuntu 22.04 images
+# labelled `wormies`, using the host's Docker daemon):
+# - Windows is cross-built with MinGW; its MSI is built with msitools' wixl and
+#   installed and started under Wine, in an Ubuntu 24.04 container.
+# - macOS is cross-built with clang and lld against a pinned macOS SDK. The
+#   DMG is an ISO 9660 image macOS opens as a disk image. A Mac client cannot
+#   start here, so its Mach-O header and ad-hoc signature are checked instead.
 name: Release
 
 on:
@@ -51,33 +55,29 @@ jobs:
   build:
     name: ${{ matrix.platform }} ${{ matrix.arch }}
     needs: version
-    runs-on: ${{ matrix.os }}
+    runs-on: [self-hosted, wormies]
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
           # Linked against the pinned Ubuntu 22.04 sysroot (glibc 2.35 floor).
-          - os: [self-hosted, wormies]
-            platform: linux
+          - platform: linux
             arch: x86_64
             formats: deb,rpm
             options: --verify-checkout --repeat
-          # Cross-built with MinGW; the MSI is built and installed on Windows below.
-          - os: [self-hosted, wormies]
-            platform: windows
+          # Cross-built with MinGW; the MSI is built and installed under Wine below.
+          - platform: windows
             arch: x86_64
             rust_target: x86_64-pc-windows-gnu
             options: --repeat
-          - os: macos-15-intel
-            platform: macos
+          - platform: macos
             arch: x86_64
             rust_target: x86_64-apple-darwin
             target_option: --target x86_64-apple-darwin
             formats: dmg
             options: --repeat
-          - os: macos-15
-            platform: macos
+          - platform: macos
             arch: aarch64
             rust_target: aarch64-apple-darwin
             target_option: --target aarch64-apple-darwin
@@ -87,6 +87,11 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       # Matches LSMinimumSystemVersion in the app's Info.plist.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
+      # The macOS SDK the cross build links against. Apple's licence does not
+      # allow redistributing it, so it is fetched from this community mirror
+      # and checked against a pinned digest; it never enters an artifact.
+      MACOS_SDK_URL: https://github.com/joseluisq/macosx-sdks/releases/download/15.5/MacOSX15.5.sdk.tar.xz
+      MACOS_SDK_SHA256: c15cf0f3f17d714d1aa5a642da8e118db53d79429eb015771ba816aa7c6c1cbd
     defaults:
       run:
         shell: bash
@@ -95,22 +100,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Linux tools
-        if: runner.os == 'Linux'
+      - name: Install tools
         run: |
           packages='build-essential binutils gpgv curl libasound2-dev libudev-dev pkg-config'
           case '${{ matrix.platform }}' in
             linux) packages="$packages dpkg-dev rpm desktop-file-utils" ;;
             windows) packages="$packages gcc-mingw-w64-x86-64" ;;
+            macos) packages="$packages clang lld genisoimage xorriso" ;;
           esac
           sudo apt-get update && sudo apt-get install -y $packages
-      # The self-hosted image has no Rust; install rustup into its cached
-      # CARGO_HOME. Hosted runners already have it. Then install the
-      # toolchain pinned in rust-toolchain.toml.
+      # The runner image has no Rust; install rustup into its cached
+      # CARGO_HOME, then the toolchain pinned in rust-toolchain.toml.
       - name: Install Rust
         run: |
           bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-          if ! command -v rustup >/dev/null && [ ! -x "$bin/rustup" ]; then
+          if [ ! -x "$bin/rustup" ]; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
               sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
           fi
@@ -121,6 +125,26 @@ jobs:
           if [ -n '${{ matrix.rust_target }}' ]; then rustup target add '${{ matrix.rust_target }}'; fi
       - name: Fetch dependencies
         run: cargo fetch --locked
+      # clang drives lld's Mach-O linker (ld64.lld) for the target. The
+      # declared linker version makes clang pass -platform_version and -arch.
+      - name: Prepare macOS SDK and linker
+        if: matrix.platform == 'macos'
+        run: |
+          sdk="$RUNNER_TEMP/macos-sdk"
+          mkdir -p "$sdk"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.xz" "$MACOS_SDK_URL"
+          echo "$MACOS_SDK_SHA256  $RUNNER_TEMP/sdk.tar.xz" | sha256sum --strict -c -
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$sdk"
+          rm "$RUNNER_TEMP/sdk.tar.xz"
+          root=$(echo "$sdk"/MacOSX*.sdk)
+          case '${{ matrix.arch }}' in aarch64) clang_arch=arm64 ;; *) clang_arch='${{ matrix.arch }}' ;; esac
+          linker="$RUNNER_TEMP/${{ matrix.rust_target }}-cc"
+          printf '#!/bin/sh\nexec clang --target=%s-apple-macos%s -isysroot "$SDKROOT" -fuse-ld=lld -mlinker-version=711 "$@"\n' \
+            "$clang_arch" "$MACOSX_DEPLOYMENT_TARGET" > "$linker"
+          chmod +x "$linker"
+          variable=CARGO_TARGET_$(echo '${{ matrix.rust_target }}' | tr 'a-z-' 'A-Z_')_LINKER
+          echo "SDKROOT=$root" >> "$GITHUB_ENV"
+          echo "$variable=$linker" >> "$GITHUB_ENV"
       - name: Prepare Linux sysroot
         if: matrix.platform == 'linux'
         run: |
@@ -182,26 +206,39 @@ jobs:
   windows-installer:
     name: windows x86_64 installer
     needs: [version, build]
-    runs-on: windows-2025
+    runs-on: [self-hosted, wormies]
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
     steps:
-      # The inspector compares README.md and the notices byte for byte.
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
           name: worms2-windows-x86_64
           path: dist
-      - name: Package MSI
-        run: python tools/reference/package_installers.py dist/*.provenance.json --formats msi
-      - name: Verify packages, installation and startup
-        run: python tools/reference/verify_installation.py dist --platform windows --logs "$RUNNER_TEMP/logs"
+      # wixl needs msitools 0.103 and msiexec a current Wine; the runner image
+      # is Ubuntu 22.04, so both run in tools/ci/wine.Dockerfile (Ubuntu
+      # 24.04). Files are copied in and out because the host's Docker daemon
+      # cannot see this runner's paths.
+      - name: Build the Wine image
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          docker build -q -t opencan-wine --build-arg RUST_TOOLCHAIN="$toolchain" \
+            -f tools/ci/wine.Dockerfile tools/ci
+      - name: Package MSI and verify it under Wine
+        run: |
+          id=$(docker create -w /src opencan-wine bash -euc '
+            python3 tools/reference/package_installers.py dist/*.provenance.json --formats msi
+            python3 tools/reference/verify_installation.py dist --platform windows --logs /src/logs')
+          status=0
+          git archive --format=tar HEAD | docker cp - "$id:/src" &&
+            docker cp dist "$id:/src/dist" &&
+            docker start -a "$id" || status=$?
+          docker cp "$id:/src/dist/." dist/ || true
+          mkdir -p "$RUNNER_TEMP/logs" && docker cp "$id:/src/logs/." "$RUNNER_TEMP/logs/" 2>/dev/null || true
+          docker rm -f "$id" >/dev/null
+          exit "$status"
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -255,7 +292,7 @@ jobs:
 
           Supply your own original Worms 2 data. No original binaries, artwork, audio or decoded assets are included. Choose the data folder in Settings, or start the client with `--asset-root "/path/to/Worms 2"`. See the README and the support matrix for what is supported.
 
-          Linux x86_64 on X11 is the supported platform. CI installs every package and checks that the client starts on each platform; Windows and macOS builds have not been played on real hardware. Windows installers are not signed, and Mac apps are unsigned and not notarized: if macOS blocks the first launch, use System Settings > Privacy & Security > Open Anyway.
+          Linux x86_64 on X11 is the supported platform. CI installs every package and starts the client on Linux and, under Wine, Windows; the macOS apps are cross-built on Linux and checked without being started. Windows and macOS builds have not been played on real hardware. Windows installers are not signed, and Mac apps are unsigned and not notarized: if macOS blocks the first launch, use System Settings > Privacy & Security > Open Anyway.
 
           Each file has an adjacent `.sha256`. The `.provenance.json` files record the source commit, toolchain, compiler inputs, dependency licences and artifact hashes for each platform.
           EOF

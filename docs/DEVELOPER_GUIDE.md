@@ -132,8 +132,9 @@ content after restarting. It uses synthetic files and needs no window, GPU or
 audio device. The first run still compiles the desktop dependencies.
 
 These are the checks CI runs (see `.github/workflows/ci.yml`). On Linux they
-need the system libraries listed above. CI also runs Clippy and the tests
-natively on Windows with the MSVC toolchain. The `ci` profile is the dev
+need the system libraries listed above. CI also cross-builds the workspace
+for `x86_64-pc-windows-gnu` and runs Clippy and the tests under Wine, in
+[`tools/ci/wine.Dockerfile`](../tools/ci/wine.Dockerfile). The `ci` profile is the dev
 profile without debuginfo or the optimised `w2-sim`, `w2-ui` and `w2-client`
 builds that the dev launch needs, so the workspace tests build about four times
 faster with the same assertions.
@@ -211,7 +212,7 @@ python3 tools/reference/release_pipeline.py <commit> <workdir> --platform window
 | --- | --- | --- |
 | Linux x86_64 | Deterministic `.tar.gz` | Needs glibc 2.35 or newer plus `libasound.so.2`, `libudev.so.1` and the usual graphics and window drivers. |
 | Windows x86_64 | Deterministic `.zip` | Cross-built for `x86_64-pc-windows-gnu`; reproducible for a fixed build root. No MinGW runtime DLL or DirectPlay dependency. |
-| macOS | Unsigned `Worms2.app` in a `.zip` | Needs a macOS host or an Apple SDK; pass `--platform macos --target aarch64-apple-darwin` (or `x86_64-apple-darwin`). |
+| macOS | Unsigned `Worms2.app` in a `.zip` | Needs a macOS host, or on Linux an Apple SDK in `SDKROOT` and a Darwin linker (`release.yml` drives `ld64.lld` through clang); pass `--platform macos --target aarch64-apple-darwin` (or `x86_64-apple-darwin`). |
 
 To keep the Linux glibc requirement at 2.35, prepare the verified Ubuntu
 22.04 sysroot and link against it:
@@ -227,17 +228,25 @@ The pipeline then refuses an executable that imports glibc symbols newer than
 **Release CI.** [`release.yml`](../.github/workflows/release.yml) runs the
 pipeline for Linux x86_64 (against the sysroot, with `--verify-checkout`),
 Windows x86_64 (cross-built), macOS Intel and macOS Apple Silicon, all with
-`--repeat`. It builds deb and rpm on Linux, a DMG on each Mac and an MSI on a
-Windows runner, then runs `verify_installation.py` on each platform. The Linux
-packages are also installed and started in Ubuntu 22.04 and Fedora
-containers. Pushing a tag `v<workspace version>` (optionally with a
+`--repeat`. It builds deb and rpm, a DMG for each Mac and an MSI, then runs
+`verify_installation.py` for each platform. The Linux packages are also
+installed and started in Ubuntu 22.04 and Fedora containers. Pushing a tag `v<workspace version>` (optionally with a
 pre-release suffix, published as a prerelease) publishes every archive,
 installer, `.sha256` and provenance file as a GitHub release. A manual run
 builds `<version>-dev.g<commit>` artifacts without publishing.
-The Linux jobs (version, the Linux and cross-built Windows packages, and
-publishing) run on the project's self-hosted `wormies` runners; the macOS
-builds and the MSI need their own operating systems and run on GitHub-hosted
-runners. CI runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
+Every job runs on the project's self-hosted Linux runners (label `wormies`):
+
+- macOS is cross-built with clang and `ld64.lld` against a macOS SDK fetched
+  from a pinned, checksummed URL; the SDK never enters an artifact. Apple
+  Silicon clients carry the linker's ad-hoc signature. The DMG is an ISO 9660
+  image (`genisoimage`) that macOS opens as a disk image. A Mac client cannot
+  start on Linux, so verification checks its Mach-O header and that every
+  signed page matches its code signature instead.
+- The MSI is built with msitools' `wixl` (0.103 or newer) and installed,
+  started and removed with `msiexec` under Wine, in
+  [`tools/ci/wine.Dockerfile`](../tools/ci/wine.Dockerfile).
+
+CI runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
 
 | Platform | Portable | Installer |
 | --- | --- | --- |

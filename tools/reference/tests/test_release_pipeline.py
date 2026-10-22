@@ -286,11 +286,11 @@ class VerificationTests(unittest.TestCase):
 class EnvironmentTests(unittest.TestCase):
     def test_cargo_environment_requires_one_job_and_remaps_paths(self):
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4"}):
-            # CI runs this suite on a hosted runner, which is exempt from the slot rule.
-            os.environ.pop("RUNNER_ENVIRONMENT", None)
+            # CI runs this suite on an Actions runner, which is exempt from the slot rule.
+            os.environ.pop("GITHUB_ACTIONS", None)
             with self.assertRaisesRegex(ValueError, "CARGO_BUILD_JOBS=1"):
                 release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
-        with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4", "RUNNER_ENVIRONMENT": "github-hosted"}):
+        with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4", "GITHUB_ACTIONS": "true"}):
             release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "1", "CARGO_HOME": "/cargo-home"}):
             env = release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
@@ -304,11 +304,14 @@ class EnvironmentTests(unittest.TestCase):
         self.assertIn("-Wl,--no-insert-timestamp", windows["RUSTFLAGS"])
         self.assertIn("strip=symbols", windows["RUSTFLAGS"])
 
-    def test_hosted_ci_runners_may_use_parallel_jobs(self):
-        hosted = {"CARGO_BUILD_JOBS": "4", "RUNNER_ENVIRONMENT": "github-hosted"}
-        with mock.patch.dict(os.environ, hosted):
-            self.assertEqual(release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))["CARGO_BUILD_JOBS"], "4")
+    def test_actions_runners_may_use_parallel_jobs(self):
+        # Hosted and self-hosted runners both run on dedicated CI machines.
+        for environment in ("github-hosted", "self-hosted"):
+            runner = {"CARGO_BUILD_JOBS": "4", "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": environment}
+            with mock.patch.dict(os.environ, runner):
+                self.assertEqual(release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))["CARGO_BUILD_JOBS"], "4")
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4", "RUNNER_ENVIRONMENT": "self-hosted"}):
+            os.environ.pop("GITHUB_ACTIONS", None)
             with self.assertRaisesRegex(ValueError, "CARGO_BUILD_JOBS=1"):
                 release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"))
 

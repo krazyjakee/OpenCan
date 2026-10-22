@@ -36,9 +36,9 @@ jobs:
               - '!**/*.md'
               - '!docs/**'
 
-  # Linux jobs run on the self-hosted runners (myoung34 Ubuntu 22.04 images
+  # Every job runs on the self-hosted runners (myoung34 Ubuntu 22.04 images
   # labelled `wormies`), which keep CARGO_HOME and RUSTUP_HOME in persistent
-  # volumes. Windows stays on GitHub-hosted runners.
+  # volumes.
   rust:
     needs: changes
     # Runs unless the filter positively found a docs-only change.
@@ -73,32 +73,34 @@ jobs:
         env:
           RUST_MIN_STACK: 8388608
 
-  # Native Windows developer build: rustup's default MSVC host needs only the
-  # runner's Visual Studio Build Tools, with no C compiler or system libraries.
+  # Windows: cross-built with MinGW and tested under Wine in
+  # tools/ci/wine.Dockerfile, on the self-hosted runners. The source is piped
+  # in because the host's Docker daemon cannot see this runner's paths; named
+  # volumes keep the registry and build output between runs.
   windows:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
-    runs-on: windows-2025
+    runs-on: [self-hosted, wormies]
     steps:
       - uses: actions/checkout@v4
-      - run: rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
-      # Report every Windows-only failure in one run. Unoptimised MSVC frames
+      - name: Build the Wine image
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          docker build -q -t opencan-wine --build-arg RUST_TOOLCHAIN="$toolchain" \
+            -f tools/ci/wine.Dockerfile tools/ci
+      # Report every Windows-only failure in one run. Unoptimised frames
       # overflow the default 2 MiB test-thread stack in the network lobby
       # rebuild test, so give test threads 8 MiB.
-      - run: cargo test --locked --workspace --profile ci --no-fail-fast
-        env:
-          RUST_MIN_STACK: 8388608
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      # The policy job runs the release-tool unit tests; they model POSIX
-      # modes, symlinks and macOS bundles, so Windows checks the tree only.
-      - run: python tools/reference/client_policy.py
-      - run: python tools/reference/doc_links.py
+      - name: Clippy and tests under Wine
+        run: |
+          git archive --format=tar HEAD | docker run --rm -i \
+            -e CARGO_TERM_COLOR=always -e CARGO_TARGET_DIR=/target -e RUST_MIN_STACK=8388608 \
+            -v opencan-wine-registry:/usr/local/cargo/registry -v opencan-wine-target:/target \
+            opencan-wine bash -euc '
+              mkdir /src && tar -x -C /src && cd /src
+              cargo clippy --locked --workspace --all-targets --profile ci \
+                --target x86_64-pc-windows-gnu -- -D warnings
+              cargo test --locked --workspace --profile ci --target x86_64-pc-windows-gnu --no-fail-fast'
 
   policy:
     runs-on: [self-hosted, wormies]
