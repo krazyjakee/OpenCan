@@ -84,6 +84,16 @@ impl CaptionKind {
 pub(in crate::hotseat_match) struct CaptionCatalog {
     tables: Option<Vec<Vec<Vec<u8>>>>,
     actor_status: Option<ActorStatusCatalog>,
+    pickup: Option<PickupCatalog>,
+}
+
+///4151a0's crate texts: weapon`%dx %s`, health`+%d`, and the special text
+///its pointer selects. The weapon name is the same descriptor+21 name.
+#[derive(Clone, Debug)]
+struct PickupCatalog {
+    weapon: Vec<u8>,
+    health: Vec<u8>,
+    special: Vec<u8>,
 }
 
 ///41a540's external formats/units, not translated or embedded original text.
@@ -183,10 +193,57 @@ impl CaptionCatalog {
             quantity_prefix,
             names,
         };
+        let pickup = PickupCatalog {
+            weapon: read_status_format(&image, 0x4709e0, b"ds", &mut selected)?,
+            health: read_status_format(&image, 0x4709dc, b"d", &mut selected)?,
+            special: read_status_pointer(&image, 0x47f8d8, &mut selected)?,
+        };
         Ok(Self {
             tables: Some(tables),
             actor_status: Some(actor_status),
+            pickup: Some(pickup),
         })
+    }
+
+    ///The text4151a0 formats for one collected crate, before45cf70 posts it.
+    pub(in crate::hotseat_match) fn format_pickup(
+        &self,
+        contents: w2_sim::world_objects::CratePickupNotice,
+    ) -> Result<Option<Vec<u8>>, String> {
+        use w2_sim::world_objects::CratePickupNotice;
+        let Some(catalog) = &self.pickup else {
+            return Ok(None);
+        };
+        let mut output = Vec::new();
+        match contents {
+            CratePickupNotice::Health(amount) => append_status_format(
+                &mut output,
+                &catalog.health,
+                &[StatusArgument::Signed(i32::from(amount))],
+            )?,
+            CratePickupNotice::Weapon { physical, quantity } => {
+                let Some(name) = u32::try_from(physical)
+                    .ok()
+                    .and_then(|physical| self.actor_status_name(physical))
+                else {
+                    return Ok(None);
+                };
+                let name = &name[..name
+                    .iter()
+                    .position(|&byte| byte == 0)
+                    .unwrap_or(name.len())];
+                append_status_format(
+                    &mut output,
+                    &catalog.weapon,
+                    &[
+                        StatusArgument::Signed(quantity as i32),
+                        StatusArgument::Text(name),
+                    ],
+                )?
+            }
+            CratePickupNotice::Sentinel => output.extend_from_slice(&catalog.special),
+        }
+        Ok(Some(output))
     }
 
     ///Exact external name copied to the selected physical descriptor+21.
@@ -598,4 +655,38 @@ fn dword(bytes: &[u8], offset: usize) -> Result<u32, String> {
             .try_into()
             .map_err(|_| "Caption DWORD is truncated.")?,
     ))
+}
+
+#[cfg(test)]
+mod pickup_tests {
+    use super::*;
+    use w2_sim::world_objects::CratePickupNotice;
+
+    #[test]
+    fn no_original_executable_gives_no_pickup_text() {
+        let catalog = CaptionCatalog::default();
+        assert_eq!(
+            catalog.format_pickup(CratePickupNotice::Health(25)),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    #[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+    fn pickups_use_the_original_crate_texts() {
+        let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+        let source = w2_assets::NativeDirectory::open(root).unwrap();
+        let catalog = CaptionCatalog::prepare(&source).unwrap();
+        let text = |notice| String::from_utf8(catalog.format_pickup(notice).unwrap().unwrap());
+        assert_eq!(text(CratePickupNotice::Health(25)).unwrap(), "+25");
+        assert_eq!(
+            text(CratePickupNotice::Weapon {
+                physical: 1,
+                quantity: 2
+            })
+            .unwrap(),
+            "2x Bazooka"
+        );
+        assert_eq!(text(CratePickupNotice::Sentinel).unwrap(), "???????");
+    }
 }

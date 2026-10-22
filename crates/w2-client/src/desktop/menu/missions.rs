@@ -461,7 +461,12 @@ impl DesktopShell {
                 label.push_str(", password needed");
             }
             kit.describe(id, rect, ui::WidgetType::Button, &label, true);
-            if state.focused && value != self.menu_mission_selected() {
+            // Keys and pads select as focus moves; the mouse only by a click,
+            // so hovering across the trail leaves the briefing alone.
+            if state.focused
+                && kit.device() != Device::Mouse
+                && value != self.menu_mission_selected()
+            {
                 self.missions_select(value, now);
             }
             if state.activated {
@@ -520,7 +525,13 @@ impl DesktopShell {
                 radius,
                 ui::Stroke::new(3.0, theme::with_alpha(theme::INK_SOFT, alpha)),
             );
-            if state.focused {
+            // The ring marks the briefed mission; a mouse hover only pops.
+            let ringed = if kit.device() == Device::Mouse {
+                value == self.menu_mission_selected()
+            } else {
+                state.focused
+            };
+            if ringed {
                 painter.circle_stroke(
                     disc.center(),
                     radius + 0.45 * rem,

@@ -409,8 +409,10 @@ impl AudioBackend for RodioBackend {
         let lost = Arc::clone(&self.lost);
         let stream = DeviceSinkBuilder::from_default_device()
             .map_err(|_| BackendError::DeviceUnavailable)?
-            .with_error_callback(move |_error| {
-                lost.store(true, Ordering::Relaxed);
+            .with_error_callback(move |error| {
+                if stream_lost(&error) {
+                    lost.store(true, Ordering::Relaxed);
+                }
             })
             .open_stream()
             .map_err(|_| BackendError::DeviceUnavailable)?;
@@ -435,7 +437,11 @@ impl AudioBackend for RodioBackend {
         self.output = Some(device::OutputJob::start(move || {
             let stream = DeviceSinkBuilder::from_default_device()
                 .map_err(|_| BackendError::DeviceUnavailable)?
-                .with_error_callback(move |_error| lost.store(true, Ordering::Relaxed))
+                .with_error_callback(move |error| {
+                    if stream_lost(&error) {
+                        lost.store(true, Ordering::Relaxed);
+                    }
+                })
                 .open_stream()
                 .map_err(|_| BackendError::DeviceUnavailable)?;
             Ok((stream.mixer().clone(), stream))
@@ -484,6 +490,12 @@ impl AudioBackend for RodioBackend {
         self.prepare_with(channel, input, true)
     }
 }
+/// cpal reports a buffer under/overrun through the same callback as a lost
+/// device, then recovers the stream itself. Only the other errors end it.
+fn stream_lost(error: &rodio::cpal::StreamError) -> bool {
+    !matches!(error, rodio::cpal::StreamError::BufferUnderrun)
+}
+
 impl RodioBackend {
     fn reap_output(&mut self) {
         if self

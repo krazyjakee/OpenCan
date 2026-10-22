@@ -302,6 +302,12 @@ impl Follow {
         //Both Rust aliases represent the same original secondary collector.
         //An inactive alias cannot erase another committed producer's bounds.
         secondary[7] = Self::merge_region(secondary[7], *strike);
-        (core.focus_marker_words(), secondary)
+        //A live original primary keeps priority; otherwise a crate delivery
+        //or Teleport landing is centred as the primary would be.
+        let mut primary = core.focus_marker_words();
+        if primary[0] == 0 {
+            primary = core.camera_spotlight();
+        }
+        (primary, secondary)
     }
 }

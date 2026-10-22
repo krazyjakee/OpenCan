@@ -112,12 +112,31 @@ impl DesktopShell {
         {
             return Err("Type a password for your room, or clear Password.".into());
         }
-        let noray = self.multiplayer.servers.relay.clone();
-        let (transport, public) = self
-            .multiplayer
-            .transports
-            .host(port, (!noray.is_empty()).then_some(noray.as_str()))
-            .string_err()?;
+        let room = PendingRoom {
+            port,
+            name,
+            password,
+        };
+        let relay = self.multiplayer.servers.relay.clone();
+        if !relay.is_empty() {
+            self.register_relay(relay, AfterRelay::Room(room));
+            return Ok(());
+        }
+        self.open_room(room, None)
+    }
+
+    /// Open a checked room on its transport and list it.
+    pub(super) fn open_room(
+        &mut self,
+        room: PendingRoom,
+        relay: Option<NorayRegistration>,
+    ) -> Result<(), String> {
+        let PendingRoom {
+            port,
+            name,
+            password,
+        } = room;
+        let (transport, public) = self.multiplayer.transports.host(port, relay).string_err()?;
         let mut host = LobbyHost::new(
             transport,
             &self.multiplayer.name,

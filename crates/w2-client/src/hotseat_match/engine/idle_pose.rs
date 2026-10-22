@@ -55,6 +55,14 @@ pub(super) const TRANSITIONS: [(u32, u32, bool); 41] = [
     (0x70, 0x6d, true),
 ];
 
+///The aimed sprites: rows whose frame is the aim angle, which 41fe40 eases
+///back to horizontal before the follow-through.
+pub(super) fn aimed(resource: u32) -> bool {
+    TRANSITIONS
+        .iter()
+        .any(|&(source, _, recover)| recover && source == resource)
+}
+
 //4496e0 registration paths of every distinct table target. These are lookup
 //facts; the original follow-through artwork remains external.
 pub(in crate::hotseat_match) const TARGET_SPRITES: [(u32, &str); 35] = [

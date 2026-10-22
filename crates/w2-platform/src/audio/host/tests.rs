@@ -259,3 +259,16 @@ fn send_only_reader_is_supported_without_a_sync_bound() {
     .unwrap();
     assert!(decode(AudioChannel::Music, input).unwrap().next().is_some());
 }
+
+#[test]
+fn a_recovered_underrun_keeps_the_stream_but_other_errors_end_it() {
+    use rodio::cpal::{BackendSpecificError, StreamError};
+    assert!(!stream_lost(&StreamError::BufferUnderrun));
+    assert!(stream_lost(&StreamError::DeviceNotAvailable));
+    assert!(stream_lost(&StreamError::StreamInvalidated));
+    assert!(stream_lost(&StreamError::BackendSpecific {
+        err: BackendSpecificError {
+            description: "poll failed".to_owned(),
+        },
+    }));
+}

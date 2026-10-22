@@ -144,7 +144,6 @@ impl DesktopShell {
         &mut self,
         kind: SchemeKind,
     ) -> Vec<SchemeChoice> {
-        let dirty = self.scheme_dirty(kind);
         let mut choices: Vec<SchemeChoice> = self
             .scheme_panel
             .library
@@ -170,8 +169,9 @@ impl DesktopShell {
             choices.push(SchemeChoice {
                 label: path.clone(),
                 source: SchemeSource::Supplied(path),
-                // The original loads a file only over an unmodified draft.
-                enabled: !dirty,
+                // Not original (which loads a file only over an unmodified
+                // draft): the file is an undoable preset, as Default is.
+                enabled: true,
             });
         }
         choices
@@ -231,6 +231,7 @@ impl DesktopShell {
                 if result.is_ok() {
                     self.worker.bind_owner(self.job_owner_stamp());
                 }
+                self.scheme_panel.load_over_draft = result.is_ok();
                 self.data_message = result
                     .map(|_| "Loading the scheme…".to_owned())
                     .unwrap_or_else(|error| error);
@@ -552,5 +553,85 @@ mod tests {
                 .count();
             assert_eq!(count, 1, "word {}", control.word);
         }
+    }
+
+    fn settle(desktop: &mut DesktopShell, ctx: &ui::Context) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while desktop.worker.busy() {
+            desktop.poll_worker(ctx);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{}",
+                desktop.data_message
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        desktop.poll_worker(ctx);
+    }
+
+    #[test]
+    fn a_game_file_loads_over_unapplied_edits_as_an_undoable_preset() {
+        let data = crate::test_support::TestDirectory::with_files(
+            "w2-modern-scheme-file",
+            &crate::hotseat_match::synthetic_hotseat_files(),
+        );
+        let ctx = ui::Context::default();
+        let mut desktop = DesktopShell::with_preferences(None, Ok(None));
+        desktop.source = Some(std::sync::Arc::new(
+            w2_assets::NativeDirectory::open(&*data).unwrap(),
+        ));
+        desktop
+            .shell
+            .enter(crate::shell::Destination::Library)
+            .unwrap();
+        desktop.shell.open_editor(EditorKind::Weapons).unwrap();
+        let file = SchemeSource::Supplied("Weapons/Worms.wep".to_owned());
+        desktop.modern_scheme_choose(SchemeKind::Weapons, &file);
+        settle(&mut desktop, &ctx);
+        let loaded = desktop.weapon_editor.as_ref().unwrap().bytes().to_vec();
+        let row = w2_formats::weapon_scheme::WeaponRowId::new(0).unwrap();
+        let (word, value) = w2_formats::weapon_scheme::weapon_controls()
+            .find_map(|control| {
+                let range = control.editor_range?;
+                let current = desktop
+                    .weapon_editor
+                    .as_ref()?
+                    .working()
+                    .row(row)
+                    .word(control.word);
+                (current != range.maximum as u32).then_some((control.word, range.maximum as u32))
+            })
+            .unwrap();
+        desktop
+            .weapon_editor
+            .as_mut()
+            .unwrap()
+            .edit_words(&[(row, word, value)])
+            .unwrap();
+        assert!(desktop.scheme_dirty(SchemeKind::Weapons));
+        let choices = desktop.modern_scheme_choices(SchemeKind::Weapons);
+        assert!(
+            choices
+                .iter()
+                .any(|choice| choice.source == file && choice.enabled),
+            "the game file stays selectable over unapplied edits"
+        );
+        let edited = desktop.scheme_bytes(SchemeKind::Weapons).unwrap().to_vec();
+        desktop.modern_scheme_choose(SchemeKind::Weapons, &file);
+        settle(&mut desktop, &ctx);
+        let editor = desktop.weapon_editor.as_ref().unwrap();
+        assert_eq!(
+            editor.working().raw_bytes(),
+            &loaded[..],
+            "{}",
+            desktop.data_message
+        );
+        assert!(editor.can_undo());
+        desktop.weapon_editor.as_mut().unwrap().undo();
+        assert_eq!(
+            desktop.scheme_bytes(SchemeKind::Weapons).unwrap(),
+            &edited[..]
+        );
+        assert!(!desktop.scheme_panel.load_over_draft);
     }
 }

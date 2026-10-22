@@ -24,8 +24,8 @@ mod lobby;
 /// A dialog over the Online screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Modal {
-    /// Host a game (`true`: unlisted), asking its name and password.
-    HostGame(bool),
+    /// Host a game, asking its name, password and whether it is listed.
+    HostGame,
     CreateRoom,
     RoomChat,
     Servers,
@@ -64,9 +64,14 @@ pub(in crate::desktop) struct OnlineState {
     room_to: Option<w2_net::PeerId>,
     room_name: String,
     room_password: String,
-    /// The Host game dialog's name and password.
+    /// The Host game dialog's name, password and Unlisted switch.
     new_game_name: String,
     new_game_password: String,
+    new_game_unlisted: bool,
+    /// The Host game or Create room dialog is waiting for the relay, and
+    /// why its last attempt failed.
+    hosting: bool,
+    host_error: Option<String>,
     /// The listed name of the game being joined from the browser; the
     /// session protocol does not tell joiners the host's game name.
     joined: Option<String>,
@@ -112,7 +117,13 @@ impl DesktopShell {
                 self.online_browser(kit, area);
                 self.online_menu_dialogs(kit, screen);
             }
-            MpPhase::Lobby | MpPhase::Starting => self.online_lobby(kit, screen),
+            MpPhase::Lobby | MpPhase::Starting => {
+                // A game hosted through the relay opened between frames.
+                if self.menu.online.hosting {
+                    self.online_hosted();
+                }
+                self.online_lobby(kit, screen)
+            }
             MpPhase::Match => {}
         }
     }
@@ -120,6 +131,7 @@ impl DesktopShell {
     /// Open a dialog over the screen.
     fn online_open(&mut self, kit: &mut Kit, modal: Modal) {
         kit.cue(Cue::Open);
+        self.menu.online.host_error = None;
         self.menu.online.modal = Some((modal, kit.anim.time));
     }
 

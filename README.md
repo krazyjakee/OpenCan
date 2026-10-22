@@ -22,8 +22,10 @@ editor.
   `Data/land.dat` and `Weapons/Worms.wep` under their original directory
   names. The English GOG edition is the reference; other editions are
   untested.
-- Linux x86_64 with Vulkan or OpenGL, glibc 2.35 or newer, ALSA and udev; or
-  Windows x86_64. macOS builds are not yet available.
+- Linux x86_64 with Vulkan or OpenGL, glibc 2.35 or newer, ALSA and udev;
+  Windows x86_64; or macOS 11 or newer on Apple Silicon or Intel. The macOS
+  app is unsigned: macOS blocks its first launch, so allow it once with
+  **Open Anyway** in System Settings → Privacy & Security.
 
 No original executable, launcher, DLL or Wine prefix is needed to play. The
 client never starts the original programs. If `frontend.exe` is present, it

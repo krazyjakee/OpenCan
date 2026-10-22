@@ -462,15 +462,10 @@ impl Kit<'_> {
             enabled,
         );
         let pop = self.anim.focus(id, state.focused);
-        if state.activated && state.step == 0 {
-            // Clicking the left arrow steps down; anywhere else steps up.
-            state.step = match state.click_at {
-                Some((x, _)) if x < 0.7 && x > 0.0 && self.stepper_left_hit(rect, x) => -1,
-                Some(_) => 1,
-                None => 1,
-            };
-        }
         let inner = self.field_row(rect, label, pop);
+        if state.activated && state.step == 0 {
+            state.step = self.stepper_click_step(rect, inner, value, state.click_at);
+        }
         self.stepper_control(id, inner, value, state.focused, enabled, state.step);
         if state.step != 0 {
             self.cue(Cue::Adjust);
@@ -478,12 +473,50 @@ impl Kit<'_> {
         state.step
     }
 
-    fn stepper_left_hit(&self, rect: Rect, x: f32) -> bool {
-        let rem = self.rem;
-        let control = 1.6 * rem * 2.0 + 3.1 * rem + 0.8 * rem;
-        let left = rect.right() - 0.9 * rem - control;
+    /// −1 for a click on the drawn left arrow, otherwise +1 (activation by
+    /// key or pad also steps up). `click_at` is relative to `rect`; the arrow
+    /// is found from the same layout that draws it, so a wide value such as
+    /// "Player 2" cannot move the arrow away from its hit area.
+    pub fn stepper_click_step(
+        &self,
+        rect: Rect,
+        inner: Rect,
+        value: &str,
+        click_at: Option<(f32, f32)>,
+    ) -> i32 {
+        let Some((x, _)) = click_at else {
+            return 1;
+        };
         let px = rect.left() + x * rect.width();
-        px >= left - 0.4 * rem && px <= left + 1.6 * rem + 0.3 * rem
+        let (left, _, _) = self.stepper_layout(inner, value);
+        if (px - left.x).abs() <= 1.6 * self.rem / 2.0 + 0.4 * self.rem {
+            -1
+        } else {
+            1
+        }
+    }
+
+    /// Centres of the left and right arrows and the value's rectangle.
+    fn stepper_layout(&self, inner: Rect, value: &str) -> (Pos2, Pos2, Rect) {
+        let rem = self.rem;
+        let arrow = 1.6 * rem;
+        let value_width = theme::measure(
+            self.painter().ctx(),
+            value,
+            1.25 * rem,
+            TextStyle::DisplayPlain(theme::CRIMSON_DEEP),
+        )
+        .x
+        .max(3.1 * rem);
+        let right = inner.right();
+        let cy = inner.center().y;
+        let right_arrow = pos2(right - arrow / 2.0, cy);
+        let value_rect = Rect::from_center_size(
+            pos2(right - arrow - 0.4 * rem - value_width / 2.0, cy),
+            vec2(value_width, inner.height()),
+        );
+        let left_arrow = pos2(value_rect.left() - 0.4 * rem - arrow / 2.0, cy);
+        (left_arrow, right_arrow, value_rect)
     }
 
     /// The arrows and value of a stepper, right-aligned in `inner`.
@@ -500,22 +533,7 @@ impl Kit<'_> {
         let painter = self.painter();
         let arrow = 1.6 * rem;
         let value_size = 1.25 * rem;
-        let value_width = theme::measure(
-            painter.ctx(),
-            value,
-            value_size,
-            TextStyle::DisplayPlain(theme::CRIMSON_DEEP),
-        )
-        .x
-        .max(3.1 * rem);
-        let right = inner.right();
-        let cy = inner.center().y;
-        let right_arrow = pos2(right - arrow / 2.0, cy);
-        let value_rect = Rect::from_center_size(
-            pos2(right - arrow - 0.4 * rem - value_width / 2.0, cy),
-            vec2(value_width, inner.height()),
-        );
-        let left_arrow = pos2(value_rect.left() - 0.4 * rem - arrow / 2.0, cy);
+        let (left_arrow, right_arrow, value_rect) = self.stepper_layout(inner, value);
         let alpha = if !enabled {
             0.25
         } else if focused {

@@ -32,6 +32,12 @@ impl Recording {
             error: None,
         })
     }
+    /// Clips start at or after the latest turn anchor, so earlier
+    /// checkpoints are never read again; without this a long match grows
+    /// its recording by about 10 KB a tick until it hits the codec limit.
+    pub(super) fn forget_checkpoints_before(&mut self, tick: u64) {
+        self.writer.retain_snapshots_from(tick);
+    }
     fn result(&mut self, result: Result<(), w2_replay::ReplayError>) {
         if let Err(error) = result {
             self.error = Some(error.to_string());

@@ -186,6 +186,10 @@ impl ActionReplayRuntime {
             deterministic_preparation: false,
         }
     }
+    #[cfg(test)]
+    pub(crate) fn live_core(&self) -> &crate::hotseat_match::MatchCore {
+        self.live.core()
+    }
     fn status(&self) -> ReplayStatus {
         let view = self.viewing.as_ref();
         let source_error = self

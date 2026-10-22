@@ -105,6 +105,10 @@ pub struct DesktopShell {
     audio_message: String,
     audio_retry_requested: bool,
     audio_open_pending: bool,
+    /// When a lost output device is next reopened; `None` while it is healthy.
+    audio_reopen_at: Option<std::time::Instant>,
+    /// Output reopened this frame: playing music restarts on the new device.
+    audio_reopened: bool,
     /// The original plays sound from launch: open output without a user
     /// action at startup and when game data becomes active. Tests opt in.
     audio_autostart: bool,
@@ -455,6 +459,8 @@ impl DesktopShell {
             audio_message: "Use Retry audio device to enable output.".to_owned(),
             audio_retry_requested: false,
             audio_open_pending: false,
+            audio_reopen_at: None,
+            audio_reopened: false,
             audio_autostart: !cfg!(test),
             controller: None,
             controller_router: w2_platform::controller::MenuController::default(),

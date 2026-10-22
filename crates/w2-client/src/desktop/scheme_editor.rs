@@ -34,6 +34,9 @@ pub(super) struct SchemePanel {
     frontend_overwrite: Option<frontend::SaveConfirmation>,
     frontend_save_wait: Option<frontend::SaveConfirmation>,
     frontend_restore_delete: bool,
+    /// The modern picker asked for this game file: it loads over unapplied
+    /// edits as an undoable preset, like a saved scheme or Default does.
+    load_over_draft: bool,
 }
 enum Operation {
     Load,
@@ -136,12 +139,14 @@ impl DesktopShell {
         if active_kind(self.shell.view()) != Some(SchemeKind::Options) {
             return false;
         }
+        let over_draft = std::mem::take(&mut self.scheme_panel.load_over_draft);
         if self.scheme_panel.option_prompt
-            || self
-                .scheme_panel
-                .options
-                .as_ref()
-                .is_some_and(|e| e.dirty())
+            || !over_draft
+                && self
+                    .scheme_panel
+                    .options
+                    .as_ref()
+                    .is_some_and(|e| e.dirty())
         {
             self.data_message =
                 "Unapplied option changes retained. Finish editing before loading another scheme."
@@ -170,7 +175,8 @@ impl DesktopShell {
         if active_kind(self.shell.view()) != Some(SchemeKind::Weapons) {
             return false;
         }
-        if self.weapon_back.is_some() || self.scheme_dirty(SchemeKind::Weapons) {
+        let over_draft = std::mem::take(&mut self.scheme_panel.load_over_draft);
+        if self.weapon_back.is_some() || !over_draft && self.scheme_dirty(SchemeKind::Weapons) {
             self.data_message =
                 "Unapplied weapon changes retained. Load the other scheme again after finishing these edits."
                     .to_owned();
@@ -186,6 +192,10 @@ impl DesktopShell {
                 .unwrap_or_else(|e| e);
         }
         true
+    }
+    /// A failed game-file load must not let a later load skip the draft rule.
+    pub(super) fn forget_scheme_load_over_draft(&mut self) {
+        self.scheme_panel.load_over_draft = false;
     }
     fn scheme_bytes(&self, kind: SchemeKind) -> Option<&[u8]> {
         match kind {

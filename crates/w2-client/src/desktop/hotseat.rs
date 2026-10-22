@@ -438,6 +438,10 @@ impl DesktopShell {
             runtime.set_frontend_demo_limit(600);
         }
         runtime.activated(session.id());
+        // 42bd87 stops the frontend CD at Start: the menu loop never carries
+        // into the battle, even when the battle playlist is empty or silent.
+        self.audio.stop(AudioChannel::Music);
+        self.menu.audio.music_on = false;
         match self.original_match_music(session.id()) {
             Ok(Some(playlist)) => runtime.configure_music(playlist),
             Ok(None) => {}
@@ -685,6 +689,7 @@ impl DesktopShell {
             }
         }
         let bank_resolver = self.bank_panel.audio_resolver();
+        let reopened = std::mem::take(&mut self.audio_reopened);
         let Some(active) = &mut self.hotseat.active else {
             return;
         };
@@ -759,11 +764,14 @@ impl DesktopShell {
                     "The playlist belongs to a different session or game data.".to_owned();
             }
         }
+        // A reopened device has no music voice: the playlist moves on now
+        // rather than at the next turn start.
         if (active.runtime.music_status_requested()
             || active
                 .music
                 .as_ref()
-                .is_some_and(SourceMusicPlaylist::frontend_poll_requested))
+                .is_some_and(SourceMusicPlaylist::frontend_poll_requested)
+            || reopened)
             && let Some(music) = &mut active.music
             && let Err(error) = music.observe_status(&mut self.audio)
         {

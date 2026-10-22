@@ -512,8 +512,16 @@ impl NormalStrikeActorContext<'_> {
         mode: u32,
     ) -> Result<(), String> {
         self.journal.flush(services).string_err()?;
+        //An ordinary65 entry also runs41fd10's table row: wairtlk -> wairbak.
+        let (clear, poses) = if mode == 0x65 {
+            let actor = services.actor(slot).string_err()?;
+            super::idle_pose::entry(actor, &self.controls.surrendered, self.resources)
+                .string_err()?
+        } else {
+            (false, Vec::new())
+        };
         services
-            .enter_match_pose(slot, mode, false, &[])
+            .enter_match_pose(slot, mode, clear, &poses)
             .string_err()?;
         self.journal.flush(services).string_err()
     }

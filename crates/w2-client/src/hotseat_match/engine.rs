@@ -1783,6 +1783,20 @@ impl MatchCore {
                             controls.borrow_mut().take_weapon_out(services,slot,resources,configuration)?;
                         }
                     }
+                    //An aimed sprite draws its frame from the provider phase, and
+                    //an Aim press only reaches it once the draw animation ends.
+                    //While aiming, keep the current aimed frame on the crosshair.
+                    {
+                        let aim=controls.borrow().shooting[slot].aim as u32;
+                        //Borrow only these two words: an unoptimised copy of the
+                        //whole actor in this closure overflowed CI's test stack.
+                        let words=services.actor(slot)?.words();
+                        let (mode,current)=(words.body.contact.landing.entry.word_8c,words.provider.current);
+                        if mode==0x67 && current.rate_10==0
+                            && current.phase_c!=aim && idle_pose::aimed(current.resource_8) {
+                            services.set_match_phase(slot,aim)?;
+                        }
+                    }
                     //41d3c0: the live421c90 head prefix follows424330,
                     //before water/death admission and before the principal.
                     //It can synchronously change mode/pose/ammunition here.
@@ -2787,6 +2801,16 @@ impl MatchCore {
             focus_marker = event_marker.into_inner();
             Ok::<_, String>(())
         })?;
+        //4151a0 posts each collected crate's text in its pickup order.
+        for notice in world_pickups.borrow().iter() {
+            if let Some(text) = resources.root_captions.format_pickup(notice.contents)? {
+                let private = !matches!(
+                    notice.contents,
+                    w2_sim::world_objects::CratePickupNotice::Health(_)
+                );
+                root_hud.pickup_42d(notice.collector[0], &text, private);
+            }
+        }
         // Core3ea forwards its real children before428540/426c80. Compose the
         // preceding ordered mutations once, then clear water rows in these
         // same retained planes. Any failure still precedes the match commit.
