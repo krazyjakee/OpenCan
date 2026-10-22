@@ -24,7 +24,7 @@ source, so it is a pure function of the player's files.
 | `Data/Gfx/Gfx.dir` | Worm animations, weapon icons, explosions, clouds |
 | `Data/LEVEL/<theme>/LEVEL.DIR` | Theme soil, grass, sky, background, debris, objects |
 | `Data/Water/<colour>/Water.dir` | Wave strips and water fill |
-| `Data/Wav/Effects`, `Data/Wav/Speech/<bank>` | Menu sounds and speech |
+| `Data/Wav/Effects`, `Data/Wav/Speech/<bank>` | Explosion, splash and battle-start sounds, and speech. The gentler interaction sounds (focus, select, back, tabs, values, switches, dialogs) are synthesised in code: `desktop/menu/synth.rs` |
 | `music/TrackNN.ogg` (or the player's music-file rule) | Menu music, track 3 |
 
 ## Conventions
