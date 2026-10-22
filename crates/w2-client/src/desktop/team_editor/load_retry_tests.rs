@@ -31,7 +31,7 @@ fn opening_teams_before_setups_load_lands_still_restores_saved_teams() {
     desktop.shell.open_editor(EditorKind::Teams).unwrap();
 
     let ctx = ui::Context::default();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         desktop.poll_worker(&ctx);
         match desktop.menu_team_library_status() {

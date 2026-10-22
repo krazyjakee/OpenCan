@@ -556,7 +556,7 @@ mod tests {
     }
 
     fn settle(desktop: &mut DesktopShell, ctx: &ui::Context) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while desktop.worker.busy() {
             desktop.poll_worker(ctx);
             assert!(

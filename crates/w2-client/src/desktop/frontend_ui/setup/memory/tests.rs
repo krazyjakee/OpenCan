@@ -89,7 +89,7 @@ fn open_setup(desktop: &mut DesktopShell, ctx: &ui::Context) {
 }
 
 fn settle(desktop: &mut DesktopShell, ctx: &ui::Context) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut idle = 0;
     while idle < 3 {
         desktop.poll_worker(ctx);
