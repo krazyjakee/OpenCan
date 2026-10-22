@@ -16,7 +16,6 @@ mod projection;
 pub(in crate::hotseat_match) use projection::SceneView as CameraView;
 mod queue;
 mod registration;
-pub(in crate::hotseat_match) use registration::GRAPHICS;
 pub(in crate::hotseat_match) use ordinary::prepare_ordinary_resource_frames;
 pub(in crate::hotseat_match) use ordinary::prepare_ordinary_resource_palette_frames;
 pub(in crate::hotseat_match) use ordinary::{
@@ -26,6 +25,7 @@ pub(in crate::hotseat_match) use ordinary::{
 pub(in crate::hotseat_match) use palette_pixels::{PaletteGroup, PalettePixelView, PalettePixels};
 pub(in crate::hotseat_match) use palette_sprites::prepare_packed_resource_palette_frames;
 pub(in crate::hotseat_match) use palette_transform::PaletteTransform;
+pub(in crate::hotseat_match) use registration::GRAPHICS;
 mod debris;
 mod plain;
 mod scene;

@@ -233,7 +233,11 @@ mod tests {
                 } else {
                     (steps * ONE, -steps * rise)
                 };
-                Ok(step(position.x + dx, position.y + dy, GroundStepStatus::Supported))
+                Ok(step(
+                    position.x + dx,
+                    position.y + dy,
+                    GroundStepStatus::Supported,
+                ))
             });
             assert_eq!(run(position, 8, Ok(true), &answers).0, Ok(Some(expected)));
         }

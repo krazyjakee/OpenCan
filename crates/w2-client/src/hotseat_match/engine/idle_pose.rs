@@ -323,7 +323,9 @@ mod tests {
     use w2_formats::game_weapon_dispatch::GameWeaponId;
 
     fn descriptor(physical: u32) -> [u32; 3] {
-        let metadata = GameWeaponId::new(physical).expect("physical weapon").metadata();
+        let metadata = GameWeaponId::new(physical)
+            .expect("physical weapon")
+            .metadata();
         [metadata.kind, metadata.subkind, metadata.mode]
     }
 
@@ -379,7 +381,14 @@ mod tests {
         assert!(!takes_weapon_out(true, 0x19, 0x65, 30, 1, descriptor(30)));
         assert!(!takes_weapon_out(true, 0x19, 0x65, 31, 1, descriptor(31)));
         for physical in [29, 32, 25, 28] {
-            assert!(takes_weapon_out(true, 0x19, 0x65, physical, 1, descriptor(physical)));
+            assert!(takes_weapon_out(
+                true,
+                0x19,
+                0x65,
+                physical,
+                1,
+                descriptor(physical)
+            ));
         }
     }
 
@@ -388,8 +397,22 @@ mod tests {
         //41bba0 retirement (surrender's416) clears168 and260, and drops13c,
         //so the eligibility that advances15c is false as well.
         assert_eq!(visits_until_draw(|_| false, 0, 0, 500), None);
-        assert!(!takes_weapon_out(false, 0x7fff_ffff, 0x65, 0, 0, descriptor(1)));
+        assert!(!takes_weapon_out(
+            false,
+            0x7fff_ffff,
+            0x65,
+            0,
+            0,
+            descriptor(1)
+        ));
         //Even a stale selection cannot draw once13c is gone.
-        assert!(!takes_weapon_out(false, 0x7fff_ffff, 0x65, 1, 1, descriptor(1)));
+        assert!(!takes_weapon_out(
+            false,
+            0x7fff_ffff,
+            0x65,
+            1,
+            1,
+            descriptor(1)
+        ));
     }
 }
