@@ -93,14 +93,24 @@ impl AimShadow {
             };
             let weapon =
                 controls.selection_present[slot].then_some(controls.selected_weapons[slot]);
+            let mode = actor.words().body.contact.landing.entry.word_8c;
             // 422ae0: a new selection clears 23c until the next mode entry.
+            // Picked while already aiming, 422c04 re-enters67 through aim_pose
+            // (not for rope, Bungee or Parachute), and that entry sets 23c.
+            let mut reentered = false;
             if weapon != state.weapon {
                 state.weapon = weapon;
                 state.style = 0;
+                reentered = mode == AIM_MODE
+                    && state.mode == Some(AIM_MODE)
+                    && weapon
+                        .and_then(|index| core.configuration.weapons.get(index))
+                        .is_some_and(|entry| {
+                            entry.rope.is_none() && !matches!(entry.id.value(), 30 | 31)
+                        });
             }
-            let mode = actor.words().body.contact.landing.entry.word_8c;
             let previous = state.mode.replace(mode);
-            if previous != Some(mode) {
+            if previous != Some(mode) || reentered {
                 // Charging from any other mode first enters 67 inside the same
                 // action (aim_pose), so that entry is applied as well.
                 let enters_aim =

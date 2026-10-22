@@ -50,11 +50,59 @@ fn packet_with_static(
 #[derive(Default)]
 pub(in crate::hotseat_match) struct StrikeRenderCache {
     phases: Vec<(u64, i32)>,
+    /// Kind3 flap phases: appearance key, last accepted frame and phase.
+    flaps: Vec<(u64, u32, i32)>,
 }
 
 impl StrikeRenderCache {
     pub fn retain_live(&mut self, mut live: impl FnMut(u64) -> bool) {
         self.phases.retain(|(key, _)| live(*key));
+        self.flaps.retain(|(key, ..)| live(*key));
+    }
+
+    ///436ada (kind3, the Homing Pigeon). `(|vx| / 2) >> 16`, at most3, picks
+    ///one of four consecutive frame rows; a leftward body is mirrored; and
+    ///the flap phase gains `|vx| / 100 + 0xccc` on every visit. The phase is
+    ///kept per appearance and advanced once per accepted frame, so the draw
+    ///rate never changes it. Wet/EC bodies show the static row at phase0.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_flapping_words(
+        &mut self,
+        key: u64,
+        visual: StrikeVisual,
+        state: StrikeSpriteState,
+        body: &BallisticBody,
+        order: u32,
+        frame: u32,
+        resolve_static: impl FnOnce(u32) -> Result<u32, String>,
+    ) -> Result<[u32; 6], String> {
+        let speed = body.velocity.x.wrapping_abs();
+        let step = |phase: i32| (phase.wrapping_add(speed / 100).wrapping_add(0xccc)) & 0xffff;
+        let phase = match self.flaps.iter_mut().find(|(id, ..)| *id == key) {
+            Some((_, last, phase)) => {
+                // Bounded so a replay rewind cannot spin; the phase is cosmetic.
+                for _ in 0..frame.wrapping_sub(*last).min(64) {
+                    *phase = step(*phase);
+                }
+                *last = frame;
+                *phase
+            }
+            None => {
+                let phase = step(state.phase);
+                self.flaps.push((key, frame, phase));
+                phase
+            }
+        };
+        let row = ((speed / 2) >> 16).clamp(0, 3) as u32;
+        let visual = StrikeVisual {
+            sprite: visual.sprite + row,
+            ..visual
+        };
+        let mut words = packet_with_static(visual, body, order, phase, resolve_static)?;
+        if body.velocity.x < 0 {
+            words[4] |= 0x40000;
+        }
+        Ok(words)
     }
 
     pub fn render_words(

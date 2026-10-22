@@ -681,6 +681,16 @@ impl MatchControls {
                     ));
                 }
                 self.targets[slot] = Some(target);
+                // 41b8a6 copies the target packet's nonzero2b8. MB Bomb and
+                // Donkey have no horizontal carrier and offer no direction
+                // control, yet their carrier only retires once moving: +1.
+                if configuration.weapons[*selected]
+                    .strike
+                    .is_some_and(|strike| strike.carrier.horizontal_percent == 0)
+                    && self.strike_direction[slot] == 0
+                {
+                    self.strike_direction[slot] = 1;
+                }
             }
             MatchAction::Movement(tag) => {
                 // Original movement from a weapon pose first returns to idle.

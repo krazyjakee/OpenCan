@@ -1,6 +1,6 @@
 //! TEAM407920 palette cells. These are independent of ActorDraw304/2fc.
 //! The normal committed3ea receipt advances them; painting only borrows them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct TeamDraw {
     palette_104: [i32; 6],
     palette_target_108: [i32; 6],
@@ -11,6 +11,21 @@ pub(super) struct TeamDraw {
     cursor_target_e0: i32,
     cursor_owner: Option<(u8, u8, u32)>,
     cursor: Option<w2_sim::ground_step::GroundPosition>,
+    // Boxed: the presentation is built by value on deep, unoptimised stacks.
+    marker: Box<TargetMarker>,
+}
+
+/// TEAM120..128, the latched world target drawn as `marker<colour>.spr`. A 411
+/// target sets it; 413 (a new active worm) clears it; 412 (weapon select) and
+/// 416 (release) clear it only with no live body; the last 429 clears it. So
+/// it stays up while a homing body is still flying after the shot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct TargetMarker {
+    shown_120: [Option<w2_sim::ground_step::GroundPosition>; 6],
+    active: Option<(u8, u8)>,
+    weapon: Option<usize>,
+    target: Option<w2_sim::ground_step::GroundPosition>,
+    live_a0: usize,
 }
 impl TeamDraw {
     pub(super) fn palette_changed(&mut self, team: Option<u8>, open: bool) {
@@ -32,6 +47,7 @@ impl TeamDraw {
     }
     pub(super) fn work_visit(&mut self, core: &super::MatchCore) {
         self.sync_cursor(core);
+        self.sync_marker(core);
         for phase in &mut self.marker_phase_12c {
             *phase = phase.wrapping_add(0xccc);
         }
@@ -51,6 +67,45 @@ impl TeamDraw {
                 current.wrapping_add(0x1333)
             };
         }
+    }
+    fn sync_marker(&mut self, core: &super::MatchCore) {
+        let marker = &mut self.marker;
+        let live = core.live_projectile_count();
+        if core.turn.active != marker.active {
+            **marker = TargetMarker {
+                active: core.turn.active,
+                live_a0: marker.live_a0,
+                ..TargetMarker::default()
+            };
+        }
+        if let Some(owner) = core.turn.active
+            && let Some(team) = usize::from(owner.0).checked_sub(1).filter(|&team| team < 6)
+        {
+            let slot = crate::hotseat_match::controls::physical_slot(owner);
+            let weapon = core.controls.selected_profile(slot);
+            if weapon != marker.weapon {
+                marker.weapon = weapon;
+                if live == 0 {
+                    marker.shown_120[team] = None;
+                }
+            }
+            let target = core.controls.targets[slot].map(|target| target.point());
+            if target != marker.target {
+                marker.target = target;
+                if let (Some(point), Some(weapon)) = (target, weapon)
+                    && super::targeting::marks_target(core, weapon)
+                {
+                    marker.shown_120[team] = Some(point);
+                }
+            }
+            if core.turn.phase != w2_sim::hotseat_match::TurnPhase::Active && live == 0 {
+                marker.shown_120[team] = None;
+            }
+        }
+        if marker.live_a0 > 0 && live == 0 {
+            marker.shown_120 = [None; 6];
+        }
+        marker.live_a0 = live;
     }
     pub(super) fn palette_pointer_team(&self) -> Option<u32> {
         self.owner
@@ -121,14 +176,8 @@ impl TeamDraw {
         else {
             return;
         };
-        if core
-            .turn
-            .active
-            .is_none_or(|owner| u32::from(owner.0) != raw_team)
-        {
-            return;
-        }
-        if let Some(position) = super::targeting::marker_point(core) {
+        // 407a30 draws the latch whenever it is set, active team or not.
+        if let Some(position) = self.marker.shown_120[team] {
             packets.push(Submission {
                 order: 0x40001,
                 owner: None,
@@ -138,6 +187,13 @@ impl TeamDraw {
                     phase: self.marker_phase_12c[team],
                 },
             });
+        }
+        if core
+            .turn
+            .active
+            .is_none_or(|owner| u32::from(owner.0) != raw_team)
+        {
+            return;
         }
         let Some(position) = self
             .cursor

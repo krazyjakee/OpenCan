@@ -6,9 +6,18 @@ use crate::random::{GameRandomStream, GameRandomStreams};
 ///Shared headless/render metadata from the retained14 primary preparations.
 ///The tuple is rate profile, extra sprite and lifetime percentage.
 pub fn common_primary_trail(physical: u32) -> Option<(ClusterTrailProfile, u32, i32)> {
-    let dry_rate = match physical {
-        1 => 50,
-        5 => 0,
+    common_trail(physical, false)
+}
+
+///42cde0's +9c..+a8 words (sprite, dry rate, lifetime, wet rate) for the
+///ordinary bodies. Mortar repeats Bazooka's words and Petrol Bomb Grenade's;
+///Mortar's children copy the primary block, then +154 sets their dry rate20.
+///Homing Missile and Pigeon store no trail sprite and are not admitted here.
+pub fn common_trail(physical: u32, child: bool) -> Option<(ClusterTrailProfile, u32, i32)> {
+    let dry_rate = match (physical, child) {
+        (1 | 3, false) => 50,
+        (3, true) => 20,
+        (5 | 37, false) => 0,
         _ => return None,
     };
     Some((

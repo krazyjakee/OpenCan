@@ -313,13 +313,19 @@ impl MatchPresentation {
                 .animal
                 .and_then(|settings| settings.offspring)
         {
+            // 436830 kind1; a wet/EC body shows its static Water row at phase0.
+            let wet = projectile.body.wet_word != 0 || projectile.body.guard_ec != 0;
             Some([
                 0,
                 projectile.body.position.x,
                 projectile.body.position.y,
                 0,
-                child.sprite as i32,
-                projectile.body.angular_phase,
+                if wet { child.wet_sprite } else { child.sprite } as i32,
+                if wet {
+                    0
+                } else {
+                    projectile.body.angular_phase
+                },
             ])
         } else {
             projectile.dragon_ball.map(|task| {
@@ -336,9 +342,8 @@ impl MatchPresentation {
         };
         let shown = match shown {
             Some(words) => words,
-            None if matches!(
+            None if common_scene::has_body_art(
                 core.configuration.weapons[projectile.weapon].id.value(),
-                1 | 5
             ) =>
             {
                 common_scene::body_render_words(
@@ -348,6 +353,7 @@ impl MatchPresentation {
                     projectile.packet,
                     &projectile.body,
                     draw_order,
+                    core.movement().accepted_counter(),
                 )?
             }
             None => {

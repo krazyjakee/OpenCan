@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::Trace as Log;
 
 #[test]
-fn common_primary_metadata_is_shared_and_only_admits_original1_and5() {
+fn common_trail_metadata_follows_the_descriptor_trail_words() {
     assert_eq!(
         common_primary_trail(1),
         Some((
@@ -27,6 +27,23 @@ fn common_primary_metadata_is_shared_and_only_admits_original1_and5() {
     );
     for physical in [0, 2, 4, 6, 38, 48, u32::MAX] {
         assert_eq!(common_primary_trail(physical), None);
+    }
+    //42cde0: Mortar copies Bazooka's trail words, Petrol Bomb Grenade's.
+    assert_eq!(common_primary_trail(3), common_primary_trail(1));
+    assert_eq!(common_primary_trail(37), common_primary_trail(5));
+    assert_eq!(
+        common_trail(3, true),
+        Some((
+            ClusterTrailProfile {
+                dry_rate: 20,
+                wet_rate: 50
+            },
+            0x275,
+            100
+        ))
+    );
+    for physical in [1, 5, 37] {
+        assert_eq!(common_trail(physical, true), None);
     }
 }
 

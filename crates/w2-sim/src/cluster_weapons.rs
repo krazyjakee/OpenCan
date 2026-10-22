@@ -15,7 +15,7 @@ pub use fragmentation::{ChildConstruction, FragmentHost, Fragmentation, Fragment
 pub use remote::{RemoteEffect, RemoteSelector, accept_remote_event};
 pub use trails::{
     ClusterTrailEmission, ClusterTrailProfile, ClusterTrailState, ProjectileMotionTrail,
-    common_primary_trail,
+    common_primary_trail, common_trail,
 };
 
 /// Physical dispatch identities, independent of the WEP row and body class9.

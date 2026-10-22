@@ -1141,7 +1141,10 @@ impl MatchPresentation {
                         .configuration
                         .weapons
                         .get(entry.weapon)
-                        .is_some_and(|weapon| matches!(weapon.id.value(), 1 | 5 | 38 | 48)))
+                        .is_some_and(|weapon| {
+                            matches!(weapon.id.value(), 38 | 48)
+                                || common_scene::has_body_art(weapon.id.value())
+                        }))
                     && entry.order == key
             })
         });

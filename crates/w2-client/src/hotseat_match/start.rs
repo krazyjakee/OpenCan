@@ -413,6 +413,20 @@ impl PreparedHotseatStart {
                     &selection,
                     super::resources::cluster_sprite_bindings(weapon.id.value()),
                 )?;
+                resources.prepare_weapon_poses(
+                    source,
+                    &selection,
+                    super::resources::common_scene::body_art_sprite_bindings(weapon.id.value()),
+                )?;
+                resources.prepare_theme_poses(
+                    source,
+                    &selection,
+                    landscape,
+                    super::resources::common_scene::body_art_water_sprite_bindings(
+                        weapon.id.value(),
+                    ),
+                    "Projectile",
+                )?;
                 if let Some(profile) = weapon.firearm {
                     resources.prepare_weapon_poses(
                         source,
