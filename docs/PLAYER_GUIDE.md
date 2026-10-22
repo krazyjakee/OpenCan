@@ -321,8 +321,8 @@ During a match, **Replay this action (R)** replays the last action, and
 **Review completed action** shows earlier actions, also from Results
 (**Full report → Rounds → Watch last action** in the modern menu). Pause or
 play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
-with Escape or **Return to live match**. Replays are muted and never change
-the match.
+with Escape or **Return to live match**. Replays mute sound effects but not
+music, and never change the match.
 
 Replays are kept in memory only; there is no replay file to save or load.
 
@@ -333,6 +333,12 @@ and mute, and retries a lost output device. The Music options page chooses
 tracks. Instead of CD audio, **Music order tools → Game music files** plays
 track N from `music/TrackNN.ogg` in the data folder; a missing track stays
 silent with a message.
+
+As in the original, a battle plays its checked tracks in shuffled order. When
+a track ends, the next one starts at the following turn. Music keeps playing
+while the game is paused or showing an action replay. Results play track 11 on
+repeat. A won mission or network series plays track 13 once, and a lost one
+plays track 12 once.
 
 ## Storage
 

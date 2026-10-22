@@ -623,14 +623,16 @@ impl DesktopShell {
                         .app()
                         .round_series()
                         .and_then(|series| series.scoring().winner());
-                    if let Some((track, repeat)) = active.runtime.results_music_track(series_winner)
-                    {
-                        self.hotseat.results_music = Some((active.id, track, repeat));
-                    }
+                    let id = active.id;
+                    let mut music = active.runtime.results_music_track(series_winner);
                     if self.mission_active() {
                         self.observe_mission_terminal();
+                        music = self.mission_result_music();
                     } else {
                         self.observe_competition(competition_health);
+                    }
+                    if let Some((track, repeat)) = music {
+                        self.hotseat.results_music = Some((id, track, repeat));
                     }
                 }
                 Err(error) => {

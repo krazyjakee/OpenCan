@@ -1087,15 +1087,18 @@ impl CommittedCueAudio {
 /// a resumed engine cannot reopen a lost device or undo another owner's pause.
 #[derive(Default)]
 pub struct MatchAudioPause {
-    suspended: bool,
+    held: bool,
 }
 impl MatchAudioPause {
+    /// Pause, lost focus and action replay hold match cues only. worms2.exe
+    /// never pauses its CD music: only 438720 start, 438fd0 turn-start
+    /// advance and 4345ff stop after the game loop touch it.
     pub fn apply<B: AudioBackend>(&mut self, audio: &mut AudioService<B>, paused: Option<bool>) {
         match paused {
             Some(true) => {
-                if audio.status().device == w2_platform::audio::DeviceStatus::Ready {
-                    audio.suspend();
-                    self.suspended = true;
+                if !self.held {
+                    audio.hold_cues();
+                    self.held = true;
                 }
             }
             Some(false) => self.release(audio),
@@ -1103,8 +1106,8 @@ impl MatchAudioPause {
         }
     }
     pub fn release<B: AudioBackend>(&mut self, audio: &mut AudioService<B>) {
-        if std::mem::take(&mut self.suspended) {
-            audio.resume();
+        if std::mem::take(&mut self.held) {
+            audio.release_cues();
         }
     }
 }
