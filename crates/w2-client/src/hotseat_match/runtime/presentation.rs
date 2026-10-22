@@ -11,7 +11,7 @@ mod graves;
 mod network_view;
 mod outer_counter;
 mod palette;
-
+pub(in crate::hotseat_match) mod slope_pose;
 mod sprites;
 mod targeting;
 mod team_draw;

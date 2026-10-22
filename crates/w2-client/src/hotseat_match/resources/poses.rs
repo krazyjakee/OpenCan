@@ -325,6 +325,8 @@ impl PreparedMatchResources {
             });
         }
         self.sprites.extend(prepared);
+        let variants = slope_variant_sprites(directory, &self.sprites, &self.slope_sprites)?;
+        self.slope_sprites.extend(variants);
         Ok(())
     }
 

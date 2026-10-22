@@ -44,6 +44,7 @@ impl MatchPresentation {
             .resources
             .sprites
             .iter()
+            .chain(&core.resources.slope_sprites)
             .map(|source| {
                 (
                     source.resource,

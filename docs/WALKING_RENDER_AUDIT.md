@@ -108,3 +108,48 @@ The final main-workspace `cargo check -p w2-client` passes. An earlier attempt
 encountered an unrelated dangling doc comment during concurrent test removal;
 the subsequent workspace edits resolved it without changes from this audit.
 The painter also passes `rustfmt --check` and the scoped diff whitespace check.
+
+## Slope variants
+
+After the cycle-origin choice, `0x41c0c0` picks the drawn row (`0x41c153`).
+A byte table at `0x41c418`, indexed by `id - 0xe` for IDs `0xe..=0x1b6`,
+sends 131 base rows to the slope case at `0x41c16f`. These include walking
+(`0x25`), breathing, fidgets, jump/land, death and every weapon link, aim and
+put-away row. That case adds 1 (`…u.spr`) when the actor's `+0x1a4` latch is
+negative and 2 (`…d.spr`) when it is positive. Flight, backflip, roll and
+drowning rows have no variants. Blowtorch work (`0x73`) instead uses the aim
+(`0x41c187`): `clamp((aim*6 + 0x8000) >> 16, 2, 4)` gives 4 → `+1` and 2 → `+2`.
+
+The latch is simulation state, owned by `w2_sim::control_reconcile`
+(`0x41e12e`). It multiplies facing (`+0x1a0`) by the ground angle (`+0x188`,
+from `0x414810`, where ground rising to the right is negative). A flat latch
+becomes `-1` (uphill) only below `-0x547a` (about 18°) and `+1` (downhill)
+only above `+0x547a`. It returns to flat only when the product's sign reverses
+or reaches zero. A right-facing worm on ground rising to the right therefore
+draws `wwalku`, and a left-facing worm on that ground draws `wwalkd`.
+
+The painter applies this choice at the single worm draw site,
+`slope_pose::drawn_resource`. Resource preparation adds the registered `+1/+2`
+rows of every prepared family. They are kept outside the replay-bound sprite
+list because they affect only drawing. An archive that lacks a registered
+variant keeps the flat row.
+
+Cycle-origin placement still holds. The `0x25`/mode `0x66` test runs before
+the row swap, so all three walking rows draw at `control.word_1e4`. Local
+`wwalku.spr` and `wwalkd.spr` share `wwalk.spr`'s 60 × 60 canvas, 15 frames
+and phase header (fields `1, 60, 60`). Each still spans nine pixels per
+cycle, so the frame-14 to frame-0 wrap stays continuous:
+
+| Row | Frame 0 dx | Frame 14 dx | Height range |
+| --- | --- | --- | --- |
+| `wwalk` (`0x25`) | -9 | 0 | 26–29 |
+| `wwalku` (`0x26`) | -8 | +1 | 29–33 |
+| `wwalkd` (`0x27`) | -9 | 0 | 27–30 |
+
+When the latch changes mid-cycle, the uphill row begins one pixel further
+right than the flat row. The original shares this offset.
+
+Other parts of `0x41c0c0` are still not drawn: the blowtorch's own
+cycle-origin draw (mode `0x71`, row `0x73`, at `0x41c110`) and the
+position-selected `wfly1..3` rows (`0x12`, at `0x41c1b8`). Slope checks are
+left to human QA.

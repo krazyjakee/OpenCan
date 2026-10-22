@@ -34,7 +34,7 @@ matching version, so mismatched builds refuse each other instead of diverging.
 
 | Version | Value | Meaning |
 | --- | --- | --- |
-| `NORMAL_NETWORK_RULES_VERSION` | 14 | Gameplay and command-admission rules |
+| `NORMAL_NETWORK_RULES_VERSION` | 15 | Gameplay and command-admission rules |
 | `SNAPSHOT_VERSION` | 37 | Canonical state projection schema |
 | `w2_replay::FORMAT_VERSION` | 1 | Replay command codec |
 | `w2_net::PROTOCOL_VERSION` | 8 | Session protocol |
@@ -132,6 +132,9 @@ Other deliberate differences:
 - **Unowned animal weapons.** In the original, an animal weapon with no owning
   worm reads an uninitialised stack value, a state that normal play does not
   reach. The client does not emulate that undefined value.
+- **Slope poses.** If the sprite archive lacks a registered uphill or
+  downhill row, the worm keeps its flat pose on slopes. Original archives
+  contain every row.
 - **Weapon identities.** All 49 original weapon descriptors stay distinct. The
   client does not infer aliases or hidden entries that the original data does
   not establish.

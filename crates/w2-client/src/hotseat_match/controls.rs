@@ -321,6 +321,32 @@ impl MatchControls {
         Ok(())
     }
 
+    ///41d80b's virtual80(67) from the controlled idle actor. 4194f0 runs
+    ///420060 with old mode65, the SAME lnk-then-aim entry an Aim press makes
+    ///from idle; no aim, charge or fuse input is synthesized. The caller has
+    ///already applied engine::idle_pose::weapon_out and owns the rope family.
+    pub(in crate::hotseat_match) fn take_weapon_out(
+        &mut self,
+        services: &mut MovementMatchServices<'_, 48>,
+        slot: usize,
+        resources: &PreparedMatchResources,
+        configuration: &CheckedHotseatSetup,
+    ) -> Result<(), MovementSessionError> {
+        let physical = configuration
+            .weapons
+            .get(self.selected_weapons[slot])
+            .ok_or(MovementSessionError::Bounds("idle weapon selection"))?
+            .id
+            .value();
+        if physical == 32 {
+            //420060's21c/240/23c writes, as the Teleport selection entry.
+            self.shooting[slot].charge = 0;
+            self.rope[slot].word_240 = 0;
+            self.rope[slot].word_23c = 0;
+        }
+        aim_pose(services, slot, resources, physical, true)
+    }
+
     ///Original41a9a0/411 copies the packed signed point and2b8 after the
     ///matching owner, controlled13c and2a0 guards. Readiness/selected family/
     ///shooting phase are human-producer constraints, absent from this receiver.
