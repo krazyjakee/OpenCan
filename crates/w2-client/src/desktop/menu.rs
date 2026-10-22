@@ -370,8 +370,10 @@ impl DesktopShell {
             View::LibraryFeature(kind) if self.menu_workshop_owns(kind) => Some(Screen::Workshop),
             _ => return false,
         };
+        // Teams may sit over Play while it edits Play's teams (teams.rs).
         if let Some(screen) = shell_screen
             && self.menu.stack.last() != Some(&screen)
+            && !self.menu.stack.ends_with(&[screen, Screen::Teams])
         {
             self.menu.stack = vec![Screen::Hub, screen];
             self.menu.entered = (ctx_time(ui), false);
@@ -467,7 +469,7 @@ impl DesktopShell {
             // Back that nothing on the screen consumed.
             if kit.nav.actions.back && screen != Screen::Title {
                 kit.nav.actions.back = false;
-                if shell_screen.is_some() && self.menu.dialog.is_none() {
+                if shell_screen == Some(screen) && self.menu.dialog.is_none() {
                     kit.cue(Cue::Back);
                     self.back();
                 } else {

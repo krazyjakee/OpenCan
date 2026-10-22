@@ -423,14 +423,8 @@ impl DesktopShell {
             self.play_remove_team(kit, index);
         }
         if let Some(index) = edit {
-            // The original Setup edits a team in its team details page.
-            match self.modern_edit_team(Some(index)) {
-                Ok(()) => kit.cue(Cue::Open),
-                Err(error) => {
-                    kit.cue(Cue::Denied);
-                    kit.toast("Can't edit this team", &error);
-                }
-            }
+            kit.cue(Cue::Open);
+            self.menu_edit_setup_team(Some(index));
         }
         focused
     }
@@ -1438,13 +1432,8 @@ impl DesktopShell {
             }
         } else if create {
             self.play_close(kit, Some(Id::new(ADD_TEAM)));
-            match self.modern_edit_team(None) {
-                Ok(()) => kit.cue(Cue::Open),
-                Err(error) => {
-                    kit.cue(Cue::Denied);
-                    kit.toast("Can't create a team", &error);
-                }
-            }
+            kit.cue(Cue::Open);
+            self.menu_edit_setup_team(None);
         } else if close {
             kit.cue(Cue::Back);
             self.play_close(kit, None);

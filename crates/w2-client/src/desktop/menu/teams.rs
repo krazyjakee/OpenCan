@@ -6,6 +6,8 @@
 //! with the library's own validation and writes the whole library in the
 //! background. Leaving the screen, picking another team or Cancel drop
 //! unsaved edits, as the original editor's Back does (`team_editor_back`).
+//! Opened from Play, it sits over Setup and each save rebuilds Setup's team
+//! pool from the library, so Play shows the edits on return.
 
 use super::*;
 use crate::desktop::team_editor::menu_access::MenuTeamLibrary;
@@ -45,6 +47,8 @@ pub(in crate::desktop) struct TeamsState {
     setup: bool,
     /// A team another screen asked to open.
     open_team: Option<u64>,
+    /// Entered from Play: its teams, kept in step with the library.
+    play: Option<PlayLink>,
     modal: Option<Modal>,
     modal_opened: f64,
     sort: TeamRankingColumn,
@@ -58,6 +62,69 @@ pub(in crate::desktop) struct TeamsState {
     /// Whether the voice list was built with saved banks loaded.
     voices_loaded: Option<bool>,
     line: usize,
+}
+
+/// Setup's team pool as Teams sees it while editing for Play. Pool entries
+/// are physical records; the library knows teams by ID. Records pair with
+/// library teams by exact bytes (the original Setup's own reconciliation),
+/// which holds because every save here rebuilds the pool from the library.
+struct PlayLink {
+    records: Vec<Vec<u8>>,
+    /// Each record's library team, once the library has loaded; `None` for a
+    /// record the library never held.
+    ids: Vec<Option<u64>>,
+    /// Setup's selection: pool entries in slot order, with worm counts.
+    selected: Vec<(usize, u8)>,
+    /// What to open once the library is ready: a pool entry, or a new team.
+    open: Option<Option<usize>>,
+    /// A record the library lacked, opened as an unsaved team.
+    adopted: Option<(usize, u64)>,
+    /// A new team asked for by Play's picker; it joins Play once saved.
+    created: Option<u64>,
+}
+
+/// Each pool record's library team by exact bytes. A library team answers
+/// for one record at most, so identical records stay distinct.
+fn pool_ids(records: &[Vec<u8>], library: &[(u64, &[u8])]) -> Vec<Option<u64>> {
+    let mut taken = Vec::new();
+    records
+        .iter()
+        .map(|record| {
+            let id = library
+                .iter()
+                .find(|(id, bytes)| *bytes == record.as_slice() && !taken.contains(id))
+                .map(|(id, _)| *id);
+            taken.extend(id);
+            id
+        })
+        .collect()
+}
+
+/// Setup's pool rebuilt over the library: the library's teams in order, then
+/// the records it never held (`links` of `None`). Returns those records'
+/// entries and the selection's new pool indices; deleted teams drop out.
+fn rebuild_pool(
+    library: &[u64],
+    links: &[Option<u64>],
+    selected: &[(usize, u8)],
+) -> (Vec<usize>, Vec<(usize, u8)>) {
+    let extras: Vec<usize> = links
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| id.is_none())
+        .map(|(at, _)| at)
+        .collect();
+    let selection = selected
+        .iter()
+        .filter_map(|(entry, worms)| {
+            let index = match links.get(*entry)? {
+                Some(id) => library.iter().position(|team| team == id)?,
+                None => library.len() + extras.iter().position(|at| at == entry)?,
+            };
+            Some((index, *worms))
+        })
+        .collect();
+    (extras, selection)
 }
 
 /// Lines a voice says when chosen (the prototype's picks).
@@ -128,10 +195,45 @@ impl DesktopShell {
         self.menu.request(Request::Go(Screen::Teams));
     }
 
+    /// Open Teams over Play on pool entry `index`'s team, or on a new team
+    /// (None) that joins Play's selection once saved.
+    pub(in crate::desktop) fn menu_edit_setup_team(&mut self, index: Option<usize>) {
+        let records = self
+            .shell
+            .imported_teams()
+            .map(|pool| {
+                pool.pool()
+                    .records()
+                    .map(|record| record.raw_bytes().to_vec())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let selected = self
+            .shell
+            .team_selectors()
+            .into_iter()
+            .filter_map(|selector| usize::try_from(selector).ok())
+            .zip(self.hotseat_options.worms_per_team)
+            .collect();
+        self.menu.teams.play = Some(PlayLink {
+            records,
+            ids: Vec::new(),
+            selected,
+            open: Some(index),
+            adopted: None,
+            created: None,
+        });
+        self.menu.request(Request::Go(Screen::Teams));
+    }
+
     pub(super) fn menu_teams(&mut self, kit: &mut Kit, area: Rect) {
         let rem = kit.rem;
         if self.menu.teams.entered != Some(self.menu.entered.0) {
+            let from_play = self.shell.view() == View::Setup;
             let state = &mut self.menu.teams;
+            if !from_play {
+                state.play = None;
+            }
             state.entered = Some(self.menu.entered.0);
             state.setup = true;
             state.modal = None;
@@ -198,6 +300,7 @@ impl DesktopShell {
                 .take()
                 .or(self.menu_team_selected());
             self.menu_team_revert(target);
+            self.teams_open_for_play(kit);
             if self.menu_team_selected().is_none() {
                 let _ = self.menu_team_create();
             }
@@ -304,10 +407,133 @@ impl DesktopShell {
             kit.toast("Not saved", &message);
         } else {
             kit.toast(title, "");
+            self.teams_refresh_play(kit);
         }
         if std::mem::take(&mut self.menu.teams.leave_after_save) {
             self.menu_team_revert(self.menu_team_selected());
             self.menu.request(Request::Back);
+        }
+    }
+
+    /// Play's request, once the library is ready: pair Setup's pool with
+    /// library teams, then open the chosen one (adopting a record the library
+    /// lacks) or start a new team.
+    fn teams_open_for_play(&mut self, kit: &mut Kit) {
+        let Some(link) = self.menu.teams.play.as_ref() else {
+            return;
+        };
+        let Some(target) = link.open else {
+            return;
+        };
+        let ids = {
+            let library: Vec<(u64, &[u8])> = self
+                .menu_team_library()
+                .teams()
+                .iter()
+                .map(|team| (team.id(), team.record().raw_bytes()))
+                .collect();
+            pool_ids(&link.records, &library)
+        };
+        let record = target.and_then(|entry| link.records.get(entry).cloned());
+        let found = target.and_then(|entry| ids.get(entry).copied().flatten());
+        if let Some(link) = self.menu.teams.play.as_mut() {
+            link.ids = ids;
+            link.open = None;
+        }
+        match (target, found, record) {
+            (Some(_), Some(id), _) => self.menu_team_revert(Some(id)),
+            (Some(entry), None, Some(record)) => match self.menu_team_adopt(&record) {
+                Ok(id) => {
+                    if let Some(link) = self.menu.teams.play.as_mut() {
+                        link.adopted = Some((entry, id));
+                    }
+                }
+                Err(error) => {
+                    kit.cue(Cue::Denied);
+                    kit.toast("Can't open this team", &error);
+                }
+            },
+            (Some(_), None, None) => {}
+            (None, _, _) => {
+                self.teams_apply(kit, Intent::New);
+                let created = self
+                    .menu_team_selected()
+                    .filter(|id| self.menu_team_controller_editable(*id));
+                if let Some(link) = self.menu.teams.play.as_mut() {
+                    link.created = created;
+                }
+            }
+        }
+    }
+
+    /// After a save, rebuild Setup's pool from the library so Play shows the
+    /// edits, keeps its selection and gains the team its picker asked for.
+    fn teams_refresh_play(&mut self, kit: &mut Kit) {
+        if self.shell.view() != View::Setup {
+            return;
+        }
+        let Some(link) = self.menu.teams.play.as_ref().filter(|link| link.open.is_none()) else {
+            return;
+        };
+        let library = self.menu_team_library();
+        let teams: Vec<u64> = library.teams().iter().map(|team| team.id()).collect();
+        // An adopted record stands for its library team only once saved.
+        let links: Vec<Option<u64>> = link
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(entry, id)| match link.adopted {
+                Some((adopted, team)) if adopted == entry && teams.contains(&team) => Some(team),
+                _ => *id,
+            })
+            .collect();
+        let (extras, mut selection) = rebuild_pool(&teams, &links, &link.selected);
+        if let Some(index) = link
+            .created
+            .and_then(|id| teams.iter().position(|team| *team == id))
+            && selection.len() < 6
+            && !selection.iter().any(|(at, _)| *at == index)
+        {
+            // As adding a team in Setup: the current count, within the limit.
+            let maximum = [8, 6, 4, 3, 3][(selection.len() + 1).clamp(2, 6) - 2];
+            let worms = self.hotseat_options.worms_per_team[0].clamp(1, maximum);
+            selection.push((index, worms));
+        }
+        let mut records: Vec<Vec<u8>> = library
+            .teams()
+            .iter()
+            .map(|team| team.record().raw_bytes().to_vec())
+            .collect();
+        records.extend(extras.iter().map(|entry| link.records[*entry].clone()));
+        let ids = teams
+            .iter()
+            .map(|id| Some(*id))
+            .chain(extras.iter().map(|_| None))
+            .collect();
+        let mut selectors = [-1; 6];
+        for (slot, (index, _)) in selection.iter().enumerate() {
+            selectors[slot] = *index as i32;
+        }
+        let result = crate::team_import::TeamImport::from_bytes(&records.concat())
+            .and_then(|import| self.shell.import_teams(import, selectors));
+        match result {
+            Ok(()) => {
+                self.team_choices = selectors;
+                self.hotseat_options.worms_per_team =
+                    std::array::from_fn(|slot| selection.get(slot).map_or(0, |(_, worms)| *worms));
+                self.menu.teams.play = Some(PlayLink {
+                    records,
+                    ids,
+                    selected: selection,
+                    open: None,
+                    adopted: None,
+                    created: None,
+                });
+            }
+            Err(error) => {
+                kit.cue(Cue::Denied);
+                kit.toast("Play's teams weren't updated", &error);
+            }
         }
     }
 
@@ -778,10 +1004,13 @@ impl DesktopShell {
             Intent::Statistics => self.teams_open_modal(kit, Modal::Statistics),
             Intent::Save => match self.menu_team_save() {
                 Ok(true) => self.menu.teams.saving = Some("Team saved"),
-                Ok(false) => kit.toast(
-                    "Kept for now",
-                    "User storage is unavailable, so this team lasts until you quit.",
-                ),
+                Ok(false) => {
+                    kit.toast(
+                        "Kept for now",
+                        "User storage is unavailable, so this team lasts until you quit.",
+                    );
+                    self.teams_refresh_play(kit);
+                }
                 Err(error) => {
                     kit.cue(Cue::Denied);
                     kit.toast("Can't save yet", &error);
@@ -861,7 +1090,10 @@ impl DesktopShell {
             self.menu.teams.modal = None;
             match self.menu_team_delete(id) {
                 Ok(true) => self.menu.teams.saving = Some("Team deleted"),
-                Ok(false) => kit.toast("Team removed", ""),
+                Ok(false) => {
+                    kit.toast("Team removed", "");
+                    self.teams_refresh_play(kit);
+                }
                 Err(error) => {
                     kit.cue(Cue::Denied);
                     kit.toast("Not deleted", &error);
@@ -910,6 +1142,21 @@ mod tests {
         assert_eq!(step_voice(&voices, "Missing", 1), Some("Australian"));
         assert_eq!(step_voice(&voices, "Missing", -1), Some("French"));
         assert_eq!(step_voice(&[], "French", 1), None);
+    }
+
+    #[test]
+    fn play_pool_follows_the_library_by_identity() {
+        let (a, b, stale) = (vec![1u8; 4], vec![2u8; 4], vec![9u8; 4]);
+        let library = [(7, a.as_slice()), (8, b.as_slice()), (9, a.as_slice())];
+        // Identical records pair with distinct library teams.
+        let pool = [b.clone(), a.clone(), stale, a.clone(), a.clone()];
+        let ids = pool_ids(&pool, &library);
+        assert_eq!(ids, [Some(8), Some(7), None, Some(9), None]);
+        // Team 8 was renamed and 7 deleted; 10 was added. Selected: 8, the
+        // unknown record, then 7.
+        let (extras, selection) = rebuild_pool(&[8, 9, 10], &ids, &[(0, 4), (2, 3), (1, 2)]);
+        assert_eq!(extras, [2, 4]);
+        assert_eq!(selection, [(0, 4), (3, 3)]);
     }
 
     #[test]

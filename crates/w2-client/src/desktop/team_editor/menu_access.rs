@@ -132,6 +132,21 @@ impl DesktopShell {
         Ok(id)
     }
 
+    /// Add a Setup pool record the library lacks as an unsaved team and select
+    /// it, as the original team details reconcile their caller's pool. Save
+    /// keeps it; leaving drops it like any other unsaved edit.
+    pub(in crate::desktop) fn menu_team_adopt(&mut self, record: &[u8]) -> Result<u64, String> {
+        self.menu_team_revert(self.team_panel.selected);
+        let id = *self
+            .team_panel
+            .editor
+            .import(record)?
+            .first()
+            .ok_or("This team could not be opened.")?;
+        self.team_panel.select(Some(id));
+        Ok(id)
+    }
+
     /// Commit the draft through the library's own validation and save the
     /// library. True when a background save started; false when user storage
     /// is unavailable and the team is kept for this run only.
