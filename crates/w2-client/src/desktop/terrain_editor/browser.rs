@@ -248,27 +248,38 @@ impl DesktopShell {
     }
 
     pub(super) fn choose_start_terrain(&mut self, index: usize) {
+        let choice = self.start_terrain_card(|browser| browser.cards.get(index).cloned());
+        self.generate_start_card(choice, index);
+    }
+
+    /// A card of the retained five-card browser for this data folder.
+    pub(super) fn start_terrain_card(
+        &self,
+        card: impl FnOnce(&StartBrowser) -> Option<FamilyCard>,
+    ) -> Result<FamilyCard, String> {
+        let browser = self
+            .terrain_panel
+            .start_browser
+            .as_ref()
+            .ok_or("Load the original starting-terrain library first.")?;
+        if browser.root != self.selected_root {
+            return Err(
+                "The starting-terrain library belongs to a different game-data folder.".to_owned(),
+            );
+        }
+        card(browser).ok_or_else(|| "Choose one of the five original terrains.".to_owned())
+    }
+
+    /// Prepare complete terrain for one chooser card. The modern browser also
+    /// passes an original start.dat choice the outer cards have since replaced.
+    pub(super) fn generate_start_card(&mut self, card: Result<FamilyCard, String>, index: usize) {
         if self.worker.busy() {
             self.terrain_panel.message =
                 "Wait for the current terrain operation or cancel it first.".to_owned();
             return;
         }
         let attempt = (|| {
-            let browser = self
-                .terrain_panel
-                .start_browser
-                .as_ref()
-                .ok_or("Load the original starting-terrain library first.")?;
-            if browser.root != self.selected_root {
-                return Err(
-                    "The starting-terrain library belongs to a different game-data folder."
-                        .to_owned(),
-                );
-            }
-            let choice = browser
-                .cards
-                .get(index)
-                .ok_or("Choose one of the five original terrains.")?;
+            let choice = &card?;
             let preference = Some(choice.preference);
             let math = crate::terrain_generation::accepted_math_profile()?;
             // The verified frontend Grafitti caller passes kind==2 as its

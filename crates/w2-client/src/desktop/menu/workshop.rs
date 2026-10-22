@@ -3,9 +3,10 @@
 //!
 //! The editors are the shell's Library features. Opening one enters the
 //! Library and the feature view as the original frontend does; the menu then
-//! draws Options, Weapons and Voices as modals over the cards, while the
-//! terrain editor keeps its original screen. Leaving any editor returns
-//! through the Library to Home, where the menu resumes on the Workshop.
+//! draws Options, Weapons and Voices as modals over the cards, and Terrain as
+//! its own screen above the Workshop (terrain.rs, shared with Play). Leaving
+//! any editor returns through the Library to Home, where the menu resumes on
+//! the Workshop.
 
 use super::*;
 use theme::TextStyle;
@@ -13,6 +14,7 @@ use theme::TextStyle;
 mod banks;
 mod controls;
 mod schemes;
+mod terrain;
 
 /// What the Workshop screen remembers between frames.
 #[derive(Default)]
@@ -23,6 +25,7 @@ pub(in crate::desktop) struct WorkshopState {
     opened: f64,
     schemes: schemes::SchemeModal,
     banks: banks::BankModal,
+    terrain: terrain::TerrainScreen,
 }
 
 struct Tool {
@@ -59,7 +62,7 @@ const TOOLS: [Tool; 4] = [
     },
 ];
 
-/// Editors the menu draws itself; the rest keep their original screen.
+/// Editors the menu draws as modals over the cards.
 fn modern_editor(kind: EditorKind) -> bool {
     matches!(
         kind,
@@ -253,11 +256,7 @@ impl DesktopShell {
             kit.cue(Cue::Denied);
             return;
         }
-        kit.cue(if modern_editor(kind) {
-            Cue::Open
-        } else {
-            Cue::Confirm
-        });
+        kit.cue(Cue::Open);
         self.menu.workshop.opened = kit.anim.time;
         match kind {
             EditorKind::Options | EditorKind::Weapons => {
@@ -271,6 +270,7 @@ impl DesktopShell {
                 self.menu.workshop.schemes.reset(defaults);
             }
             EditorKind::SoundBanks => self.menu.workshop.banks.reset(),
+            EditorKind::Terrain => self.menu_terrain_enter(kit.anim.time, false),
             _ => {}
         }
     }
@@ -298,8 +298,8 @@ impl DesktopShell {
         self.menu.workshop.away && modern_editor(kind)
     }
 
-    /// An editor on its original screen (Terrain) went back to the Library:
-    /// continue Home, where the menu resumes the Workshop.
+    /// The Terrain screen went back to the Library: continue Home, where the
+    /// menu resumes the Workshop.
     pub(super) fn menu_workshop_resume(&mut self) {
         if self.menu.workshop.away && matches!(self.shell.view(), View::Library | View::Home) {
             self.workshop_return_home();

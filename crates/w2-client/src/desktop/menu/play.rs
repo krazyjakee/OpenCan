@@ -842,14 +842,19 @@ impl DesktopShell {
             );
         }
         if state.activated {
-            // The original Setup opens its landscape page (browser, codes,
-            // drawing, saved terrain) from the thumbnail.
+            // The original Setup opens its landscape page from the thumbnail;
+            // the menu draws that editor, starting on its browser.
             if self.worker.busy() {
                 kit.cue(Cue::Denied);
                 kit.toast("Terrain is preparing", "Try again in a moment.");
             } else {
-                kit.cue(Cue::Open);
                 self.open_frontend_editor(EditorKind::Terrain);
+                if self.shell.view() == View::Editor(EditorKind::Terrain) {
+                    kit.cue(Cue::Open);
+                    self.menu_terrain_enter(kit.anim.time, true);
+                } else {
+                    kit.cue(Cue::Denied);
+                }
             }
         }
     }

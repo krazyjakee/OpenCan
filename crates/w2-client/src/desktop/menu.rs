@@ -52,6 +52,8 @@ pub(super) enum Screen {
     Settings,
     /// After a battle: Results, a mission's result or between rounds.
     Results,
+    /// The terrain editor over Play or the Workshop (workshop/terrain.rs).
+    Terrain,
 }
 
 impl Screen {
@@ -66,6 +68,7 @@ impl Screen {
             Self::Workshop => "Workshop",
             Self::Settings => "Settings",
             Self::Results => "Results",
+            Self::Terrain => "Terrain",
         }
     }
 
@@ -109,6 +112,7 @@ impl Screen {
                 (Action::Back, "Back"),
             ],
             Self::Results => &[(Action::Confirm, "Select"), (Action::Back, "Back")],
+            Self::Terrain => &[(Action::Confirm, "Select"), (Action::Back, "Cancel")],
         }
     }
 }
@@ -378,6 +382,11 @@ impl DesktopShell {
             View::Play if self.menu_missions_owns() => Some(Screen::Missions),
             // Workshop: its editor modals draw over the shell's Library features.
             View::LibraryFeature(kind) if self.menu_workshop_owns(kind) => Some(Screen::Workshop),
+            View::Editor(EditorKind::Terrain) | View::LibraryFeature(EditorKind::Terrain)
+                if self.menu_terrain_owns() =>
+            {
+                Some(Screen::Terrain)
+            }
             _ => return false,
         };
         // Teams may sit over Play while it edits Play's teams (teams.rs).
@@ -398,6 +407,15 @@ impl DesktopShell {
             self.menu.stack = vec![Screen::Hub];
             self.menu.entered = (ctx_time(ui), true);
             self.menu.core.nav.reset();
+        }
+        // The terrain editor went back to Home: resume the Workshop under it.
+        if shell_screen.is_none() && self.menu.screen() == Screen::Terrain {
+            self.menu.stack.pop();
+            self.menu.entered = (ctx_time(ui), true);
+            self.menu.core.nav.reset();
+            if let Some(focus) = self.menu.remembered.get(&self.menu.screen()).copied() {
+                self.menu.core.nav.set_focus(focus);
+            }
         }
         let ctx = ui.ctx().clone();
         self.menu.core.art.set_source(self.source.clone());
@@ -480,6 +498,7 @@ impl DesktopShell {
                 Screen::Workshop => self.menu_workshop(&mut kit, area),
                 Screen::Settings => self.menu_settings(&mut kit, area),
                 Screen::Results => self.menu_results(&mut kit, area),
+                Screen::Terrain => self.menu_terrain(&mut kit, area),
             }
             if let Some(dialog) = self.menu.dialog {
                 self.menu_dialog(&mut kit, screen_rect, dialog);
