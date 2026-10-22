@@ -44,9 +44,6 @@ jobs:
     # Runs unless the filter positively found a docs-only change.
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: [self-hosted, wormies]
-    env:
-      # Outside the workspace so checkout's clean keeps the build cache.
-      CARGO_TARGET_DIR: /tmp/runner/cargo-target
     steps:
       - uses: actions/checkout@v4
       # The client links ALSA (rodio) and udev (gilrs).
@@ -64,6 +61,9 @@ jobs:
               sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
           fi
           echo "$bin" >> "$GITHUB_PATH"
+          # Beside the checkout, so checkout's clean keeps the build cache; the
+          # runner owns this directory but not the work volume's root above it.
+          echo "CARGO_TARGET_DIR=$(dirname "$GITHUB_WORKSPACE")/cargo-target" >> "$GITHUB_ENV"
       # Installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: rustup show active-toolchain
