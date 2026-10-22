@@ -1788,9 +1788,11 @@ impl MatchCore {
                     //While aiming, keep the current aimed frame on the crosshair.
                     {
                         let aim=controls.borrow().shooting[slot].aim as u32;
-                        let words=*services.actor(slot)?.words();
-                        let current=words.provider.current;
-                        if words.body.contact.landing.entry.word_8c==0x67 && current.rate_10==0
+                        //Borrow only these two words: an unoptimised copy of the
+                        //whole actor in this closure overflowed CI's test stack.
+                        let words=services.actor(slot)?.words();
+                        let (mode,current)=(words.body.contact.landing.entry.word_8c,words.provider.current);
+                        if mode==0x67 && current.rate_10==0
                             && current.phase_c!=aim && idle_pose::aimed(current.resource_8) {
                             services.set_match_phase(slot,aim)?;
                         }

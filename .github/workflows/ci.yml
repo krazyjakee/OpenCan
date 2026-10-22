@@ -61,7 +61,11 @@ jobs:
       # The ci profile (Cargo.toml) builds the workspace unoptimised and
       # without debuginfo, about four times faster than dev.
       - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      # The unoptimised network lobby rebuild test needs about 2 MiB of stack
+      # here too, at the edge of the default test thread; match Windows.
       - run: cargo test --locked --workspace --profile ci
+        env:
+          RUST_MIN_STACK: 8388608
 
   # Native Windows developer build: rustup's default MSVC host needs only the
   # runner's Visual Studio Build Tools, with no C compiler or system libraries.
