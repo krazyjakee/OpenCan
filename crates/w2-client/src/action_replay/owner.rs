@@ -588,6 +588,12 @@ impl HotseatRuntime for ActionReplayRuntime {
         HotseatRuntime::music_status_requested(&mut self.live)
     }
     fn presentation_focus(&mut self, focused: bool) {
+        //The desktop reports focus every frame. Only a change is a playback
+        //boundary; sampling and clearing the debt on every report kept the
+        //viewed clip from ever accumulating one tick.
+        if self.viewing.is_some() && focused == self.focused {
+            return;
+        }
         if self.viewing.is_some() {
             self.sample_view_presentation();
         }

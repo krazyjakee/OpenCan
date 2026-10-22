@@ -4,10 +4,7 @@
 //!then9..12,then13. Its caller-supplied9dd8 phase retains signed low32 math.
 //!The normal root merges these admissions before the original shared sort;
 //!the isolated painting adapter claims no larger pointer-array permutation.
-use super::{
-    layout::MatchLayout,
-    resources::{MatchUiArt, REPLAY_ANIMATION, REPLAY_BORDERS, REPLAY_HIGHLIGHT},
-};
+use super::resources::{MatchUiArt, REPLAY_ANIMATION, REPLAY_BORDERS, REPLAY_HIGHLIGHT};
 use w2_ui::{self as ui, Color32, Rect};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,6 +32,32 @@ pub(crate) struct ReplaySubmission {
     pub(crate) position: [i32; 2],
     pub(crate) resource: u32,
     pub(crate) phase: u32,
+}
+
+/// The original draws the TV frame on its 640x480 screen; the match fills
+/// the viewport, so the frame does too. Border strips stretch with it, while
+/// the indicator and highlight keep their shape and their corner.
+fn screen_rect(viewport: Rect, source: Rect, border: bool) -> Rect {
+    let stretch = ui::vec2(viewport.width() / 640.0, viewport.height() / 480.0);
+    if border {
+        return Rect::from_min_size(
+            viewport.min + source.min.to_vec2() * stretch,
+            source.size() * stretch,
+        );
+    }
+    let scale = stretch.x.min(stretch.y);
+    let centre = source.center();
+    let x = if centre.x < 320.0 {
+        viewport.left() + centre.x * scale
+    } else {
+        viewport.right() - (640.0 - centre.x) * scale
+    };
+    let y = if centre.y < 240.0 {
+        viewport.top() + centre.y * scale
+    } else {
+        viewport.bottom() - (480.0 - centre.y) * scale
+    };
+    Rect::from_center_size(ui::pos2(x, y), source.size() * scale)
 }
 
 impl ReplayOverlay {
@@ -187,7 +210,6 @@ impl ReplayOverlay {
             position: [x, y],
             ..
         } = packet;
-        let layout = MatchLayout::new(viewport);
         let painter = ui
             .painter()
             .with_clip_rect(viewport.intersect(ui.clip_rect()));
@@ -257,15 +279,17 @@ impl ReplayOverlay {
             });
             texture
         };
-        let scale = layout.source_scale();
-        let origin = layout.bounds.center()
-            + ui::vec2(
-                (x >> 16).wrapping_sub(sprite.info.offset_x) as f32,
-                (y >> 16).wrapping_sub(sprite.info.offset_y) as f32,
-            ) * scale;
+        let source = ui::Rect::from_min_size(
+            ui::pos2(
+                (320 + (x >> 16).wrapping_sub(sprite.info.offset_x)) as f32,
+                (240 + (y >> 16).wrapping_sub(sprite.info.offset_y)) as f32,
+            ),
+            texture.size_vec2(),
+        );
+        let border = REPLAY_BORDERS.iter().any(|(id, _)| *id == resource);
         painter.image(
             texture.id(),
-            Rect::from_min_size(origin, texture.size_vec2() * scale),
+            screen_rect(viewport, source, border),
             Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
             Color32::WHITE,
         );
@@ -304,5 +328,45 @@ impl ReplayOverlay {
             node.set_description(description.clone());
         });
         response.on_hover_text(description);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tv_frame_spans_the_whole_match_viewport() {
+        let viewport = Rect::from_min_size(ui::pos2(0.0, 0.0), ui::vec2(1280.0, 800.0));
+        // A full-height left border strip covers the left edge, top to bottom.
+        let left = screen_rect(
+            viewport,
+            Rect::from_min_size(ui::pos2(0.0, 0.0), ui::vec2(40.0, 480.0)),
+            true,
+        );
+        assert_eq!(left.min, viewport.min);
+        assert_eq!(left.height(), viewport.height());
+        let bottom = screen_rect(
+            viewport,
+            Rect::from_min_size(ui::pos2(0.0, 440.0), ui::vec2(640.0, 40.0)),
+            true,
+        );
+        assert_eq!(bottom.max, viewport.max);
+        // The indicator keeps its square shape and its top-left corner.
+        let indicator = screen_rect(
+            viewport,
+            Rect::from_min_size(ui::pos2(30.0, 30.0), ui::vec2(50.0, 50.0)),
+            false,
+        );
+        assert!((indicator.width() - indicator.height()).abs() < 1e-3);
+        assert!((indicator.center().x - indicator.center().y).abs() < 1e-3);
+        // The highlight stays as far from the top-right corner, scaled.
+        let highlight = screen_rect(
+            viewport,
+            Rect::from_min_size(ui::pos2(500.0, 10.0), ui::vec2(100.0, 80.0)),
+            false,
+        );
+        let scale = 800.0 / 480.0;
+        assert!((viewport.right() - highlight.center().x - 90.0 * scale).abs() < 1e-3);
     }
 }
