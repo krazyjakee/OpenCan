@@ -236,8 +236,23 @@ impl World<'_, '_> {
                         _ => {}
                     }
                     //423b70 puff Y then X; no physical shooter recoil.
-                    world.draw(GameRandomStream::State113c);
-                    world.draw(GameRandomStream::State113c);
+                    let y_draw = world.draw(GameRandomStream::State113c);
+                    let x_draw = world.draw(GameRandomStream::State113c);
+                    let puff = prelude.puff_words(
+                        words.body.contact.landing.position,
+                        words.body.contact.word_1a0 as i32,
+                        world.services.environment().force_y,
+                        y_draw,
+                        x_draw,
+                    );
+                    world
+                        .journal
+                        .append_common_sprite(
+                            world.services,
+                            &mut world.effects.state.common_sprites,
+                            w2_sim::common_effects::CommonExplosion { words: puff },
+                        )
+                        .string_err()?;
                     Ok(())
                 })?;
                 let still_prefire = self

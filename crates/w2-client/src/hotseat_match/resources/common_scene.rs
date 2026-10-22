@@ -10,6 +10,71 @@ pub(in crate::hotseat_match) const BODY_SPRITES: &[(u32, &str)] = &[
     (0x1e2, r"data\spr\grenade.spr"),
 ];
 
+//4496e0 rows for the other ordinary bodies (42cde0 +94/+148), prepared
+//only for offered weapons. Ordered so each weapon's rows are one slice.
+const BODY_ART_SPRITES: &[(u32, &str)] = &[
+    (0x1dd, r"data\spr\hmissil2.spr"),
+    (0x1e6, r"data\spr\mortar.spr"),
+    (0x1e8, r"data\spr\clustlet.spr"),
+    (0x1e7, r"data\spr\cluster.spr"),
+    (0x1e9, r"data\spr\hcluster.spr"),
+    (0x1ea, r"data\spr\hclustlt.spr"),
+    (0x1eb, r"data\spr\banana.spr"),
+    (0x1ed, r"data\spr\petrolbm.spr"),
+    (0x1ce, r"data\spr\pigeonr0.spr"),
+    (0x1cf, r"data\spr\pigeonr1.spr"),
+    (0x1d0, r"data\spr\pigeonr2.spr"),
+    (0x1d1, r"data\spr\pigeonr3.spr"),
+];
+
+//44d990 Water rows that 404130 selects for those bodies when wet. Hcluster's
+//child (0x1ea) has no Water row and keeps its Gfx record.
+pub(in crate::hotseat_match) const BODY_ART_WATER_SPRITES: &[(u32, &str)] = &[
+    (0x225, "hmissil2.spr"),
+    (0x22e, "mortar.spr"),
+    (0x230, "clustlet.spr"),
+    (0x22f, "cluster.spr"),
+    (0x231, "hcluster.spr"),
+    (0x233, "banana.spr"),
+    (0x235, "petrolbm.spr"),
+    (0x21b, "pigeonr0.spr"),
+    (0x21c, "pigeonr1.spr"),
+    (0x21d, "pigeonr2.spr"),
+    (0x21e, "pigeonr3.spr"),
+];
+
+/// The Gfx rows an offered weapon's ordinary bodies draw beyond [`BODY_SPRITES`].
+pub(in crate::hotseat_match) fn body_art_sprite_bindings(
+    physical: u32,
+) -> &'static [(u32, &'static str)] {
+    match physical {
+        2 => &BODY_ART_SPRITES[..1],
+        3 => &BODY_ART_SPRITES[1..3],
+        6 => &BODY_ART_SPRITES[2..4],
+        8 => &BODY_ART_SPRITES[4..6],
+        7 | 33 => &BODY_ART_SPRITES[6..7],
+        37 => &BODY_ART_SPRITES[7..8],
+        4 => &BODY_ART_SPRITES[8..],
+        _ => &[],
+    }
+}
+
+/// The Water rows matching [`body_art_sprite_bindings`].
+pub(in crate::hotseat_match) fn body_art_water_sprite_bindings(
+    physical: u32,
+) -> &'static [(u32, &'static str)] {
+    match physical {
+        2 => &BODY_ART_WATER_SPRITES[..1],
+        3 => &BODY_ART_WATER_SPRITES[1..3],
+        6 => &BODY_ART_WATER_SPRITES[2..4],
+        8 => &BODY_ART_WATER_SPRITES[4..5],
+        7 | 33 => &BODY_ART_WATER_SPRITES[5..6],
+        37 => &BODY_ART_WATER_SPRITES[6..7],
+        4 => &BODY_ART_WATER_SPRITES[7..],
+        _ => &[],
+    }
+}
+
 //4496e0 rows consumed by45c220/45c470 and their existing410ca0 children.
 pub(in crate::hotseat_match) const EFFECT_SPRITES: &[(u32, &str)] = &[
     (0x251, r"data\spr\flame1.spr"),
@@ -25,7 +90,10 @@ pub(in crate::hotseat_match) const EFFECT_SPRITES: &[(u32, &str)] = &[
     (0x28f, r"data\spr\circle75.spr"),
     (0x290, r"data\spr\circl100.spr"),
     (0x291, r"data\spr\uzihit.spr"),
+    //423b70's ejected cases (FirearmPrelude::puff_resource).
+    (0x292, r"data\spr\uzicase.spr"),
     (0x295, r"data\spr\shothit.spr"),
+    (0x296, r"data\spr\shotcase.spr"),
     (0x297, r"data\spr\wormhit1.spr"),
     (0x298, r"data\spr\wormhit2.spr"),
     (0x299, r"data\spr\skdsmoke.spr"),

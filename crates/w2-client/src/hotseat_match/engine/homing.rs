@@ -772,7 +772,9 @@ pub(super) fn advance_events(
                                 )
                             })
                     })
-                    .or_else(|| w2_sim::cluster_weapons::common_primary_trail(physical));
+                    .or_else(|| {
+                        w2_sim::cluster_weapons::common_trail(physical, active.packet[8] != 0)
+                    });
             if let Some((profile, resource, lifetime_percent)) = trail_visual {
                 let dry = active.body.wet_word == 0
                     && active.body.guard_ec == 0

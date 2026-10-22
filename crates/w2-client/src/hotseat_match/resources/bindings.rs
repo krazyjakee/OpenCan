@@ -57,6 +57,7 @@ pub(in crate::hotseat_match) fn sprite_profile(resource: u32) -> w2_formats::spr
         .iter()
         .chain(PLACED_WATER_SPRITES)
         .chain(super::common_scene::WATER_SPRITES)
+        .chain(super::common_scene::BODY_ART_WATER_SPRITES)
         .chain(super::super::engine::special_weapons::resources::WATER_SPRITES)
         .chain(super::super::engine::air_strikes::resources::WATER_SPRITES)
         .chain(super::super::engine::world_objects::WATER_SPRITES)

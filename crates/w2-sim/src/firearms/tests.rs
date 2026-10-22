@@ -69,3 +69,33 @@ fn reflection_uses_the_packet_y_convention() {
         assert_eq!(aim_direction(aim, facing, 0, 0x1234), expected);
     }
 }
+
+#[test]
+fn ejected_case_words_follow_423f7a() {
+    let position = crate::ground_step::GroundPosition::new(0x64_0000, 0x32_0000);
+    let shotgun = FirearmId::Shotgun.prelude();
+    // Facing right: the case flies left, mirrored sprite, Y drawn first.
+    let words = shotgun.puff_words(position, 1, 0x3d70, 0xdead_8000, 0xbeef_c000);
+    assert_eq!(
+        words,
+        [
+            0x60000,
+            0x64_0000,
+            0x32_0000,
+            0,
+            (0xc000 - 0x18000_i32) as u32,
+            (0x8000 - 0x18000_i32) as u32,
+            0,
+            0x3d70,
+            0x296 | 0x40000,
+            0,
+            0xa0000,
+            0x1999,
+        ]
+    );
+    let handgun = FirearmId::Handgun.prelude();
+    let words = handgun.puff_words(position, -1, 0x3d70, 0, 0);
+    assert_eq!(words[4], 0x18000);
+    assert_eq!(words[5], (-0x18000_i32) as u32);
+    assert_eq!(words[8], 0x292);
+}

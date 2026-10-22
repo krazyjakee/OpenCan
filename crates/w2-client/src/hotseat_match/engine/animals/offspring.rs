@@ -19,7 +19,9 @@ pub(in crate::hotseat_match) struct AnimalOffspring {
     pub impulse_percent: i32,
     pub blast_y_offset_percent: i32,
     pub remote: RemoteSelector,
+    /// +148 (kind1, angular phase) and the 404130 Water row shown when wet.
     pub sprite: u32,
+    pub wet_sprite: u32,
     pub dry_trail_rate: i32,
     pub wet_trail_rate: i32,
 }
@@ -56,7 +58,9 @@ impl AnimalOffspring {
             impulse_percent: 100,
             blast_y_offset_percent: 0,
             remote: RemoteSelector::None,
-            sprite: 629,
+            //tamborin.spr; 629 (hexhaust) is its +150 trail sprite, not the body.
+            sprite: 0x1e5,
+            wet_sprite: 0x22d,
             dry_trail_rate: 0,
             wet_trail_rate: 50,
         }

@@ -405,6 +405,10 @@ fn targeted(core: &MatchCore, weapon: usize) -> bool {
         2 | 4 | 8 | 27 | 32 | 48
     ) || core.configuration.weapons[weapon].strike.is_some()
 }
+/// 408171: a 411 target sets TEAM120 except for Girder, Teleport and Donkey.
+pub(super) fn marks_target(core: &MatchCore, weapon: usize) -> bool {
+    targeted(core, weapon) && !matches!(core.configuration.weapons[weapon].id.value(), 27 | 32 | 44)
+}
 /// The retained target outlives its use (and the turn) in Core. Show the
 /// marker only while the active worm can still act on it: a target-using
 /// weapon, an Active turn, an unfired action and an idle or aiming worm.

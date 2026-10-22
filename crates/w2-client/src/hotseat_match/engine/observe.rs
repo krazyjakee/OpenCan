@@ -252,6 +252,15 @@ impl MatchCore {
         &self.projectiles
     }
 
+    /// The live427/429 projection: bodies still holding the turn open.
+    pub(in crate::hotseat_match) fn live_projectile_count(&self) -> usize {
+        self.projectiles
+            .iter()
+            .flatten()
+            .filter(|entry| super::placed_host::blocks_settlement(entry))
+            .count()
+    }
+
     pub fn live_flames(&self) -> i32 {
         self.fire_state.live_flames
     }

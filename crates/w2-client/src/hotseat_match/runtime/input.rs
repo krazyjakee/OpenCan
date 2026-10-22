@@ -261,7 +261,9 @@ impl NormalHotseatRuntime {
             {
                 return Err("Choose a world target before firing this weapon.".to_owned());
             }
-            if self.core.configuration.weapons[selected].strike.is_some()
+            if self.core.configuration.weapons[selected]
+                .strike
+                .is_some_and(|strike| strike.carrier.horizontal_percent != 0)
                 && self.core.controls.strike_direction[slot] == 0
                 && !self.pending.iter().any(|command| {
                     matches!(

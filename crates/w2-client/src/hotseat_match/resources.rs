@@ -284,6 +284,8 @@ pub(super) const ANIMAL_SPRITES: &[(u32, &str)] = &[
     (0x1f9, r"data\spr\kamismk.spr"),
     (629, r"data\spr\hexhaust.spr"),
     (509, r"data\spr\sheepfal.spr"),
+    //42cde0 Salvation Army +148: her tambourine children.
+    (0x1e5, r"data\spr\tamborin.spr"),
 ];
 
 // Cached44d990/query232 registers these in group2 from the selected
@@ -294,6 +296,7 @@ pub(super) const ANIMAL_WATER_SPRITES: &[(u32, &str)] = &[
     (0x218, "woman.spr"),
     (0x219, "sheep.spr"),
     (0x21a, "clone.spr"),
+    (0x22d, "tamborin.spr"),
 ];
 
 // Selected4496e0 registrations, all flags0. The common after-fire87 pose is
