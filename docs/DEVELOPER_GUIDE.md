@@ -234,7 +234,10 @@ containers. Pushing a tag `v<workspace version>` (optionally with a
 pre-release suffix, published as a prerelease) publishes every archive,
 installer, `.sha256` and provenance file as a GitHub release. A manual run
 builds `<version>-dev.g<commit>` artifacts without publishing.
-GitHub-hosted runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
+The Linux jobs (version, the Linux and cross-built Windows packages, and
+publishing) run on the project's self-hosted `wormies` runners; the macOS
+builds and the MSI need their own operating systems and run on GitHub-hosted
+runners. CI runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
 
 | Platform | Portable | Installer |
 | --- | --- | --- |

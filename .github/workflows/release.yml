@@ -3,6 +3,10 @@
 # A v* tag that matches the workspace version publishes a GitHub release; a
 # manual run builds the same artifacts with a -dev version and keeps them as
 # workflow artifacts only.
+#
+# Linux jobs run on the self-hosted runners (myoung34 Ubuntu 22.04 images
+# labelled `wormies`, with the host's Docker daemon). macOS and the Windows
+# MSI need their own operating systems, so they stay on GitHub-hosted runners.
 name: Release
 
 on:
@@ -18,12 +22,16 @@ env:
 
 jobs:
   version:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, wormies]
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+      # tomllib needs Python 3.11; the runner image has 3.10.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - id: version
         run: |
           workspace=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
@@ -50,13 +58,13 @@ jobs:
       matrix:
         include:
           # Linked against the pinned Ubuntu 22.04 sysroot (glibc 2.35 floor).
-          - os: ubuntu-24.04
+          - os: [self-hosted, wormies]
             platform: linux
             arch: x86_64
             formats: deb,rpm
             options: --verify-checkout --repeat
           # Cross-built with MinGW; the MSI is built and installed on Windows below.
-          - os: ubuntu-24.04
+          - os: [self-hosted, wormies]
             platform: windows
             arch: x86_64
             rust_target: x86_64-pc-windows-gnu
@@ -90,15 +98,25 @@ jobs:
       - name: Install Linux tools
         if: runner.os == 'Linux'
         run: |
-          packages='libasound2-dev libudev-dev pkg-config'
+          packages='build-essential binutils gpgv curl libasound2-dev libudev-dev pkg-config'
           case '${{ matrix.platform }}' in
             linux) packages="$packages dpkg-dev rpm desktop-file-utils" ;;
             windows) packages="$packages gcc-mingw-w64-x86-64" ;;
           esac
           sudo apt-get update && sudo apt-get install -y $packages
-      # rustup installs the toolchain pinned in rust-toolchain.toml.
+      # The self-hosted image has no Rust; install rustup into its cached
+      # CARGO_HOME. Hosted runners already have it. Then install the
+      # toolchain pinned in rust-toolchain.toml.
       - name: Install Rust
         run: |
+          bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+          if ! command -v rustup >/dev/null && [ ! -x "$bin/rustup" ]; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+              sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
+          export PATH="$bin:$PATH"
+          rustup toolchain install
           rustup show active-toolchain
           if [ -n '${{ matrix.rust_target }}' ]; then rustup target add '${{ matrix.rust_target }}'; fi
       - name: Fetch dependencies
@@ -128,13 +146,23 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           out="$RUNNER_TEMP/release/out"
-          docker run --rm -v "$out:/packages:ro" ubuntu:22.04 bash -euc '
+          # Copy the packages in rather than bind-mounting them: the runner
+          # uses the host's Docker daemon, which cannot see this container's
+          # paths.
+          check() {
+            id=$(docker create "$1" bash -euc "$2")
+            status=0
+            docker cp "$out" "$id:/packages" && docker start -a "$id" || status=$?
+            docker rm -f "$id" >/dev/null
+            return "$status"
+          }
+          check ubuntu:22.04 '
             apt-get update -qq
             apt-get install -y -qq /packages/*.deb
             w2-client --help
             mkdir /portable && tar -xzf /packages/*.tar.gz -C /portable
             /portable/w2-client --help'
-          docker run --rm -v "$out:/packages:ro" fedora:latest bash -euc '
+          check fedora:latest '
             dnf install -y -q /packages/*.rpm
             w2-client --help'
       - name: Upload logs
@@ -193,7 +221,7 @@ jobs:
   publish:
     needs: [version, build, windows-installer]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, wormies]
     permissions:
       contents: write
     env:
@@ -205,6 +233,17 @@ jobs:
           pattern: worms2-*
           path: artifacts
           merge-multiple: true
+      - name: Install GitHub CLI
+        run: |
+          if ! command -v gh >/dev/null; then
+            sudo mkdir -p -m 755 /etc/apt/keyrings
+            curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg |
+              sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
+            sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+            echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" |
+              sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+            sudo apt-get update && sudo apt-get install -y gh
+          fi
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
