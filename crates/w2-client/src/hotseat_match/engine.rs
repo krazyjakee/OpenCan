@@ -1476,7 +1476,8 @@ impl MatchCore {
                                 kamikaze_started:&mut tool_kamikaze,task_source:None,
                             });
                             let result=match command.action {
-                                MatchAction::BeginCharge=>terrain_tools::begin_tool(&mut ctx,command.actor_slot,prepared,&mut action).map(|_|()),
+                                MatchAction::BeginCharge=>terrain_tools::begin_tool(&mut ctx,command.actor_slot,prepared,&mut action)
+                                    .map(|stopped|input_shot_finished.set(input_shot_finished.get()||stopped)),
                                 MatchAction::Aim{up,down}=>terrain_tools::aim_tool(&mut ctx,command.actor_slot,prepared,up,down),
                                 MatchAction::Skip=>{
                                     if owner_admitted {
@@ -1636,7 +1637,7 @@ impl MatchCore {
                                 let (attached_rules,attached_controller)=&mut *attached_environment;
                                 let mut attached_activity=registry_activity.borrow_mut();
                                 rope_host::RopeFamilies{resources,configuration,turn:&mut turn.borrow_mut(),
-                                    projectiles,sequence,graves,changes:&mut blasts.borrow_mut(),launches:&mut launches.borrow_mut(),
+                                    projectiles,sequence,graves,changes:&mut changes,launches:&mut launches.borrow_mut(),
                                     use_requests:&mut rope_uses.borrow_mut(),fire:&mut fire_state.borrow_mut(),
                                     focus:&mut strike_focus.borrow_mut(),
                                     busy:&mut carrier_busy.borrow_mut(),kamikaze_started:&mut kamikaze_started.borrow_mut(),

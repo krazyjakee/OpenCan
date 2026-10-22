@@ -853,3 +853,28 @@ fn closing_combo_releases_only_its_layer_and_preserves_parent_focus_and_capture(
         }
     }
 }
+
+#[test]
+fn modal_scroll_content_regrows_after_a_shorter_page() {
+    let context = Context::default();
+    let mut shown = (0.0, 0.0);
+    for frame in 0..60 {
+        let short = (10..20).contains(&frame);
+        context.run_ui(raw_sized(vec2(1024.0, 768.0), Vec::new()), |ui| {
+            Modal::new(Id::new("regrowing-match-menu")).show(ui.ctx(), |ui| {
+                if short {
+                    ui.heading("Quit game?");
+                    return;
+                }
+                let output = ScrollArea::vertical().max_height(720.0).show(ui, |ui| {
+                    for row in 0..14 {
+                        let _ = ui.button(format!("Row {row}"));
+                    }
+                });
+                shown = (output.inner_rect.height(), output.content_size.y);
+            });
+        });
+    }
+    assert!(shown.1 > 240.0, "the menu is taller than the default modal");
+    assert_eq!(shown.0, shown.1, "the whole menu is visible again");
+}

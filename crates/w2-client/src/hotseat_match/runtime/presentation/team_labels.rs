@@ -67,10 +67,11 @@ pub(super) fn draw(
         .iter()
         .find(|team| u32::from(team.raw_team) == entry.word_134)
         .and_then(|team| {
-            entry
-                .word_138
-                .checked_sub(1)
-                .and_then(|worm| team.worms.get(worm as usize))
+            super::team_identity::worm_label_name(
+                team,
+                entry.word_138,
+                core.configuration.cpu_team(team.raw_team),
+            )
         });
     let bitmap = match (style, raw_name) {
         (Some(style), Some(name)) => crate::desktop::match_ui::paint_name_health(

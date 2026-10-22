@@ -319,11 +319,22 @@ impl Modal {
             layer,
         );
         let background = painter.add(Shape::Noop);
+        // A centered modal may grow down to the screen margin. Bounding its
+        // height by the last fitted size would cap scrolling content there for
+        // good, so a shorter page (a confirmation) would shrink it permanently.
+        let max_rect = if self.preferred_rect.is_some() {
+            rect
+        } else {
+            Rect::from_min_max(
+                rect.min,
+                pos2(rect.max.x, rect.max.y.max(screen.max.y - 12.0)),
+            )
+        };
         let mut ui = Ui::new(
             ctx.clone(),
             self.id,
             UiBuilder::new()
-                .max_rect(rect.shrink(frame.inner_margin))
+                .max_rect(max_rect.shrink(frame.inner_margin))
                 .layer_id(layer),
         );
         ui.set_clip_rect(screen);

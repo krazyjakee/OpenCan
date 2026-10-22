@@ -193,6 +193,14 @@ pub(super) fn cycle_candidate(
     let Some((team, current)) = turn.active else {
         return Ok(None);
     };
+    //407500 refuses the switch outside Active/Retreat (select_cpu_worm);
+    //a late41e after the turn resolves is a no-op, not a broken owner.
+    if !matches!(
+        turn.phase,
+        w2_sim::hotseat_match::TurnPhase::Active | w2_sim::hotseat_match::TurnPhase::Retreat
+    ) {
+        return Ok(None);
+    }
     let index = usize::from(team - 1);
     if controls.inventory_active_worms[index] != u32::from(current) {
         return Ok(None);
