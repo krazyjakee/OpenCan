@@ -105,7 +105,8 @@ jobs:
           # tzdata: the provenance records the finish time in Europe/London.
           packages='build-essential binutils gpgv curl tzdata libasound2-dev libudev-dev pkg-config'
           case '${{ matrix.platform }}' in
-            linux) packages="$packages dpkg-dev rpm desktop-file-utils" ;;
+            # --verify-checkout's w2-ui text tests measure real DejaVu glyphs.
+            linux) packages="$packages dpkg-dev rpm desktop-file-utils fonts-dejavu-core fonts-dejavu-extra" ;;
             windows) packages="$packages gcc-mingw-w64-x86-64" ;;
             macos) packages="$packages clang lld genisoimage xorriso" ;;
           esac

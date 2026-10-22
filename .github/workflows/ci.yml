@@ -46,8 +46,11 @@ jobs:
     runs-on: [self-hosted, wormies]
     steps:
       - uses: actions/checkout@v4
-      # The client links ALSA (rodio) and udev (gilrs).
-      - run: sudo apt-get update && sudo apt-get install -y build-essential libasound2-dev libudev-dev pkg-config
+      # The client links ALSA (rodio) and udev (gilrs). The w2-ui text tests
+      # measure real DejaVu glyphs, which the runner image lacks.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y build-essential libasound2-dev libudev-dev
+          pkg-config fonts-dejavu-core fonts-dejavu-extra
       # The runner image has no Rust; install rustup into the cached CARGO_HOME.
       # Docker creates the cache volumes root-owned, and jobs run as `runner`.
       - name: Install rustup
