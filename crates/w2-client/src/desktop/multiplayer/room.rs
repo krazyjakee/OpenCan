@@ -27,6 +27,31 @@ pub(crate) struct RoomSettings {
     pub(super) teams_allowed: u8,
     pub(super) teams_per_player: u8,
     pub(super) password: Option<String>,
+    /// The game's listed name; `None` for the default.
+    pub(super) name: Option<String>,
+}
+
+/// The listed name of a game whose host has not named it.
+pub(super) fn default_game_name(player: &str) -> String {
+    format!("{}'s game", player.trim())
+}
+
+/// A typed game name as stored: `None` when blank or the default, so a
+/// renamed host still lists the default.
+pub(super) fn chosen_game_name(name: &str, player: &str) -> Option<String> {
+    let name: String = name
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(crate::network_discovery::MAX_LISTED_NAME)
+        .collect();
+    let name = name.trim();
+    (!name.is_empty() && name != default_game_name(player)).then(|| name.to_owned())
+}
+
+/// The name a hosted game is listed under.
+pub(super) fn game_name(host: &LobbyHost<SharedTransport>, player: &str) -> String {
+    host.game_name()
+        .map_or_else(|| default_game_name(player), str::to_owned)
 }
 
 /// Presentation-only original245/246 team wins. The key is the exact checked
@@ -168,11 +193,12 @@ fn waiting_control(index: usize) -> Option<u32> {
     .copied()
 }
 
-fn committed(host: &LobbyHost<SharedTransport>, teams_allowed: u8) -> RoomSettings {
+pub(super) fn committed(host: &LobbyHost<SharedTransport>, teams_allowed: u8) -> RoomSettings {
     RoomSettings {
         teams_allowed,
         teams_per_player: host.policy().teams_per_player,
         password: host.password().map(str::to_owned),
+        name: host.game_name().map(str::to_owned),
     }
 }
 
@@ -489,6 +515,7 @@ impl DesktopShell {
             host.set_teams_per_player(staged.teams_per_player)
                 .string_err()?;
             host.set_password(staged.password.as_deref()).string_err()?;
+            host.set_game_name(staged.name.clone());
             self.multiplayer.teams_allowed = staged.teams_allowed;
         }
         self.multiplayer.shared_mark = Some(mark);
@@ -527,15 +554,29 @@ impl DesktopShell {
         let Some(host) = self.hosting() else {
             return;
         };
+        // Members with no team watch (Having a Look); roster changes
+        // re-advertise, so the count follows claims and releases.
+        let watchers = host
+            .members()
+            .iter()
+            .filter(|member| {
+                !host
+                    .slots()
+                    .iter()
+                    .any(|slot| slot.owner == w2_net::lobby::SlotOwner::Peer(member.peer))
+            })
+            .count();
         let advert = Advert {
             listing: LobbyAdvert {
-                name: format!("{}'s game", self.multiplayer.name.trim()),
+                name: game_name(host, &self.multiplayer.name),
                 protocol: w2_net::PROTOCOL_VERSION,
                 rules: NORMAL_NETWORK_RULES_VERSION,
                 players: host.members().len() as u8,
                 capacity: w2_net::MAX_PEERS as u8,
                 protected: host.policy().protected,
                 room: false,
+                host: self.multiplayer.name.trim().to_owned(),
+                watchers: Some(watchers as u8),
             },
             open: host.policy().open && !host.started(),
         };
@@ -851,5 +892,25 @@ impl DesktopShell {
         {
             self.multiplayer.message = error.to_string();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_game_name_is_not_stored() {
+        assert_eq!(chosen_game_name("  ", "Ann"), None);
+        assert_eq!(chosen_game_name(" Ann's game ", "Ann "), None);
+        assert_eq!(
+            chosen_game_name(" Friday fight ", "Ann"),
+            Some("Friday fight".to_owned())
+        );
+        let long = "x".repeat(60);
+        assert_eq!(
+            chosen_game_name(&long, "Ann").map(|name| name.len()),
+            Some(crate::network_discovery::MAX_LISTED_NAME)
+        );
     }
 }

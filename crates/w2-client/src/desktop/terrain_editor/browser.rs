@@ -248,35 +248,52 @@ impl DesktopShell {
     }
 
     pub(super) fn choose_start_terrain(&mut self, index: usize) {
+        let choice = self.start_terrain_card(|browser| browser.cards.get(index).cloned());
+        self.generate_start_card(choice, StartCard::Original(index));
+    }
+
+    /// A card of the retained five-card browser for this data folder.
+    pub(super) fn start_terrain_card(
+        &self,
+        card: impl FnOnce(&StartBrowser) -> Option<FamilyCard>,
+    ) -> Result<FamilyCard, String> {
+        let browser = self
+            .terrain_panel
+            .start_browser
+            .as_ref()
+            .ok_or("Load the original starting-terrain library first.")?;
+        if browser.root != self.selected_root {
+            return Err(
+                "The starting-terrain library belongs to a different game-data folder.".to_owned(),
+            );
+        }
+        card(browser).ok_or_else(|| "Choose one of the five original terrains.".to_owned())
+    }
+
+    /// Prepare complete terrain for one chooser card. The modern browser also
+    /// passes an original start.dat choice the outer cards have since replaced.
+    pub(super) fn generate_start_card(
+        &mut self,
+        card: Result<FamilyCard, String>,
+        from: StartCard,
+    ) {
         if self.worker.busy() {
             self.terrain_panel.message =
                 "Wait for the current terrain operation or cancel it first.".to_owned();
             return;
         }
         let attempt = (|| {
-            let browser = self
-                .terrain_panel
-                .start_browser
-                .as_ref()
-                .ok_or("Load the original starting-terrain library first.")?;
-            if browser.root != self.selected_root {
-                return Err(
-                    "The starting-terrain library belongs to a different game-data folder."
-                        .to_owned(),
-                );
-            }
-            let choice = browser
-                .cards
-                .get(index)
-                .ok_or("Choose one of the five original terrains.")?;
+            let choice = &card?;
             let preference = Some(choice.preference);
             let math = crate::terrain_generation::accepted_math_profile()?;
-            // The verified frontend Grafitti caller passes kind==2 as its
-            // separate border argument; no secondary-mode meaning is guessed.
-            let border = u32::from(choice.settings.kind == TerrainKind::Cavern);
             let ticket = self.terrain_panel.editor.begin_generation()?;
             let mut settings = choice.settings.clone();
-            settings.border_scalar = border;
+            // The verified frontend Grafitti caller passes kind==2 as its
+            // separate border argument; no secondary-mode meaning is guessed.
+            // A mission keeps the border its own LEV names.
+            if let StartCard::Original(_) = from {
+                settings.border_scalar = u32::from(choice.settings.kind == TerrainKind::Cavern);
+            }
             let request = GenerationJobRequest {
                 owner_revision: ticket.serial,
                 generation: settings.request(
@@ -313,16 +330,30 @@ impl DesktopShell {
             Ok(())
         })();
         self.terrain_panel.message = match attempt {
-            Ok(()) => format!(
-                "Preparing original terrain {}… Previous Setup retained until Apply.",
-                index + 1
-            ),
+            Ok(()) => match from {
+                StartCard::Original(index) => format!(
+                    "Preparing original terrain {}… Previous Setup retained until Apply.",
+                    index + 1
+                ),
+                StartCard::Mission(mission) => format!(
+                    "Preparing mission {mission}'s terrain… Previous Setup retained until Apply."
+                ),
+            },
             Err(error) => {
                 self.terrain_panel.editor.cancel_job();
                 error
             }
         };
     }
+}
+
+/// Where a prepared chooser card came from.
+#[derive(Clone, Copy)]
+pub(super) enum StartCard {
+    /// One of the five original starting terrains.
+    Original(usize),
+    /// A mission's landscape (1..=45), from the modern browser.
+    Mission(u8),
 }
 
 fn printable_label(bytes: &[u8]) -> Option<&str> {

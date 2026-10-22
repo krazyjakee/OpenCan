@@ -423,14 +423,8 @@ impl DesktopShell {
             self.play_remove_team(kit, index);
         }
         if let Some(index) = edit {
-            // The original Setup edits a team in its team details page.
-            match self.modern_edit_team(Some(index)) {
-                Ok(()) => kit.cue(Cue::Open),
-                Err(error) => {
-                    kit.cue(Cue::Denied);
-                    kit.toast("Can't edit this team", &error);
-                }
-            }
+            kit.cue(Cue::Open);
+            self.menu_edit_setup_team(Some(index));
         }
         focused
     }
@@ -848,14 +842,19 @@ impl DesktopShell {
             );
         }
         if state.activated {
-            // The original Setup opens its landscape page (browser, codes,
-            // drawing, saved terrain) from the thumbnail.
+            // The original Setup opens its landscape page from the thumbnail;
+            // the menu draws that editor, starting on its browser.
             if self.worker.busy() {
                 kit.cue(Cue::Denied);
                 kit.toast("Terrain is preparing", "Try again in a moment.");
             } else {
-                kit.cue(Cue::Open);
                 self.open_frontend_editor(EditorKind::Terrain);
+                if self.shell.view() == View::Editor(EditorKind::Terrain) {
+                    kit.cue(Cue::Open);
+                    self.menu_terrain_enter(kit.anim.time, true);
+                } else {
+                    kit.cue(Cue::Denied);
+                }
             }
         }
     }
@@ -1438,13 +1437,8 @@ impl DesktopShell {
             }
         } else if create {
             self.play_close(kit, Some(Id::new(ADD_TEAM)));
-            match self.modern_edit_team(None) {
-                Ok(()) => kit.cue(Cue::Open),
-                Err(error) => {
-                    kit.cue(Cue::Denied);
-                    kit.toast("Can't create a team", &error);
-                }
-            }
+            kit.cue(Cue::Open);
+            self.menu_edit_setup_team(None);
         } else if close {
             kit.cue(Cue::Back);
             self.play_close(kit, None);

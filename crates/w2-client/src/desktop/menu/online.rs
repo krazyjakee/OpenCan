@@ -4,8 +4,8 @@
 //! before a match: choosing, hosting or joining a game, rooms in the Internet
 //! lobby, and the game lobby itself. Every control calls the multiplayer
 //! state machine (`multiplayer::modern`), so connections, listings, rooms and
-//! the lobby are the same as the original pages'. The running match and the
-//! between-rounds page stay with the original screens.
+//! the lobby are the same as the original pages'. The running match keeps
+//! its own screen; the between-rounds page is the Results screen's.
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -24,6 +24,8 @@ mod lobby;
 /// A dialog over the Online screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Modal {
+    /// Host a game (`true`: unlisted), asking its name and password.
+    HostGame(bool),
     CreateRoom,
     RoomChat,
     Servers,
@@ -41,8 +43,12 @@ enum Text {
     RoomChat,
     RoomName,
     RoomPassword,
+    NewGameName,
+    NewGamePassword,
     Name,
     Password,
+    /// The host's game name edit in the lobby.
+    GameName,
     /// A field of the multiplayer state itself.
     Shared(mp::MpField),
 }
@@ -58,6 +64,12 @@ pub(in crate::desktop) struct OnlineState {
     room_to: Option<w2_net::PeerId>,
     room_name: String,
     room_password: String,
+    /// The Host game dialog's name and password.
+    new_game_name: String,
+    new_game_password: String,
+    /// The listed name of the game being joined from the browser; the
+    /// session protocol does not tell joiners the host's game name.
+    joined: Option<String>,
     /// The refused-name prompt's draft.
     name_draft: Option<String>,
     /// No network route, and when that was last checked.
@@ -68,8 +80,9 @@ pub(in crate::desktop) struct OnlineState {
     lobby_opened: Option<f64>,
     /// The joiner's library team chosen for Add my team.
     team_pick: usize,
-    /// The host's password edit, staged until Apply.
+    /// The host's password and game name edits, staged until Apply.
     password: Option<String>,
+    game_name: Option<String>,
     preview: Option<([u8; 32], ui::TextureHandle)>,
     preview_job: Option<PreviewJob>,
     /// A landscape that could not be built, so it is not tried every frame.
@@ -91,6 +104,7 @@ impl DesktopShell {
                 // Back from a lobby: focus starts afresh on the browser.
                 if self.menu.online.lobby_opened.take().is_some() {
                     kit.nav.reset();
+                    self.menu.online.joined = None;
                 }
                 if matches!(self.menu.online.modal, Some((Modal::Leave, _))) {
                     self.menu.online.modal = None;
@@ -125,6 +139,9 @@ impl DesktopShell {
             Text::RoomChat => &mut state.room_chat,
             Text::RoomName => &mut state.room_name,
             Text::RoomPassword => &mut state.room_password,
+            Text::NewGameName => &mut state.new_game_name,
+            Text::NewGamePassword => &mut state.new_game_password,
+            Text::GameName => state.game_name.get_or_insert_with(String::new),
             Text::Name => state.name_draft.get_or_insert_with(String::new),
             Text::Password | Text::Shared(_) => state.password.get_or_insert_with(String::new),
         }
@@ -185,8 +202,8 @@ impl DesktopShell {
 
 impl DesktopShell {
     /// Whether the modern Online screen draws the current multiplayer phase:
-    /// the menu, the lobby and the start barrier. The match and the
-    /// between-rounds page keep the original screens.
+    /// the menu, the lobby and the start barrier. The between-rounds page
+    /// belongs to Results (results.rs).
     pub(super) fn menu_online_owns(&self) -> bool {
         matches!(
             self.mp_phase(),
@@ -270,6 +287,32 @@ fn info_row(kit: &Kit, rect: Rect, label: &str, value: &str) {
         size,
         TextStyle::DisplayPlain(theme::CRIMSON_DEEP),
     );
+}
+
+/// A read-only setting that opens where it is changed: `caption  value ›`.
+/// Returns whether it was activated.
+fn link_row(kit: &mut Kit, id: Id, rect: Rect, label: &str, value: &str, enabled: bool) -> bool {
+    let state = kit.item(id, rect, focus::Kind::Button, enabled);
+    kit.describe(
+        id,
+        rect,
+        ui::WidgetType::Button,
+        &format!("{label}: {value}"),
+        enabled,
+    );
+    info_row(kit, rect, label, &format!("{value} ›"));
+    if state.focused {
+        theme::stroke_outline(
+            &kit.painter(),
+            &theme::rounded_outline(rect, 0.5 * kit.rem),
+            2.0,
+            theme::CRIMSON,
+        );
+    }
+    if state.activated {
+        kit.cue(Cue::Confirm);
+    }
+    state.activated
 }
 
 /// A compact `caption ‹ value ›` row for the lobby's settings grid.

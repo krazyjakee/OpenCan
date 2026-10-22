@@ -280,10 +280,42 @@ impl MenuController {
     }
 }
 
+/// Which button labels a pad carries, for on-screen prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PadKind {
+    /// A/B/X/Y and LB/RB; also the fallback for Nintendo and generic pads.
+    #[default]
+    Xbox,
+    /// ✕ ○ □ △ and L1/R1.
+    PlayStation,
+}
+
+/// Sony's USB vendor id.
+const SONY_VENDOR: u16 = 0x054C;
+
+impl PadKind {
+    /// Sony pads by vendor id; licensed third-party PlayStation pads carry
+    /// another vendor's id, so their name is checked too.
+    pub fn identify(vendor: Option<u16>, name: &str) -> Self {
+        let name = name.to_ascii_lowercase();
+        let named = ["playstation", "dualshock", "dualsense", "ps3", "ps4", "ps5"]
+            .iter()
+            .any(|word| name.contains(word));
+        if vendor == Some(SONY_VENDOR) || named {
+            Self::PlayStation
+        } else {
+            Self::Xbox
+        }
+    }
+}
+
 pub struct GamepadInput {
     gilrs: gilrs::Gilrs,
     accept_after: std::time::SystemTime,
     focused: bool,
+    /// The playing pulse; dropping a gilrs effect stops it, so it is kept
+    /// until the next pulse replaces it.
+    rumble: Option<gilrs::ff::Effect>,
 }
 
 impl GamepadInput {
@@ -293,12 +325,72 @@ impl GamepadInput {
                 gilrs,
                 accept_after: std::time::SystemTime::now(),
                 focused: false,
+                rumble: None,
             })
             .map_err(|error| error.to_string())
     }
 
     pub fn has_connected_pad(&self) -> bool {
         self.gilrs.gamepads().next().is_some()
+    }
+
+    /// The labels on pad `id`; unknown pads use the Xbox set.
+    pub fn pad_kind(&self, id: usize) -> PadKind {
+        self.gilrs
+            .gamepads()
+            .find(|(pad, _)| usize::from(*pad) == id)
+            .map(|(_, pad)| PadKind::identify(pad.vendor_id(), pad.name()))
+            .unwrap_or_default()
+    }
+
+    /// Some connected pad accepts force feedback (never on macOS or the web
+    /// in gilrs 0.11; Windows needs a pad Windows.Gaming.Input treats as a
+    /// gamepad; Linux needs a writable event device).
+    pub fn rumble_supported(&self) -> bool {
+        self.gilrs.gamepads().any(|(_, pad)| pad.is_ff_supported())
+    }
+
+    /// One pulse on pad `id`, both motors at `strength` (0..1). Pads without
+    /// force feedback, or that refuse the effect, stay still.
+    pub fn rumble(&mut self, id: usize, strength: f32, duration_ms: u32) {
+        use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Repeat, Replay, Ticks};
+        if !strength.is_finite() || strength <= 0.0 || duration_ms == 0 {
+            return;
+        }
+        let Some(pad) = self
+            .gilrs
+            .gamepads()
+            .find(|(pad, gamepad)| usize::from(*pad) == id && gamepad.is_ff_supported())
+            .map(|(pad, _)| pad)
+        else {
+            return;
+        };
+        let magnitude = (strength.min(1.0) * f32::from(u16::MAX)) as u16;
+        let play_for = Ticks::from_ms(duration_ms);
+        let scheduling = Replay {
+            play_for,
+            ..Default::default()
+        };
+        let mut builder = EffectBuilder::new();
+        for kind in [
+            BaseEffectType::Strong { magnitude },
+            BaseEffectType::Weak { magnitude },
+        ] {
+            builder.add_effect(BaseEffect {
+                kind,
+                scheduling,
+                ..Default::default()
+            });
+        }
+        let effect = builder
+            .repeat(Repeat::For(play_for))
+            .gamepads(&[pad])
+            .finish(&mut self.gilrs);
+        if let Ok(effect) = effect
+            && effect.play().is_ok()
+        {
+            self.rumble = Some(effect);
+        }
     }
 
     pub fn poll(&mut self, router: &mut MenuController, focused: bool) {
@@ -394,6 +486,28 @@ impl GamepadInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sony_and_playstation_named_pads_get_playstation_labels() {
+        assert_eq!(
+            PadKind::identify(Some(0x054C), "Wireless Controller"),
+            PadKind::PlayStation
+        );
+        assert_eq!(
+            PadKind::identify(Some(0x0F0D), "HORI PS4 Mini Wired Gamepad"),
+            PadKind::PlayStation
+        );
+        assert_eq!(
+            PadKind::identify(None, "DualSense Wireless Controller"),
+            PadKind::PlayStation
+        );
+        for (vendor, name) in [
+            (Some(0x045E), "Xbox Wireless Controller"),
+            (Some(0x057E), "Nintendo Switch Pro Controller"),
+            (None, "Generic USB Joystick"),
+        ] {
+            assert_eq!(PadKind::identify(vendor, name), PadKind::Xbox, "{name}");
+        }
+    }
     #[test]
     fn normalized_gameplay_buttons_preserve_edges_and_only_menu_inputs_navigate() {
         for button in GameButton::ALL {

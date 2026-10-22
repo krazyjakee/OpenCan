@@ -18,6 +18,8 @@ mod family;
 mod frontend;
 mod jobs;
 mod library;
+// The modern Terrain screen's bridge.
+pub(in crate::desktop) mod menu_access;
 // Setup terrain for the modern Play screen.
 pub(in crate::desktop) mod modern_setup;
 mod regeneration;

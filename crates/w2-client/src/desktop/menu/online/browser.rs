@@ -212,9 +212,11 @@ impl DesktopShell {
         if (host.activated || private.as_ref().is_some_and(|state| state.activated))
             && !self.online_need_name(kit)
         {
-            self.mp_host(private.as_ref().is_some_and(|state| state.activated));
+            let private = private.as_ref().is_some_and(|state| state.activated);
+            self.online_open(kit, Modal::HostGame(private));
         }
         if quick.is_some_and(|state| state.activated) && !self.online_need_name(kit) {
+            self.menu.online.joined = None;
             self.mp_quick_join();
         }
         if join.activated || (entered && !busy) {
@@ -256,6 +258,7 @@ impl DesktopShell {
             }
         }
         if !self.online_need_name(kit) {
+            self.menu.online.joined = None;
             self.mp_join_entry(&entry);
         }
     }
@@ -449,7 +452,7 @@ impl DesktopShell {
         );
         y += 0.6 * rem;
         let columns = game_columns(Rect::from_min_max(pos2(inner.left(), y), inner.max), rem);
-        for (column, title) in columns.iter().zip(["Game", "Players", ""]) {
+        for (column, title) in columns.iter().zip(["Game", "Host", "Players", ""]) {
             kit.kicker(pos2(column.left(), y), title, theme::INK_SOFT);
         }
         y += 1.5 * rem;
@@ -570,9 +573,17 @@ impl DesktopShell {
                 .players
                 .map(|(players, capacity)| format!("{players} / {capacity}"))
                 .unwrap_or_default();
+            let watching = game
+                .watchers
+                .filter(|watchers| *watchers > 0)
+                .map(|watchers| format!("{watchers} watching"));
             let label = format!(
-                "{}{}{}",
+                "{}{}{}{}",
                 game.name,
+                game.host
+                    .as_ref()
+                    .map(|host| format!(", hosted by {host}"))
+                    .unwrap_or_default(),
                 if game.protected { ", password" } else { "" },
                 game.blocked
                     .map(|why| format!(", {why}"))
@@ -582,7 +593,13 @@ impl DesktopShell {
                 id,
                 r,
                 ui::WidgetType::Button,
-                &format!("{label} {players}"),
+                &format!(
+                    "{label} {players}{}",
+                    watching
+                        .as_ref()
+                        .map(|text| format!(", {text}"))
+                        .unwrap_or_default()
+                ),
                 true,
             );
             let pop = kit.anim.focus(id, state.focused);
@@ -629,18 +646,47 @@ impl DesktopShell {
                 size,
                 TextStyle::DisplayPlain(theme::with_alpha(theme::INK, alpha)),
             );
+            if let Some(host) = &game.host {
+                let size = theme::fit_size(
+                    painter.ctx(),
+                    host,
+                    0.9 * rem,
+                    cells[1].width(),
+                    TextStyle::Plain(theme::INK),
+                );
+                theme::text_in(
+                    &painter,
+                    cells[1],
+                    vec2(0.0, 0.5),
+                    host,
+                    size,
+                    TextStyle::Plain(theme::with_alpha(theme::INK, alpha)),
+                );
+            }
+            // Spectators, when the host lists them, under the player count.
+            let players_at = if watching.is_some() { 0.3 } else { 0.5 };
             theme::text_in(
                 &painter,
-                cells[1],
-                vec2(0.0, 0.5),
+                cells[2],
+                vec2(0.0, players_at),
                 &players,
                 0.95 * rem,
                 TextStyle::DisplayPlain(theme::with_alpha(theme::INK, alpha)),
             );
-            if let Some(why) = game.blocked {
+            if let Some(watching) = &watching {
                 theme::text_in(
                     &painter,
                     cells[2],
+                    vec2(0.0, 0.82),
+                    watching,
+                    0.72 * rem,
+                    TextStyle::Plain(theme::with_alpha(theme::INK_SOFT, alpha)),
+                );
+            }
+            if let Some(why) = game.blocked {
+                theme::text_in(
+                    &painter,
+                    cells[3],
                     vec2(1.0, 0.5),
                     why,
                     0.8 * rem,
@@ -670,6 +716,7 @@ impl DesktopShell {
             kit.toast("Just a moment", "The lobby service is answering");
         } else if !self.online_need_name(kit) {
             kit.cue(Cue::Confirm);
+            self.menu.online.joined = Some(game.name.clone());
             self.mp_join(&game.target);
         }
     }
@@ -805,12 +852,13 @@ impl DesktopShell {
     }
 }
 
-/// The games list's columns: Game 2.4fr, Players 1.1fr, state 1fr.
-fn game_columns(rect: Rect, rem: f32) -> [Rect; 3] {
+/// The games list's columns: Game 2.1fr, Host 1.3fr, Players 1.1fr,
+/// state 0.9fr.
+fn game_columns(rect: Rect, rem: f32) -> [Rect; 4] {
     let gap = 1.0 * rem;
-    let unit = (rect.width() - 2.0 * gap) / 4.5;
+    let unit = (rect.width() - 3.0 * gap) / 5.4;
     let mut x = rect.left();
-    [2.4, 1.1, 1.0].map(|fr| {
+    [2.1, 1.3, 1.1, 0.9].map(|fr| {
         let cell = Rect::from_min_max(pos2(x, rect.top()), pos2(x + unit * fr, rect.bottom()));
         x = cell.right() + gap;
         cell

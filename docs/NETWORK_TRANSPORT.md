@@ -112,7 +112,9 @@ Noray is publicly reachable and self-hostable: TCP 8890, UDP 8809 for the
 registrar, and UDP 49152 to 51200 for relays. It carries no gameplay authority.
 Direct and LAN play need no service, and offline hotseat never opens a socket.
 Lobby discovery through nohub advertises the host's `noray://SERVER:PORT/OID`
-address and its protocol and rules versions. A private game's lobby is hidden
+address, its protocol and rules versions, the game's name, the host's player
+name, and how many members play and watch. Listings from hosts that predate
+the `host` and `watchers` fields still list, without them. A private game's lobby is hidden
 with `lobby/hide`, and its lobby id is the join code that `lobby/join`
 resolves. The client defaults to the hosted `noray.cattrall.games` (nohub TCP
 9980, Noray TCP 8890). Players can change both on the multiplayer screen's

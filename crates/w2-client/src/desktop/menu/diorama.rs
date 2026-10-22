@@ -35,7 +35,6 @@ const BOOT_THEMES: [&str; 6] = [
     "medieval",
 ];
 
-#[allow(dead_code)] // `strength` is for rumble, which the menu may scale by.
 pub enum DioramaEvent {
     /// An explosion went off; `strength` is radius / 30 (a click is about
     /// 0.73, the battle-start blast 1.0), for rumble and sound.

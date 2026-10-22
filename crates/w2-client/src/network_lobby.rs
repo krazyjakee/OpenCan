@@ -208,6 +208,9 @@ pub struct LobbyHost<T: SessionTransport> {
     policy: RoomPolicy,
     /// The game's password; it never leaves the host.
     password: Option<String>,
+    /// The name the host gave the game, if any. Only the lobby service's
+    /// listing carries it; the session protocol does not.
+    game_name: Option<String>,
     /// Joiners' own offered team records.
     offers: Vec<(PeerId, Vec<Vec<u8>>)>,
     /// Per slot, the player who entered that team from their library.

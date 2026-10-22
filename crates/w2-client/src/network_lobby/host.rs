@@ -22,6 +22,7 @@ impl<T: SessionTransport> LobbyHost<T> {
             revision: 0,
             policy: RoomPolicy::default(),
             password: None,
+            game_name: None,
             offers: Vec::new(),
             entered: Vec::new(),
             running: None,
@@ -168,6 +169,13 @@ impl<T: SessionTransport> LobbyHost<T> {
     /// The host's own copy of the game password.
     pub fn password(&self) -> Option<&str> {
         self.password.as_deref()
+    }
+    /// The name the host gave the game; `None` lists the default name.
+    pub fn game_name(&self) -> Option<&str> {
+        self.game_name.as_deref()
+    }
+    pub fn set_game_name(&mut self, name: Option<String>) {
+        self.game_name = name;
     }
 
     /// Open Door lists the game and admits players; Close Door stops new

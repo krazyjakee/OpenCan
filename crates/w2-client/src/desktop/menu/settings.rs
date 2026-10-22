@@ -347,6 +347,10 @@ impl DesktopShell {
                 self.menu.settings.prefs.fullscreen,
             ));
         }
+        // The theme draws titles and buttons in whichever face is published.
+        let titles = self.menu.settings.prefs.titles;
+        let face = self.menu.core.art.title_font().filter(|_| titles.game());
+        bitmap_text::publish(ctx, face.cloned());
         let shown = ctx.cumulative_frame_nr() <= self.menu.settings.drawn + 1;
         if !shown
             && (self.menu.settings.preview.is_some()

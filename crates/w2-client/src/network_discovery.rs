@@ -23,6 +23,8 @@ pub const REQUEST_DEADLINE: Duration = Duration::from_millis(5000);
 pub const MAX_LINE_BYTES: usize = 8192;
 /// Upper bound on listed lobbies retained from one response.
 pub const MAX_LISTED: usize = 256;
+/// Listed game and host names are cut to this many characters.
+pub const MAX_LISTED_NAME: usize = 48;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiscoveryError {
@@ -236,6 +238,10 @@ pub struct LobbyListing {
     pub protected: bool,
     /// A room rather than a game.
     pub room: bool,
+    /// The hosting player's name and how many members watch rather than
+    /// play; hosts from before these were listed send neither.
+    pub host: Option<String>,
+    pub watchers: Option<u8>,
 }
 
 impl LobbyListing {
@@ -257,6 +263,8 @@ impl LobbyListing {
             capacity: line.value("capacity").and_then(|value| value.parse().ok()),
             protected: line.value("protected") == Some("1"),
             room: line.value("kind") == Some("room"),
+            host: line.value("host").map(str::to_owned),
+            watchers: line.value("watchers").and_then(|value| value.parse().ok()),
         })
     }
 
@@ -277,22 +285,29 @@ pub struct LobbyAdvert {
     pub protected: bool,
     /// Lists a room rather than a game.
     pub room: bool,
+    /// The hosting player's name.
+    pub host: String,
+    /// Members watching rather than playing (games only).
+    pub watchers: Option<u8>,
+}
+
+/// Listed text: no control characters, at most [`MAX_LISTED_NAME`].
+fn listed_text(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_control())
+        .take(MAX_LISTED_NAME)
+        .collect()
 }
 
 impl LobbyAdvert {
     fn pairs(&self) -> Vec<(String, String)> {
-        let name: String = self
-            .name
-            .chars()
-            .filter(|character| !character.is_control())
-            .take(48)
-            .collect();
+        let name = listed_text(&self.name);
         let name = if name.trim().is_empty() {
             "Worms 2 game".to_owned()
         } else {
             name
         };
-        vec![
+        let mut pairs = vec![
             ("name".into(), name),
             ("protocol".into(), self.protocol.to_string()),
             ("rules".into(), self.rules.to_string()),
@@ -303,7 +318,16 @@ impl LobbyAdvert {
                 "kind".into(),
                 if self.room { "room" } else { "game" }.to_owned(),
             ),
-        ]
+        ];
+        // The service refuses empty values, so an unnamed host is left out.
+        let host = listed_text(&self.host);
+        if !host.trim().is_empty() {
+            pairs.push(("host".into(), host));
+        }
+        if let Some(watchers) = self.watchers {
+            pairs.push(("watchers".into(), watchers.to_string()));
+        }
+        pairs
     }
 }
 
@@ -503,3 +527,53 @@ fn refusal(line: &Line) -> DiscoveryError {
 }
 
 impl std::error::Error for DiscoveryError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listings_without_host_or_watchers_still_parse() {
+        let old = Line::parse("lobby/list|w2 abc name=Game protocol=8 rules=1").unwrap();
+        let listing = LobbyListing::from_line(&old).unwrap();
+        assert_eq!((listing.host, listing.watchers), (None, None));
+        let new = Line::parse("lobby/list|w2 abc name=Game host=\"Ann B\" watchers=2").unwrap();
+        let listing = LobbyListing::from_line(&new).unwrap();
+        assert_eq!(listing.host.as_deref(), Some("Ann B"));
+        assert_eq!(listing.watchers, Some(2));
+    }
+
+    #[test]
+    fn adverts_list_host_and_watchers_only_when_known() {
+        let advert = LobbyAdvert {
+            name: "Game".into(),
+            protocol: 8,
+            rules: 1,
+            players: 3,
+            capacity: 6,
+            protected: false,
+            room: false,
+            host: "Ann".into(),
+            watchers: Some(1),
+        };
+        let pairs = advert.pairs();
+        assert!(pairs.contains(&("host".into(), "Ann".into())));
+        assert!(pairs.contains(&("watchers".into(), "1".into())));
+        let room = LobbyAdvert {
+            host: " ".into(),
+            watchers: None,
+            room: true,
+            ..advert
+        };
+        let pairs = room.pairs();
+        assert!(
+            !pairs
+                .iter()
+                .any(|(key, _)| key == "host" || key == "watchers")
+        );
+        // Every pair stays encodable: the service refuses empty values.
+        let mut line = Line::request("lobby/create", "x").param("enet://1.2.3.4:5");
+        line.pairs = pairs;
+        assert!(line.encode().is_ok());
+    }
+}

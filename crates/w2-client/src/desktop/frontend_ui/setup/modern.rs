@@ -170,18 +170,6 @@ impl DesktopShell {
         Ok(())
     }
 
-    /// Open the original team details for a pool team, or a new team.
-    pub(in crate::desktop) fn modern_edit_team(
-        &mut self,
-        index: Option<usize>,
-    ) -> Result<(), String> {
-        self.edit_original_setup_team(index);
-        if self.shell.view() == View::Setup && !self.menu_panel.setup.pending_team {
-            return Err(self.menu_panel.setup.message.clone());
-        }
-        Ok(())
-    }
-
     /// Worms per team: the original slider's uniform value and its limit for
     /// the current number of teams.
     pub(in crate::desktop) fn modern_worms(&self) -> (u8, u8, bool) {

@@ -108,7 +108,7 @@ impl DesktopShell {
                 lobby: Lobby::Host(host),
                 ..
             } => Some(LanAdvert {
-                name: format!("{}'s game", self.multiplayer.name.trim()),
+                name: super::room::game_name(host, &self.multiplayer.name),
                 port: self.multiplayer.lan.port,
                 rules: NORMAL_NETWORK_RULES_VERSION,
                 players: host.members().len() as u8,

@@ -11,7 +11,7 @@ mod state;
 mod typography;
 pub(in crate::desktop) use controls::{
     ResultsCommand, ResultsOwner, ResultsRequest, ResultsView, finish_results_request,
-    results_controls,
+    rematch_seed, request_results, results_controls, results_progress,
 };
 pub(in crate::desktop) use report::results_details;
 

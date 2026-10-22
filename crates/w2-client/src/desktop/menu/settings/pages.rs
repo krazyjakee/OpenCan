@@ -163,6 +163,30 @@ impl DesktopShell {
         }
         rows.track(kit, id, rect, "The live battlefield behind the menus.");
 
+        let id = Id::new("menu-settings-title-font");
+        let rect = rows.row(kit, ROW);
+        let available = kit.art.title_font().is_some();
+        let game = available && prefs.titles.game();
+        let value = if game { "Game font" } else { "System font" };
+        let step = kit.stepper(id, rect, "Menu titles", value, available);
+        if step != 0 {
+            match stepped(usize::from(!game), step, 2) {
+                Some(0) => prefs.titles = store::TitleFont::Game,
+                Some(_) => prefs.titles = store::TitleFont::System,
+                None => kit.cue(Cue::Denied),
+            }
+        }
+        rows.track(
+            kit,
+            id,
+            rect,
+            if available {
+                "Titles and buttons in the game's own lettering, or in a font on this computer."
+            } else {
+                "The game's lettering needs Data/Gfx/Gfx.dir; titles use a font on this computer."
+            },
+        );
+
         let id = Id::new("menu-settings-detail");
         let rect = rows.row(kit, ROW);
         let detail = self.original_video_detail();
@@ -359,7 +383,12 @@ impl DesktopShell {
             "Enlarges the plain text of the editors and diagnostics.",
         );
 
-        // No controller rumble output exists yet; the choice is kept.
+        // Offered only while a connected pad can rumble; the choice is kept
+        // either way.
+        let supported = self
+            .controller
+            .as_ref()
+            .is_some_and(|controller| controller.rumble_supported());
         let id = Id::new("menu-settings-rumble");
         let rect = rows.row(kit, ROW);
         let asked = kit.nav.focused() == Some(id) && kit.nav.actions.activate
@@ -371,18 +400,23 @@ impl DesktopShell {
                         .is_some_and(|pos| rect.contains(pos))
             });
         let mut rumble = self.menu.settings.prefs.rumble;
-        kit.toggle(id, rect, "Rumble", &mut rumble, false);
-        if asked && kit.nav.live() {
-            kit.toast(
-                "Rumble",
-                "Controller rumble isn't available on this system yet.",
-            );
+        if kit.toggle(id, rect, "Rumble", &mut rumble, supported) {
+            self.menu.settings.prefs.rumble = rumble;
+            self.menu.rumble = rumble;
+            self.save_menu_prefs();
+        }
+        if !supported && asked && kit.nav.live() {
+            kit.toast("Rumble", "No connected controller supports rumble.");
         }
         rows.track(
             kit,
             id,
             rect,
-            "Controller rumble on selections and explosions. Not available yet.",
+            if supported {
+                "Controller rumble on navigation, changes and explosions."
+            } else {
+                "Rumble on navigation, changes and explosions. Needs a controller that can rumble."
+            },
         );
 
         if next != current {

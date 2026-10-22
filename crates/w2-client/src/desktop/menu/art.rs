@@ -2,7 +2,7 @@
 //!
 //! Recipes run once per data source on a background thread
 //! (`menu_art::frontend::derive`); the results are uploaded on the UI thread.
-//! Weapon icons come from `Gfx.dir` the same way.
+//! Weapon icons and the bitmap title font come from `Gfx.dir` the same way.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};
@@ -13,6 +13,8 @@ use w2_ui::{Rect, Vec2, pos2, vec2};
 
 use crate::menu_art::frontend::{FrontendArt, derive};
 use crate::menu_art::recipes::Rgba;
+
+use super::bitmap_text::{Face, FaceSource};
 
 /// Weapon icon stems in `data\icons\hi`, by the names the menu uses.
 pub const WEAPON_ICONS: [(&str, &str); 14] = [
@@ -35,6 +37,7 @@ pub const WEAPON_ICONS: [(&str, &str); 14] = [
 struct Loaded {
     frontend: Result<FrontendArt, String>,
     icons: BTreeMap<String, Rgba>,
+    title_font: Option<FaceSource>,
 }
 
 #[derive(Clone)]
@@ -49,6 +52,7 @@ pub struct MenuArt {
     source: Option<Arc<NativeDirectory>>,
     receiver: Option<mpsc::Receiver<Loaded>>,
     textures: BTreeMap<String, Texture>,
+    title_font: Option<Arc<Face>>,
     pub message: Option<String>,
     loaded: bool,
 }
@@ -66,6 +70,7 @@ impl MenuArt {
         }
         self.source = source.clone();
         self.textures.clear();
+        self.title_font = None;
         self.loaded = false;
         self.message = None;
         self.receiver = source.map(|source| {
@@ -99,6 +104,7 @@ impl MenuArt {
                 for (name, image) in loaded.icons {
                     self.upload(ctx, &format!("weapon-{name}"), &image);
                 }
+                self.title_font = loaded.title_font.map(|font| Arc::new(font.upload(ctx)));
             }
             Err(mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
@@ -130,6 +136,11 @@ impl MenuArt {
         self.textures.get(name)
     }
 
+    /// The game's Medium font, once loaded (see `bitmap_text`).
+    pub fn title_font(&self) -> Option<&Arc<Face>> {
+        self.title_font.as_ref()
+    }
+
     /// A nation flag cell: nations below 30 are cells of 394, the rest of 395.
     pub fn flag(&self, nation: usize) -> Option<(ui::TextureId, Rect)> {
         let (sheet, cell, cells) = if nation < 30 {
@@ -155,6 +166,7 @@ fn load(source: &NativeDirectory) -> Loaded {
         .map_err(|error| error.to_string())
         .and_then(|data| derive(&data.bytes));
     let mut icons = BTreeMap::new();
+    let mut title_font = None;
     if let Ok(gfx) = source.read("Data/Gfx/Gfx.dir")
         && let Ok(directory) = w2_formats::archive::Directory::parse(&gfx.bytes)
     {
@@ -165,8 +177,13 @@ fn load(source: &NativeDirectory) -> Loaded {
                 icons.insert(name.to_owned(), image);
             }
         }
+        title_font = FaceSource::decode(&directory);
     }
-    Loaded { frontend, icons }
+    Loaded {
+        frontend,
+        icons,
+        title_font,
+    }
 }
 
 /// An 8-bit IMG with its own palette; index 0 is transparent.

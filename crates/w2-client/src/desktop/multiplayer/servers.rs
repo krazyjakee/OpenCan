@@ -271,6 +271,8 @@ mod tests {
             capacity: Some(6),
             protected,
             room: false,
+            host: None,
+            watchers: None,
         };
         let listings = [
             game("quiet", 1, false, false),

@@ -2,9 +2,9 @@
 //! battlefield, driven alike by mouse, keyboard and controller.
 //!
 //! The menu keeps its own screen stack while the shell stays on Home, and
-//! takes over Setup as the Play screen. Screens not drawn here (match,
-//! results, editors still on the original canvas) keep their own views; when
-//! they return to Home the menu resumes where it was.
+//! takes over Setup as the Play screen. Screens not drawn here (the match,
+//! editors still on the original canvas) keep their own views; when they
+//! return to Home the menu resumes where it was.
 
 use std::collections::HashMap;
 
@@ -15,6 +15,7 @@ use super::*;
 
 mod art;
 mod audio;
+mod bitmap_text;
 mod chrome;
 mod diorama;
 mod focus;
@@ -22,6 +23,7 @@ mod hub;
 mod missions;
 mod online;
 mod play;
+mod results;
 mod settings;
 mod synth;
 mod teams;
@@ -31,9 +33,6 @@ mod widgets;
 mod workshop;
 
 use focus::{Device, Nav};
-
-/// Pads are shown with Xbox glyphs; the platform layer does not name the pad.
-pub(super) const PAD: Device = Device::Xbox;
 
 /// The menu plays this music track while it is open.
 const MENU_TRACK: u8 = 3;
@@ -51,6 +50,10 @@ pub(super) enum Screen {
     Teams,
     Workshop,
     Settings,
+    /// After a battle: Results, a mission's result or between rounds.
+    Results,
+    /// The terrain editor over Play or the Workshop (workshop/terrain.rs).
+    Terrain,
 }
 
 impl Screen {
@@ -64,6 +67,8 @@ impl Screen {
             Self::Teams => "Teams",
             Self::Workshop => "Workshop",
             Self::Settings => "Settings",
+            Self::Results => "Results",
+            Self::Terrain => "Terrain",
         }
     }
 
@@ -106,6 +111,8 @@ impl Screen {
                 (Action::Confirm, "Change"),
                 (Action::Back, "Back"),
             ],
+            Self::Results => &[(Action::Confirm, "Select"), (Action::Back, "Back")],
+            Self::Terrain => &[(Action::Confirm, "Select"), (Action::Back, "Cancel")],
         }
     }
 }
@@ -184,6 +191,7 @@ pub(super) struct MenuUi {
     pub teams: teams::TeamsState,
     pub workshop: workshop::WorkshopState,
     pub settings: settings::SettingsState,
+    pub results: results::ResultsState,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -247,6 +255,7 @@ impl Default for MenuUi {
             teams: Default::default(),
             workshop: Default::default(),
             settings: Default::default(),
+            results: Default::default(),
         }
     }
 }
@@ -320,9 +329,9 @@ impl MenuUi {
         self.core.cues.push(Cue::Back);
     }
 
-    /// The pad was used for menu input.
-    pub fn note_pad(&mut self, device: Device) {
-        self.core.nav.note_pad(device);
+    /// The pad was used for menu input; prompts take its button labels.
+    pub fn note_pad(&mut self, kind: w2_platform::controller::PadKind) {
+        self.core.nav.note_pad(Device::pad(kind));
     }
 
     /// Seconds since the current screen opened, eased 0..1 over `span`.
@@ -367,23 +376,46 @@ impl DesktopShell {
             View::Home if !self.frontend_document_open() => None,
             View::Setup if self.menu_play_owns() => Some(Screen::Play),
             View::Multiplayer if self.menu_online_owns() => Some(Screen::Online),
+            // Results and the network between-rounds lobby (results.rs).
+            View::Results | View::Multiplayer if self.menu_results_owns() => Some(Screen::Results),
             // Missions: the original page lives in the Play view (missions.rs).
             View::Play if self.menu_missions_owns() => Some(Screen::Missions),
             // Workshop: its editor modals draw over the shell's Library features.
             View::LibraryFeature(kind) if self.menu_workshop_owns(kind) => Some(Screen::Workshop),
+            View::Editor(EditorKind::Terrain) | View::LibraryFeature(EditorKind::Terrain)
+                if self.menu_terrain_owns() =>
+            {
+                Some(Screen::Terrain)
+            }
             _ => return false,
         };
+        // Teams may sit over Play while it edits Play's teams (teams.rs).
         if let Some(screen) = shell_screen
             && self.menu.stack.last() != Some(&screen)
+            && !self.menu.stack.ends_with(&[screen, Screen::Teams])
         {
             self.menu.stack = vec![Screen::Hub, screen];
             self.menu.entered = (ctx_time(ui), false);
             self.menu.core.nav.reset();
         }
-        if shell_screen.is_none() && matches!(self.menu.screen(), Screen::Play | Screen::Online) {
+        if shell_screen.is_none()
+            && matches!(
+                self.menu.screen(),
+                Screen::Play | Screen::Online | Screen::Results
+            )
+        {
             self.menu.stack = vec![Screen::Hub];
             self.menu.entered = (ctx_time(ui), true);
             self.menu.core.nav.reset();
+        }
+        // The terrain editor went back to Home: resume the Workshop under it.
+        if shell_screen.is_none() && self.menu.screen() == Screen::Terrain {
+            self.menu.stack.pop();
+            self.menu.entered = (ctx_time(ui), true);
+            self.menu.core.nav.reset();
+            if let Some(focus) = self.menu.remembered.get(&self.menu.screen()).copied() {
+                self.menu.core.nav.set_focus(focus);
+            }
         }
         let ctx = ui.ctx().clone();
         self.menu.core.art.set_source(self.source.clone());
@@ -405,7 +437,9 @@ impl DesktopShell {
             self.menu.apply_requests();
         }
 
+        // The match keeps the music channel through Results.
         if !self.menu.audio.music_on
+            && self.shell.view() != View::Results
             && let Ok(path) = self.music_track_path(MENU_TRACK)
         {
             self.menu.audio.start_music(&mut self.audio, &path);
@@ -463,6 +497,8 @@ impl DesktopShell {
                 Screen::Teams => self.menu_teams(&mut kit, area),
                 Screen::Workshop => self.menu_workshop(&mut kit, area),
                 Screen::Settings => self.menu_settings(&mut kit, area),
+                Screen::Results => self.menu_results(&mut kit, area),
+                Screen::Terrain => self.menu_terrain(&mut kit, area),
             }
             if let Some(dialog) = self.menu.dialog {
                 self.menu_dialog(&mut kit, screen_rect, dialog);
@@ -470,7 +506,7 @@ impl DesktopShell {
             // Back that nothing on the screen consumed.
             if kit.nav.actions.back && screen != Screen::Title {
                 kit.nav.actions.back = false;
-                if shell_screen.is_some() && self.menu.dialog.is_none() {
+                if shell_screen == Some(screen) && self.menu.dialog.is_none() {
                     kit.cue(Cue::Back);
                     self.back();
                 } else {
@@ -510,14 +546,51 @@ impl DesktopShell {
         core.cues = cues;
         self.menu.core = core;
         self.menu.apply_requests();
+        let mut boom = 0.0f32;
         for event in self.menu.diorama.take_events() {
             match event {
-                diorama::DioramaEvent::Boom { .. } => self.menu.core.cues.push(Cue::Boom),
+                diorama::DioramaEvent::Boom { strength } => {
+                    self.menu.core.cues.push(Cue::Boom);
+                    boom = boom.max(strength);
+                }
             }
         }
+        self.menu_rumble(boom);
         self.play_menu_cues();
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
         true
+    }
+
+    /// One short, light pulse a frame for the strongest thing that happened,
+    /// only while a pad drives the menu (mouse hovers must not buzz it).
+    fn menu_rumble(&mut self, boom: f32) {
+        if !self.menu.rumble || !self.menu.core.nav.device.is_pad() {
+            return;
+        }
+        let Some(pad) = self.controller_router.active_pad() else {
+            return;
+        };
+        // (strength 0..1, milliseconds); explosions scale with their size.
+        let pulse = |cue: &Cue| match cue {
+            Cue::Move => Some((0.12, 40)),
+            Cue::Adjust | Cue::Toggle => Some((0.18, 50)),
+            Cue::Tab => Some((0.25, 70)),
+            Cue::Start => Some((0.6, 300)),
+            _ => None,
+        };
+        let strongest = self
+            .menu
+            .core
+            .cues
+            .iter()
+            .filter_map(pulse)
+            .chain((boom > 0.0).then_some((0.4 * boom.min(1.5), 180)))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some((strength, duration)), Some(controller)) =
+            (strongest, self.controller.as_mut())
+        {
+            controller.rumble(pad, strength, duration);
+        }
     }
 
     fn play_menu_cues(&mut self) {
