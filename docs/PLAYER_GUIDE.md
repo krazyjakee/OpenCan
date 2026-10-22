@@ -254,9 +254,11 @@ All editors save your own copies in the settings folder.
 
 Choose **Play → Missions**, pick one saved human team, then **Prepare** and
 **Start**. The 45 missions form Beginner (1 to 15), Medium (16 to 30) and
-Expert (31 to 45). A win can reveal the next password; enter it exactly and
-choose **Resume with password**. Progress is credited only for a real win at
-Results and is saved outside the game data.
+Expert (31 to 45). The first mission of each tier is always open; winning a
+mission unlocks the next one. There are no passwords: progress is credited
+only for a real win at Results and is saved automatically outside the game
+data, so it is kept between sessions. **Settings → Game data → Reset
+progress** starts the campaign again.
 
 All 45 missions load, start, retry and replay. 42 have verified winning paths;
 missions 20, 37 and 45 have not yet been completed in testing.
@@ -373,6 +375,14 @@ The working directory is never used.
 | `data-folder-v1.conf` | The game-data folder last used |
 | `language.w2lang`, `logic-seed-v1.bin` | Language and seed state |
 | `ui/frontend-menu-2057.w2ui` | Cached original menu artwork |
+
+**Settings → Game data → Reset** offers three resets, each asking first:
+**Reset progress** forgets mission wins at once; **Reset settings** returns
+audio, music, display, controls, accessibility and menu choices to their
+defaults; **Erase everything** also erases mission progress and your saved
+teams, schemes, terrain, sound banks, setups and online identity. Both of the
+last two close OpenCan; start it again to finish. Only the game-data folder
+choice and the cached menu artwork are kept.
 
 Every save writes a temporary file and renames it into place, so a failed save
 keeps the previous file. Storage inside the original data folder is rejected.
