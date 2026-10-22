@@ -29,10 +29,6 @@ pub(in crate::desktop) struct MissionResult {
     pub won: bool,
     /// The mission a win unlocks; none after the final mission.
     pub next: Option<u8>,
-    /// The next mission's password, when the frontend resources reveal it.
-    pub password: Option<String>,
-    /// The final mission's code line.
-    pub final_code: Option<String>,
 }
 
 impl DesktopShell {
@@ -204,75 +200,20 @@ impl DesktopShell {
         })
     }
 
-    /// Look up an original mission password (letter case ignored) and select
-    /// its mission, clearing the original unbroken-run counter as 474f86
-    /// does on an accepted password. No completion credit is added.
-    /// `Ok(None)`: no mission has that password.
-    pub(in crate::desktop) fn menu_mission_password(
-        &mut self,
-        text: &str,
-    ) -> Result<Option<MissionId>, String> {
-        if self.missions.credit.is_some() {
-            return Err("Mission progress is still being saved.".to_owned());
-        }
-        let bytes = self
-            .menu_panel
-            .startup_label_bytes()
-            .ok_or("Import the original frontend resources before entering a mission password.")?;
-        let Some(mission) = MissionPasswords::from_startup_labels(bytes)?.lookup(text)? else {
-            return Ok(None);
-        };
-        self.missions.password = text.to_owned();
-        self.missions.unbroken = 0;
-        self.menu_mission_select(mission.value());
-        Ok(Some(mission))
-    }
-
     /// The finished mission the shell's Results view shows, once its terminal
     /// result was accepted. The texts are the original result dialogs'.
     pub(in crate::desktop) fn menu_mission_result(&self) -> Option<MissionResult> {
         self.missions.attempt.as_ref()?;
-        let passwords = || {
-            self.menu_panel
-                .startup_label_bytes()
-                .and_then(|bytes| MissionPasswords::from_startup_labels(bytes).ok())
-        };
         Some(match self.missions.resolution.as_ref()? {
             MissionResolution::Retry(mission) => MissionResult {
                 mission: mission.value(),
                 won: false,
                 next: None,
-                password: None,
-                final_code: None,
             },
-            resolution @ MissionResolution::Won { mission, next, .. } => MissionResult {
+            MissionResolution::Won { mission, next, .. } => MissionResult {
                 mission: mission.value(),
                 won: true,
                 next: next.as_ref().map(|next| next.value()),
-                password: passwords().and_then(|passwords| {
-                    resolution
-                        .unlocked_password(&passwords)
-                        .ok()
-                        .flatten()
-                        .map(str::to_owned)
-                }),
-                final_code: next
-                    .is_none()
-                    .then(|| self.menu_panel.startup_label_bytes())
-                    .flatten()
-                    .and_then(|bytes| {
-                        MissionPasswords::final_code(
-                            bytes,
-                            self.missions.final_unbroken == Some(true),
-                        )
-                        .ok()
-                    })
-                    .map(|code| match self.menu_panel.original_string(3020) {
-                        Some(format) if format.matches("%s").count() == 1 => {
-                            format.replacen("%s", &code, 1)
-                        }
-                        _ => format!("Final code: {code}"),
-                    }),
             },
         })
     }

@@ -67,6 +67,7 @@ mod network_match;
 mod quick_start;
 mod roster_seed;
 mod strike_setup;
+mod user_data;
 
 pub struct DesktopShell {
     shell: Shell,

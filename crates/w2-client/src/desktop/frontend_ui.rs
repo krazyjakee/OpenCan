@@ -338,10 +338,6 @@ impl MenuPanel {
         .filter(|text| !text.is_empty())
     }
 
-    pub(in crate::desktop) fn startup_label_bytes(&self) -> Option<&[u8]> {
-        self.startup_labels.as_deref()
-    }
-
     pub(in crate::desktop) fn terrain_reserved_code(&self) -> Option<&str> {
         self.terrain_reserved_code.as_deref()
     }

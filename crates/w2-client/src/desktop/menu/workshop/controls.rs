@@ -738,7 +738,7 @@ pub(super) fn dropdown(
 
 /// A small confirmation over the editor. Returns the chosen button's index;
 /// Back picks `cancel`.
-pub(super) fn confirm(
+pub(in crate::desktop::menu) fn confirm(
     kit: &mut Kit,
     id: Id,
     title: &str,

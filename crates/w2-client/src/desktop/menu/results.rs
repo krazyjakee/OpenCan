@@ -517,36 +517,24 @@ impl DesktopShell {
                 )
             })
             .unwrap_or_else(|| "Mission".to_owned());
-        let (heading, body, code) = match &result {
+        let (heading, body) = match &result {
             None => (
                 "Mission over",
                 "Waiting for the mission's result…".to_owned(),
-                None,
             ),
             Some(MissionResult { won: false, .. }) => (
                 "Mission failed",
                 "Progress is unchanged. Try the mission again from Missions.".to_owned(),
-                None,
             ),
             Some(MissionResult {
-                next: Some(_),
-                password,
-                ..
+                next: Some(next), ..
             }) => (
                 "Mission complete!",
-                if password.is_some() {
-                    "The password for the next mission is".to_owned()
-                } else {
-                    "Import original frontend resources to reveal the next password.".to_owned()
-                },
-                password.clone(),
+                format!("Mission {next} is unlocked. Your progress is saved."),
             ),
-            Some(MissionResult { final_code, .. }) => (
+            Some(MissionResult { .. }) => (
                 "Final mission complete!",
-                final_code.clone().unwrap_or_else(|| {
-                    "Import original frontend resources to reveal the final code.".to_owned()
-                }),
-                None,
+                "You have won all 45 missions. Your progress is saved.".to_owned(),
             ),
         };
         let won = result.as_ref().is_some_and(|result| result.won);
@@ -568,7 +556,6 @@ impl DesktopShell {
             + gap
             + body_height
             + gap
-            + code.as_ref().map_or(0.0, |_| 3.6 * rem + gap)
             + if status.is_empty() {
                 0.0
             } else {
@@ -617,42 +604,6 @@ impl DesktopShell {
             theme::INK,
         );
         y += body_height + gap;
-        if let Some(code) = &code {
-            let boxed = Rect::from_center_size(
-                pos2(inner.center().x, y + 1.8 * rem),
-                vec2(inner_width.min(20.0 * rem), 3.6 * rem),
-            );
-            theme::rounded(&painter, boxed, 0.6 * rem, Fill::Solid(theme::WHITE));
-            theme::stroke_outline(
-                &painter,
-                &theme::rounded_outline(boxed, 0.6 * rem),
-                2.0,
-                theme::INPUT_BORDER,
-            );
-            let size = theme::fit_size(
-                painter.ctx(),
-                code,
-                2.0 * rem,
-                boxed.width() - rem,
-                TextStyle::DisplayPlain(theme::CRIMSON),
-            );
-            theme::text_in(
-                &painter,
-                boxed,
-                vec2(0.5, 0.5),
-                code,
-                size,
-                TextStyle::DisplayPlain(theme::CRIMSON),
-            );
-            kit.describe(
-                Id::new("menu-results-password"),
-                boxed,
-                ui::WidgetType::Label,
-                &format!("Next mission password: {code}"),
-                true,
-            );
-            y += 3.6 * rem + gap;
-        }
         if !status.is_empty() {
             theme::paragraph(
                 &painter,
