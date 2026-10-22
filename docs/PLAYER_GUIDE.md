@@ -49,8 +49,10 @@ Start the client with the folder on the command line:
 `--help` prints usage. The only option is `--asset-root`, whose path must be 1
 to 4096 characters long.
 
-Without `--asset-root`, the client looks in a few fixed places, in order,
-starting with `./game` and `./Worms2`:
+The client remembers the last folder it accepted, however you chose it, in
+`data-folder-v1.conf` in your user settings folder. Without `--asset-root`, it
+checks that folder first, then a few fixed places, in order, starting with
+`./game` and `./Worms2`:
 
 - **Linux:** `~/Games/worms2`, `~/Games/Worms2`, `~/Games/Worms 2`,
   `~/Games/worms2/game`, then `Worms 2` in the two usual Steam library folders.

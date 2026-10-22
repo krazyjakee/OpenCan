@@ -36,6 +36,7 @@ use crate::weapon_editor::WeaponEditor;
 
 mod bank_preview;
 mod comfort;
+mod data_root_store;
 mod data_source;
 mod navigation;
 mod preferences;
@@ -75,6 +76,8 @@ pub struct DesktopShell {
     menu_panel: frontend_ui::MenuPanel,
     /// The modern full-window menu.
     menu: Box<menu::MenuUi>,
+    /// Remembers the accepted game-data folder for the next launch.
+    data_root_store: Option<data_root_store::DataRootStore>,
     quick_start: quick_start::QuickStart,
     missions: missions::MissionUi,
     team_panel: team_editor::TeamPanel,
@@ -383,8 +386,26 @@ impl DesktopShell {
                 .map(|store| multiplayer::MultiplayerStore::new(store.directory().to_path_buf()))
                 .transpose()
         }));
+        result.data_root_store =
+            native_preview_preferences_store()
+                .ok()
+                .flatten()
+                .and_then(|store| {
+                    data_root_store::DataRootStore::new(store.directory().to_path_buf()).ok()
+                });
         if !explicit {
-            let roots = native_data_candidates();
+            let mut roots = native_data_candidates();
+            // The folder accepted last time is checked first.
+            if let Some(saved) = result
+                .data_root_store
+                .as_ref()
+                .and_then(|store| store.load().ok().flatten())
+            {
+                roots.retain(|root| *root != saved);
+                roots.insert(0, saved);
+                // Discovery checks a bounded list; the last usual place gives way.
+                roots.truncate(crate::data_detection::MAX_CANDIDATES);
+            }
             if !roots.is_empty() {
                 result.start_data_discovery(roots);
             }
@@ -407,6 +428,7 @@ impl DesktopShell {
             shell: Shell::default(),
             menu_panel: frontend_ui::MenuPanel::default(),
             menu: Box::default(),
+            data_root_store: None,
             quick_start: quick_start::QuickStart::default(),
             missions: missions::MissionUi::default(),
             team_panel: team_editor::TeamPanel::default(),

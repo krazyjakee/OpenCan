@@ -498,6 +498,12 @@ impl DesktopShell {
                 self.speech_open_pending = None;
                 self.audio_open_pending = false;
                 self.source = Some(source);
+                if let Some(store) = &self.data_root_store
+                    && let Err(error) = store.save(&root)
+                {
+                    self.data_message =
+                        format!("The game-data folder will not be remembered: {error}");
+                }
                 self.selected_root = Some(root);
                 self.file_count = files;
                 self.scene_data_report = None;
