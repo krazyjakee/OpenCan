@@ -329,16 +329,20 @@ Replays are kept in memory only; there is no replay file to save or load.
 ## Audio and music
 
 **Settings → Audio levels and device** sets Music, Effects and Speech volume
-and mute, and retries a lost output device. The Music options page chooses
+and mute. If the output device is lost (a headset unplugged or switched off),
+the game reopens it by itself every few seconds and the music carries on;
+**Retry sound output** tries at once. The Music options page chooses
 tracks. Instead of CD audio, **Music order tools → Game music files** plays
 track N from `music/TrackNN.ogg` in the data folder; a missing track stays
 silent with a message.
 
-As in the original, a battle plays its checked tracks in shuffled order. When
-a track ends, the next one starts at the following turn. Music keeps playing
-while the game is paused or showing an action replay. Results play track 11 on
-repeat. A won mission or network series plays track 13 once, and a lost one
-plays track 12 once.
+Until you choose your own order, battles use every track on the disc. The
+menu music stops when a battle starts, and a battle never opens on the
+menu's track. As in the original, a battle plays its checked tracks in
+shuffled order. When a track ends, the next one starts at the following turn.
+Music keeps playing while the game is paused or showing an action replay.
+Results play track 11 on repeat. A won mission or network series plays track
+13 once, and a lost one plays track 12 once.
 
 ## Storage
 

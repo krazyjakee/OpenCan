@@ -453,6 +453,7 @@ impl DesktopShell {
                     "Loading cancelled. Previous folder, setup and previews retained.".to_owned();
             }
             WorkerPoll::Finished(Err(error)) => {
+                self.forget_scheme_load_over_draft();
                 if self.speech_open_pending.is_some() {
                     self.accept_speech_audio(Err(error));
                 } else if std::mem::take(&mut self.audio_open_pending) {

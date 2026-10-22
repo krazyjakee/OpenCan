@@ -43,6 +43,32 @@ impl MatchCore {
         (&self.registry_activity.focus, &self.strike_focus)
     }
 
+    /// Not original: where the camera should centre this tick. A crate
+    /// delivery still opening or parachuting in (crate modes 64/65), and a
+    /// Teleport materialising at its destination (mode 6f, second half of
+    /// its 180 clock). The original only fits these as low-priority regions,
+    /// so the view can stop short of them. Presentation-only; never canonical.
+    pub(in crate::hotseat_match) fn camera_spotlight(&self) -> [u32; 5] {
+        let mut region = [0; 5];
+        for entry in self.projectiles.iter().flatten() {
+            if let Some(world_objects::WorldObjectState::Crate(state)) = entry.world
+                && !entry.body.removed
+                && matches!(state.mode, 0x64 | 0x65)
+            {
+                camera_regions::point(&mut region, entry.body.position);
+            }
+        }
+        for (slot, actor) in self.movement.actors().iter().enumerate() {
+            if let Some(actor) = actor
+                && actor.words().body.contact.landing.entry.word_8c == 0x6f
+                && self.controls.mobility[slot].teleport.clock_180 >= 0x8000
+            {
+                camera_regions::point(&mut region, actor.words().body.contact.landing.position);
+            }
+        }
+        region
+    }
+
     ///418a80 regions committed by accepted input/prefix/suffix producer visits.
     pub(in crate::hotseat_match) fn camera_actor_focus(&self) -> &[[u32; 5]; 13] {
         &self.registry_activity.camera_actor
@@ -123,6 +149,15 @@ impl MatchCore {
         let Some((phase, fraction, caption)) = self.root_hud.caption_presentation() else {
             return Ok(None);
         };
+        if caption.private_to.is_some_and(|team| {
+            !team
+                .checked_sub(1)
+                .and_then(|team| stock_visible.get(team as usize))
+                .copied()
+                .unwrap_or(false)
+        }) {
+            return Ok(None);
+        }
         let text = if let Some((team, status)) = caption.actor_status {
             let Some(name) = self
                 .resources

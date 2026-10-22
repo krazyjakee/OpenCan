@@ -23,6 +23,14 @@ pub(in crate::hotseat_match) fn actor_413(
     mut caption: impl FnMut(&MatchControls, TurnActivationNotice) -> Result<(), MovementSessionError>,
 ) -> Result<TurnActivationNotice, MovementSessionError> {
     let body = services.actor(slot)?.words().body.contact.landing;
+    //A turn that ended by a hit or knock-back (or a tool Skip) never reached
+    //the owner's416, which restores the label its own input hid. Only the
+    //worm activated here may keep its label hidden.
+    for (other, draw) in controls.actor_draw.iter_mut().enumerate() {
+        if other != slot && draw.target_label_308 == 0 {
+            draw.retire();
+        }
+    }
     controls.actor_draw[slot].activate();
     *focus_marker = w2_sim::animal_weapons::animal_phase_marker(body.position);
     let cells = &mut controls.animal_actor[slot];

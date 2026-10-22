@@ -7,7 +7,39 @@ use w2_formats::game_weapon_dispatch::GameWeaponId;
 use w2_sim::hotseat_match::TurnPhase;
 
 fn runtime(root: &str) -> NormalHotseatRuntime {
-    let source = NativeDirectory::open(root).unwrap();
+    runtime_from(&NativeDirectory::open(root).unwrap())
+}
+
+/// The install's `land.dat` is a cavern (scalar 1), where every strike is
+/// refused; serve it with the open-border scalar instead.
+struct OpenLandscape(NativeDirectory);
+impl w2_assets::AssetSource for OpenLandscape {
+    fn read(&self, path: &str) -> Result<w2_assets::AssetData, w2_assets::AssetError> {
+        let mut data = self.0.read(path)?;
+        if path == "Data/land.dat" {
+            data.bytes[16..20].copy_from_slice(&0_u32.to_le_bytes());
+        }
+        Ok(data)
+    }
+}
+
+fn runtime_from(source: &dyn w2_assets::AssetSource) -> NormalHotseatRuntime {
+    runtime_with(source, SupportedMatchOptions::preview_rules(100).unwrap())
+}
+
+fn runtime_with(
+    source: &dyn w2_assets::AssetSource,
+    options: w2_formats::option_rules::ImportedOptions,
+) -> NormalHotseatRuntime {
+    let weapons = source.read("Weapons/Worms.wep").unwrap().bytes;
+    runtime_with_weapons(source, options, &weapons)
+}
+
+fn runtime_with_weapons(
+    source: &dyn w2_assets::AssetSource,
+    options: w2_formats::option_rules::ImportedOptions,
+    weapons: &[u8],
+) -> NormalHotseatRuntime {
     let files = super::files();
     let file = |name: &str| {
         files
@@ -26,12 +58,8 @@ fn runtime(root: &str) -> NormalHotseatRuntime {
             [0, 1, -1, -1, -1, -1],
         )
         .unwrap();
-    shell
-        .import_options(SupportedMatchOptions::preview_rules(100).unwrap())
-        .unwrap();
-    shell
-        .import_weapons(&std::fs::read(format!("{root}/Weapons/Worms.wep")).unwrap())
-        .unwrap();
+    shell.import_options(options).unwrap();
+    shell.import_weapons(weapons).unwrap();
     shell.edit_seed("123").unwrap();
     let setup = crate::network_lobby::NetworkSetup::from_host_with_terrain(
         &shell,
@@ -46,12 +74,16 @@ fn runtime(root: &str) -> NormalHotseatRuntime {
             landscape_path: "Data/land.dat".into(),
             sprite_archive_path: "Data/Gfx/Gfx.dir".into(),
         },
-        &source,
+        source,
         0,
         None,
     )
     .unwrap();
-    NormalHotseatRuntime::new(setup.prepare_start(&source).unwrap()).unwrap()
+    let start = setup.prepare_start(source).unwrap();
+    let origin = crate::action_replay::capture_origin(&start);
+    let mut runtime = NormalHotseatRuntime::new(start).unwrap();
+    runtime.action_replay_origin = Some(origin);
+    runtime
 }
 
 fn state(runtime: &NormalHotseatRuntime) -> String {
@@ -185,4 +217,433 @@ fn selecting_the_rope_from_an_aiming_pose_keeps_the_match_running() {
         .unwrap();
     runtime.advance_test_ticks(50).unwrap();
     assert_eq!(runtime.core().turn.phase, TurnPhase::Active);
+}
+
+/// After the radio call (wairlnk/wairtlk) the worm returns to idle through
+/// its wairbak follow-through instead of keeping the talking sprite.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn air_strike_caller_returns_to_its_idle_pose() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let mut runtime = runtime_from(&OpenLandscape(NativeDirectory::open(&root).unwrap()));
+    // Skip turns until the scheme's Air Strike delay has ended.
+    let slot = (0..40)
+        .find_map(|_| {
+            let owner = settle_turn(&mut runtime);
+            if runtime
+                .action(HotseatAction::SelectWeapon(GameWeaponId::new(21).unwrap()))
+                .is_ok()
+            {
+                return Some(crate::hotseat_match::controls::physical_slot(owner));
+            }
+            runtime.action(HotseatAction::Skip).unwrap();
+            runtime.advance_test_ticks(1).unwrap();
+            None
+        })
+        .expect("the Air Strike delay never ended");
+    runtime.advance_test_ticks(5).unwrap();
+    let target = (0..runtime.core().movement().actors().len())
+        .filter(|&other| other != slot)
+        .find_map(|other| runtime.core().movement().actors()[other])
+        .unwrap()
+        .words()
+        .body
+        .contact
+        .landing
+        .position;
+    let request = runtime.clicked_target_request(target).unwrap();
+    runtime.action_clicked_target_request(request).unwrap();
+    runtime
+        .action(HotseatAction::SetStrikeDirection(1))
+        .unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    runtime.action(HotseatAction::BeginCharge).unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    runtime.action(HotseatAction::ReleaseFire).unwrap();
+    let mut log = Vec::new();
+    let mut followed = false;
+    for tick in 0..1500 {
+        runtime.advance_test_ticks(1).unwrap();
+        let Some(worm) = runtime.core().movement().actors()[slot] else {
+            break;
+        };
+        let words = worm.words();
+        let resource = words.provider.current.resource_8;
+        let line = format!(
+            "mode={:#x} resource={resource:#x}",
+            words.body.contact.landing.entry.word_8c
+        );
+        if log.last().is_none_or(|(_, last)| *last != line) {
+            log.push((tick, line));
+        }
+        followed |= resource == 0x132;
+        if followed && !(0x12c..=0x134).contains(&resource) {
+            return;
+        }
+    }
+    panic!(
+        "the caller never left its air strike pose through wairbak:\n{}",
+        log.iter()
+            .map(|(tick, line)| format!("{tick}: {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// The aimed weapon sprite's frame (provider phase) follows the crosshair's
+/// aim word whether the aim changed during the draw animation or the weapon
+/// was switched while aiming.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn the_aimed_weapon_follows_the_crosshair() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let mut runtime = runtime(&root);
+    let owner = settle_turn(&mut runtime);
+    let slot = crate::hotseat_match::controls::physical_slot(owner);
+    let drawn = |runtime: &NormalHotseatRuntime| {
+        let actor = runtime.core().movement().actors()[slot].unwrap();
+        let provider = actor.words().provider.current;
+        (
+            provider.resource_8,
+            provider.phase_c as i32,
+            runtime.core().controls.shooting[slot].aim,
+        )
+    };
+    runtime
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(1).unwrap()))
+        .unwrap();
+    runtime.advance_test_ticks(5).unwrap();
+    // Aim up from idle: the first press draws the bazooka, and the rest
+    // land while its draw animation is still playing.
+    for _ in 0..4 {
+        runtime.action(HotseatAction::AimUp).unwrap();
+        runtime.advance_test_ticks(1).unwrap();
+    }
+    runtime.advance_test_ticks(60).unwrap();
+    let (resource, phase, aim) = drawn(&runtime);
+    assert_eq!(resource, 0x15c, "the bazooka aim pose is current");
+    assert_ne!(aim, 0x8000, "the crosshair left the horizontal");
+    assert_eq!(phase, aim, "aim pose after the draw animation");
+    // Switching weapon while aiming keeps the same crosshair.
+    runtime
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(5).unwrap()))
+        .unwrap();
+    runtime.advance_test_ticks(60).unwrap();
+    let (resource, phase, aim) = drawn(&runtime);
+    assert_eq!(resource, 0x8d, "the grenade aim pose is current");
+    assert_eq!(phase, aim, "aim pose after a weapon switch");
+}
+
+/// Opening the last action's replay after several full turns prepares within
+/// a bounded time, independent of how long the match has run.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn action_replay_preparation_after_long_turns() {
+    use crate::action_replay::{ActionReplayRuntime, ReplayCommand};
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let turns: usize = std::env::var("W2_REPLAY_TURNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        // 16 full turns once overflowed the 512 MiB replay recording.
+        .unwrap_or(16);
+    let mut replay = ActionReplayRuntime::new(runtime(&root));
+    let started = std::time::Instant::now();
+    // Let each turn run out its own timer, as a slow player would.
+    for _ in 0..turns {
+        let owner = loop {
+            replay.advance_test_ticks(1).unwrap();
+            let core = replay.live_core();
+            if core.turn.phase == TurnPhase::Active {
+                break core.turn.active.unwrap();
+            }
+        };
+        while replay.live_core().turn.active == Some(owner)
+            && replay.live_core().turn.phase == TurnPhase::Active
+        {
+            replay.advance_test_ticks(50).unwrap();
+        }
+    }
+    loop {
+        replay.advance_test_ticks(1).unwrap();
+        if replay.live_core().turn.phase == TurnPhase::Active {
+            break;
+        }
+    }
+    let ticks = replay.live_core().movement().next_tick().0;
+    eprintln!(
+        "{turns} turns, {ticks} ticks simulated in {:?}",
+        started.elapsed()
+    );
+    replay
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(1).unwrap()))
+        .unwrap();
+    replay.advance_test_ticks(5).unwrap();
+    replay.action(HotseatAction::BeginCharge).unwrap();
+    replay.advance_test_ticks(10).unwrap();
+    replay.action(HotseatAction::ReleaseFire).unwrap();
+    for _ in 0..3000 {
+        replay.advance_test_ticks(1).unwrap();
+        if replay.action_replay_status().unwrap().available {
+            break;
+        }
+    }
+    assert!(
+        replay.action_replay_status().unwrap().available,
+        "no clip: {:?} phase={:?}",
+        replay.action_replay_status().unwrap(),
+        replay.live_core().turn.phase
+    );
+    let ctx = w2_ui::Context::default();
+    let opened = std::time::Instant::now();
+    replay.action_replay_command(ReplayCommand::View).unwrap();
+    while replay.action_replay_status().unwrap().preparing {
+        assert!(
+            opened.elapsed().as_secs() < 300,
+            "preparation never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        replay.logic(&ctx);
+    }
+    let status = replay.action_replay_status().unwrap();
+    eprintln!(
+        "replay prepared in {:?} (viewing={} message={:?})",
+        opened.elapsed(),
+        status.viewing,
+        status.message
+    );
+    assert!(status.viewing, "{}", status.message);
+    assert!(
+        opened.elapsed() < std::time::Duration::from_secs(5),
+        "replay preparation took {:?}",
+        opened.elapsed()
+    );
+}
+
+/// The worm that just played gets its name/health label back during the
+/// next team's turn, however its own turn ended.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn the_previous_worm_keeps_its_label_on_the_next_turn() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    for ending in ["skip", "fire", "timeout"] {
+        let mut runtime = runtime(&root);
+        let owner = settle_turn(&mut runtime);
+        let slot = crate::hotseat_match::controls::physical_slot(owner);
+        runtime
+            .action(HotseatAction::SelectWeapon(GameWeaponId::new(1).unwrap()))
+            .unwrap();
+        runtime.advance_test_ticks(2).unwrap();
+        runtime.action(HotseatAction::AimUp).unwrap();
+        runtime.advance_test_ticks(2).unwrap();
+        let draw = |runtime: &NormalHotseatRuntime| runtime.core().controls.actor_draw[slot];
+        assert_eq!(draw(&runtime).target_label_308, 0, "input hides the label");
+        match ending {
+            "skip" => runtime.action(HotseatAction::Skip).unwrap(),
+            "fire" => {
+                runtime.action(HotseatAction::BeginCharge).unwrap();
+                runtime.advance_test_ticks(10).unwrap();
+                runtime.action(HotseatAction::ReleaseFire).unwrap();
+            }
+            _ => {}
+        }
+        let mut next = None;
+        for _ in 0..6000 {
+            runtime.advance_test_ticks(1).unwrap();
+            let turn = &runtime.core().turn;
+            if turn.phase == TurnPhase::Active && turn.active.is_some_and(|active| active != owner)
+            {
+                next = turn.active;
+                break;
+            }
+        }
+        assert!(
+            next.is_some(),
+            "{ending}: no next turn: {}",
+            state(&runtime)
+        );
+        runtime.advance_test_ticks(100).unwrap();
+        let draw = draw(&runtime);
+        assert_eq!(
+            (draw.target_label_308, draw.label_304),
+            (0x10000, 0x10000),
+            "{ending}: previous worm's label after the next turn began"
+        );
+    }
+}
+
+/// While a Teleport materialises at its destination the camera spotlight is
+/// that destination, and it ends with the Teleport.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn the_camera_spotlights_a_teleport_destination() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let mut runtime = runtime(&root);
+    let owner = settle_turn(&mut runtime);
+    let slot = crate::hotseat_match::controls::physical_slot(owner);
+    let start = runtime.core().movement().actors()[slot]
+        .unwrap()
+        .words()
+        .body
+        .contact
+        .landing
+        .position;
+    runtime
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(32).unwrap()))
+        .unwrap();
+    runtime.advance_test_ticks(5).unwrap();
+    // Search for an accepted destination well away from the worm.
+    let target = (1..30)
+        .flat_map(|step| [-1, 1].map(|side| (step, side)))
+        .find_map(|(step, side)| {
+            let point = w2_sim::ground_step::GroundPosition::new(
+                start.x.wrapping_add(side * step * (40 << 16)),
+                start.y.wrapping_sub(60 << 16),
+            );
+            let request = runtime.clicked_target_request(point).ok()?;
+            runtime.action_clicked_target_request(request).ok()?;
+            Some(point)
+        })
+        .expect("a Teleport destination");
+    runtime.advance_test_ticks(1).unwrap();
+    runtime.action(HotseatAction::BeginCharge).unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    runtime.action(HotseatAction::ReleaseFire).unwrap();
+    let mut seen = false;
+    for _ in 0..400 {
+        runtime.advance_test_ticks(1).unwrap();
+        let core = runtime.core();
+        let actor = core.movement().actors()[slot].unwrap();
+        let words = actor.words();
+        let spotlight = core.camera_spotlight();
+        if words.body.contact.landing.entry.word_8c == 0x6f
+            && core.controls.mobility[slot].teleport.clock_180 >= 0x8000
+        {
+            let position = words.body.contact.landing.position;
+            assert_eq!(spotlight[0], 1);
+            assert_eq!(
+                [spotlight[1] as i32, spotlight[2] as i32],
+                [position.x, position.y]
+            );
+            assert!((position.x - start.x).abs() > 20 << 16, "the worm moved");
+            seen = true;
+        } else if seen {
+            assert_eq!(spotlight[0], 0, "the spotlight ends with the Teleport");
+            let _ = target;
+            return;
+        }
+    }
+    panic!(
+        "the Teleport never materialised (seen={seen}): {}",
+        state(&runtime)
+    );
+}
+
+/// A crate parachuting in is the camera spotlight until it lands.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn the_camera_spotlights_a_crate_delivery() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    // The frontend defaults drop crates; the preview rules turn them off.
+    let mut runtime = runtime_with(
+        &NativeDirectory::open(&root).unwrap(),
+        w2_formats::option_rules::ImportedOptions::frontend_defaults().unwrap(),
+    );
+    for _ in 0..60 {
+        let owner = settle_turn(&mut runtime);
+        runtime.action(HotseatAction::Skip).unwrap();
+        for _ in 0..2000 {
+            runtime.advance_test_ticks(1).unwrap();
+            let core = runtime.core();
+            let falling: Vec<_> = core
+                .projectiles()
+                .iter()
+                .flatten()
+                .filter(|entry| {
+                    matches!(
+                        entry.world,
+                        Some(crate::hotseat_match::engine::world_objects::WorldObjectState::Crate(state))
+                            if state.mode == 0x65
+                    ) && !entry.body.removed
+                })
+                .map(|entry| entry.body.position)
+                .collect();
+            if let [crate_position] = falling[..] {
+                let spotlight = core.camera_spotlight();
+                assert_eq!(spotlight[0], 1);
+                assert_eq!(
+                    [spotlight[1] as i32, spotlight[2] as i32],
+                    [crate_position.x, crate_position.y]
+                );
+                return;
+            }
+            if core.turn.phase == TurnPhase::Active && core.turn.active != Some(owner) {
+                break;
+            }
+        }
+    }
+    panic!("no crate was delivered in 60 turns");
+}
+
+/// A Petrol Bomb leaves its thrower and bursts into fire where it lands,
+/// instead of detonating on the worm that throws it.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_petrol_bomb_is_thrown_clear_of_its_thrower() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = NativeDirectory::open(&root).unwrap();
+    let mut scheme = w2_formats::weapon_scheme::OwnedWeaponScheme::parse(
+        &w2_assets::AssetSource::read(&source, "Weapons/Worms.wep")
+            .unwrap()
+            .bytes,
+    )
+    .unwrap();
+    use w2_formats::weapon_scheme::{WeaponControlField, weapon_controls};
+    let word = |field| weapon_controls().find(|c| c.field == field).unwrap().word;
+    let row = GameWeaponId::new(37).unwrap().metadata().wep_row().unwrap();
+    scheme.set_word(row, word(WeaponControlField::InitialStock), 3);
+    scheme.set_word(row, word(WeaponControlField::WeaponDelay), 0);
+    let mut runtime = runtime_with_weapons(
+        &source,
+        SupportedMatchOptions::preview_rules(100).unwrap(),
+        scheme.raw_bytes(),
+    );
+    let owner = settle_turn(&mut runtime);
+    let slot = crate::hotseat_match::controls::physical_slot(owner);
+    let thrower = runtime.core().movement().actors()[slot]
+        .unwrap()
+        .words()
+        .body
+        .contact
+        .landing
+        .position;
+    runtime
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(37).unwrap()))
+        .unwrap();
+    runtime.advance_test_ticks(5).unwrap();
+    runtime.action(HotseatAction::BeginCharge).unwrap();
+    runtime.advance_test_ticks(20).unwrap();
+    runtime.action(HotseatAction::ReleaseFire).unwrap();
+    let mut flight = 0;
+    for _ in 0..600 {
+        runtime.advance_test_ticks(1).unwrap();
+        let core = runtime.core();
+        let flying = core.projectiles().iter().flatten().any(|entry| {
+            entry.flame.is_none() && entry.fire_spark.is_none() && entry.common_debris.is_none()
+        });
+        if let Some(flame) = core
+            .projectiles()
+            .iter()
+            .flatten()
+            .find_map(|entry| entry.flame)
+        {
+            assert!(flight >= 3, "the bomb burst after {flight} ticks of flight");
+            assert!(
+                (flame.position.x - thrower.x).abs() > 16 << 16,
+                "the fire started on the thrower"
+            );
+            return;
+        }
+        flight += usize::from(flying);
+    }
+    panic!("the Petrol Bomb never burst: {}", state(&runtime));
 }

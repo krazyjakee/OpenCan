@@ -75,6 +75,14 @@ impl<'a, const N: usize> MatchContacts<'a, N> {
         Ok(())
     }
 
+    /// Leave one actor out of later queries until the next `prepare` or
+    /// footprint change, as a baseline overlap is left out of a visit.
+    pub fn exclude(&mut self, slot: usize) {
+        if let Some(excluded) = self.excluded.get_mut(slot) {
+            *excluded = true;
+        }
+    }
+
     fn overlaps_actor(&self, position: GroundPosition, actor: CollisionActor) -> bool {
         let actor_x = (actor.position.x >> 16).wrapping_add(self.worm_offset.0);
         let actor_y = (actor.position.y >> 16).wrapping_add(self.worm_offset.1);

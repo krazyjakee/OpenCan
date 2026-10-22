@@ -117,6 +117,17 @@ pub(super) fn launch_into(
             .set_projectile(holder.mask(), holder.offset)
             .map_err(|error| format!("Strike constructor footprint is unavailable: {error:?}"))?;
     }
+    //Not reconstructed from the original: a body thrown from its thrower's
+    //own position (kind2: the Petrol Bomb) must leave that worm, as the
+    //in-flight baseline lets a grenade leave it, rather than detonating on it.
+    if let Some(source) = request_journal::MatchRequestJournal::source_actor(&packet)
+        && actors
+            .get(source)
+            .and_then(Option::as_ref)
+            .is_some_and(|actor| actor.words().body.contact.landing.position == body.position)
+    {
+        collision.exclude(source);
+    }
     if collision
         .query(&body, body.position)
         .expect("infallible checked contacts")

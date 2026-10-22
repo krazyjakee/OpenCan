@@ -53,6 +53,15 @@ fn music_path(pattern: &str, track: u8) -> Result<w2_assets::AssetPath, String> 
     w2_assets::AssetPath::parse(&path).map_err(|error| format!("Invalid music file path: {error}."))
 }
 
+///Not original: a battle never opens on the track the menu was just playing,
+///so the menu music cannot seem to carry on into the game.
+fn open_away_from(tracks: &mut [u8], menu: u8) {
+    if tracks.len() > 1 && tracks[0] == menu {
+        let last = tracks.len() - 1;
+        tracks.swap(0, last);
+    }
+}
+
 #[derive(Default)]
 pub(in crate::desktop) struct CdSettings {
     titles: Vec<String>,
@@ -90,9 +99,13 @@ impl CdSettings {
                     )
                 }
             }
-        } else {
-            self.message =
-                "Choose Default to begin a CD order, then Apply to retain it.".to_owned();
+        } else if self.defaults().is_ok()
+            && let Some(editor) = &mut self.editor
+        {
+            // Not original: with no saved order, battles still get music. The
+            // Default order applies for this run; only a change is saved.
+            self.saved = Some(editor.save_words());
+            self.message = "Battles play every track until you choose your own.".to_owned();
         }
     }
     pub(super) fn status(&self) -> &str {
@@ -366,10 +379,11 @@ impl DesktopShell {
         };
         let previous = self.frontend_random_snapshot();
         let mut next = previous;
-        let tracks = crate::frontend_cd::game_playlist(&words, &mut next);
+        let mut tracks = crate::frontend_cd::game_playlist(&words, &mut next);
         if !self.commit_frontend_random(previous, next) {
             return Err("the frontend random owner changed during Start.".to_owned());
         }
+        open_away_from(&mut tracks, crate::desktop::menu::MENU_TRACK);
         if tracks.is_empty() {
             return Ok(None);
         }
@@ -536,5 +550,46 @@ impl DesktopShell {
         if let Err(error) = result {
             self.menu_panel.settings.cd.message = error;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fresh_install_plays_every_title_in_disc_order() {
+        let mut cd = CdSettings::default();
+        cd.install_titles(Some((0..7).map(|title| format!("Title {title}")).collect()));
+        let words = cd.applied_order().expect("a default battle order");
+        for (index, word) in words[..7].iter().enumerate() {
+            assert_eq!(*word, index as u32 | 0x8000_0000);
+        }
+        assert_eq!(words[7..], [0, 0]);
+    }
+
+    #[test]
+    fn a_saved_order_is_kept_and_missing_titles_give_no_default() {
+        let mut cd = CdSettings::default();
+        let saved = [0x8000_0002, 1, 0x8000_0000, 0, 0, 0, 0, 0, 0];
+        cd.saved = Some(saved);
+        cd.install_titles(Some(vec!["A".into(), "B".into(), "C".into()]));
+        assert_eq!(cd.applied_order(), Some(saved));
+        let mut cd = CdSettings::default();
+        cd.install_titles(None);
+        assert_eq!(cd.applied_order(), None);
+    }
+
+    #[test]
+    fn a_battle_does_not_open_on_the_menu_track() {
+        let mut tracks = [3, 5, 9, 4];
+        open_away_from(&mut tracks, 3);
+        assert_eq!(tracks, [4, 5, 9, 3]);
+        let mut tracks = [5, 3];
+        open_away_from(&mut tracks, 3);
+        assert_eq!(tracks, [5, 3]);
+        let mut only = [3];
+        open_away_from(&mut only, 3);
+        assert_eq!(only, [3]);
     }
 }

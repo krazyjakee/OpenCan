@@ -133,9 +133,7 @@ impl GameplayNotice {
                             .map_or_else(|| format!("weapon selector {physical}"), str::to_owned);
                             format!("weapon crate; {name}; quantity {quantity}")
                         }
-                        CratePickupNotice::Sentinel => {
-                            "special crate; original announcement is unavailable".to_owned()
-                        }
+                        CratePickupNotice::Sentinel => "special crate".to_owned(),
                     };
                 format!("Team {team} worm {worm} collected {contents}")
             }

@@ -307,3 +307,34 @@ fn raised_shared_budget_remains_a_hard_bound_before_allocation() {
     ));
     assert_accounting(&writer);
 }
+
+#[test]
+fn pruned_snapshots_keep_the_one_at_or_before_the_tick_and_exact_accounting() {
+    let mut writer = LogWriter::new(header(), Limits::default()).unwrap();
+    writer.push_command(command(1)).unwrap();
+    for tick in [0, 50, 100, 150] {
+        writer
+            .push_snapshot(Snapshot {
+                tick,
+                payload: alloc::vec![tick as u8; 64 + tick as usize],
+            })
+            .unwrap();
+    }
+    writer.retain_snapshots_from(10);
+    assert_eq!(writer.log().snapshots().len(), 4);
+    writer.retain_snapshots_from(120);
+    let ticks: Vec<_> = writer.log().snapshots().iter().map(|s| s.tick).collect();
+    assert_eq!(ticks, [100, 150]);
+    assert_eq!(writer.log().commands().len(), 1);
+    assert_accounting(&writer);
+    writer.retain_snapshots_from(1000);
+    assert_eq!(writer.log().snapshots().len(), 1);
+    assert_accounting(&writer);
+    writer
+        .push_snapshot(Snapshot {
+            tick: 200,
+            payload: alloc::vec![1; 8],
+        })
+        .unwrap();
+    assert_accounting(&writer);
+}

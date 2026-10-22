@@ -598,6 +598,20 @@ impl LogWriter {
         self.encoded_bytes = encoded_bytes;
         Ok(())
     }
+    /// Drop snapshots that no later reader can start from: keep the last one
+    /// at or before `tick` and every later one. Commands are always kept, so
+    /// the log still replays from its header; only its checks get sparser.
+    pub fn retain_snapshots_from(&mut self, tick: u64) {
+        let keep_from = self
+            .log
+            .snapshots
+            .partition_point(|snapshot| snapshot.tick <= tick)
+            .saturating_sub(1);
+        for removed in self.log.snapshots.drain(..keep_from) {
+            self.encoded_bytes -= 12 + removed.payload.len();
+            self.snapshot_payload_capacity -= removed.payload.capacity();
+        }
+    }
     pub fn log(&self) -> &ReplayLog {
         &self.log
     }

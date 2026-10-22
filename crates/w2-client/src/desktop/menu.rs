@@ -39,7 +39,7 @@ mod workshop;
 use focus::{Device, Nav};
 
 /// The menu plays this music track while it is open.
-const MENU_TRACK: u8 = 3;
+pub(in crate::desktop) const MENU_TRACK: u8 = 3;
 use widgets::{Action, Anim, Cue, Kit, Toast};
 
 /// A modern menu screen. Depth 0 screens show the battlefield clearly;

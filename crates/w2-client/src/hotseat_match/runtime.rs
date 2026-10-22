@@ -999,6 +999,10 @@ impl NormalHotseatRuntime {
                 .capture_action_replay_anchor()
                 .ok()
                 .map(std::sync::Arc::new);
+            if let (Some(anchor), Some(recording)) = (&self.turn_replay_anchor, &mut self.recording)
+            {
+                recording.forget_checkpoints_before(anchor.tick());
+            }
         }
         if let Some(projection) = &self.audio_projection {
             let entity_sources: Vec<_> = self

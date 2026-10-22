@@ -18,6 +18,9 @@ pub(in crate::hotseat_match) struct Caption {
     ///Frozen41a540 operands, formatted only for the permitted local view.
     ///Text captions never carry this payload; no private formatted stock leaks.
     pub(in crate::hotseat_match) actor_status: Option<(u32, ActorStatus)>,
+    ///4151a0 posts a weapon or special crate's text only where45bd70 shows
+    ///that team's stock. Every peer keeps the caption; each view gates it.
+    pub(in crate::hotseat_match) private_to: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,7 +52,16 @@ impl CaptionRing {
         (self.write_124 + CAPTION_SLOTS - self.read_128) % CAPTION_SLOTS
     }
 
-    fn enqueue_42d(&mut self, selector: u32, mut text: &[u8]) -> bool {
+    fn enqueue_42d(&mut self, selector: u32, text: &[u8]) -> bool {
+        self.enqueue_private_42d(selector, text, None)
+    }
+
+    fn enqueue_private_42d(
+        &mut self,
+        selector: u32,
+        mut text: &[u8],
+        private_to: Option<u32>,
+    ) -> bool {
         let flush = text.first() == Some(&b'!');
         if flush {
             text = &text[1..];
@@ -66,6 +78,7 @@ impl CaptionRing {
                 selector,
                 text: copied,
                 actor_status: None,
+                private_to,
             },
             flush,
         )
@@ -249,6 +262,7 @@ impl RootHud {
                 selector,
                 text,
                 actor_status,
+                private_to,
             }) = slot
             {
                 words.extend([1, *selector]);
@@ -274,9 +288,10 @@ impl RootHud {
                 } else {
                     words.extend([0; 10]);
                 }
+                words.push(private_to.unwrap_or(0));
             } else {
                 words.push(0);
-                words.extend([0; 32]);
+                words.extend([0; 33]);
             }
         }
         words
@@ -284,6 +299,17 @@ impl RootHud {
 
     pub(in crate::hotseat_match) fn caption_42d(&mut self, selector: u32, text: &[u8]) -> bool {
         self.caption.enqueue_42d(selector, text)
+    }
+
+    ///4151a0's45cf70 crate text, in the collecting team's selector.
+    pub(in crate::hotseat_match) fn pickup_42d(
+        &mut self,
+        team: u32,
+        text: &[u8],
+        private: bool,
+    ) -> bool {
+        self.caption
+            .enqueue_private_42d(team.wrapping_add(0x10), text, private.then_some(team))
     }
 
     ///41a540 uses exactly the same42d ring and selector23 as text captions.
@@ -300,6 +326,7 @@ impl RootHud {
                 selector: 23,
                 text: [0; CAPTION_BYTES + 1],
                 actor_status: Some((team, status)),
+                private_to: None,
             },
             flush,
         )
@@ -488,3 +515,24 @@ impl RootHud {
 }
 
 mod captions;
+
+#[cfg(test)]
+mod pickup_tests {
+    use super::*;
+
+    #[test]
+    fn a_pickup_caption_uses_the_team_selector_and_keeps_its_privacy() {
+        let mut hud = RootHud::new(2).unwrap();
+        let before = hud.canonical_words();
+        assert!(hud.pickup_42d(2, b"1x Bazooka", true));
+        let (_, _, caption) = hud.caption_presentation().unwrap();
+        assert_eq!(caption.selector, 0x12);
+        assert_eq!(&caption.text[..10], b"1x Bazooka");
+        assert_eq!(caption.private_to, Some(2));
+        assert_ne!(hud.canonical_words(), before);
+        let mut hud = RootHud::new(2).unwrap();
+        assert!(hud.pickup_42d(1, b"+25", false));
+        assert_eq!(hud.caption_presentation().unwrap().2.private_to, None);
+        assert_eq!(hud.canonical_words().len(), before.len());
+    }
+}
