@@ -264,6 +264,7 @@ impl DesktopShell {
         let mut y = inner.top();
         let mut focused = None;
         let mut edit = None;
+        let mut remove = None;
         for (slot, (team, worms)) in roster.iter().enumerate() {
             let r = Rect::from_min_size(
                 pos2(inner.left() + 0.3 * rem, y),
@@ -294,14 +295,56 @@ impl DesktopShell {
                 edit = Some(team.index);
             }
             let pop = kit.anim.focus(id, state.focused);
-            self.play_team_row(
-                kit,
-                theme::scaled(r, 1.0 + 0.03 * pop),
-                slot,
-                team,
-                *worms,
-                state.focused,
+            let shown = theme::scaled(r, 1.0 + 0.03 * pop);
+            self.play_team_row(kit, shown, slot, team, *worms, state.focused);
+            // A remove badge on the row's corner (X does the same from the row).
+            let badge_id = id.with("remove");
+            let badge = Rect::from_center_size(
+                pos2(shown.right() - 0.15 * rem, shown.top() + 0.15 * rem),
+                vec2(1.5 * rem, 1.5 * rem),
             );
+            let badge_state = kit.item(badge_id, badge, Kind::Button, !busy);
+            kit.describe(
+                badge_id,
+                badge,
+                ui::WidgetType::Button,
+                &format!("Remove {}", team.name),
+                !busy,
+            );
+            let hot = badge_state.focused || badge_state.hovered;
+            let grow = kit.anim.focus(badge_id, hot);
+            let painter = kit.painter();
+            let centre = badge.center();
+            let radius = 0.6 * rem * (1.0 + 0.15 * grow);
+            painter.circle_filled(centre + vec2(0.0, 0.12 * rem), radius, theme::CRIMSON_LIP);
+            painter.circle_filled(
+                centre,
+                radius,
+                if hot {
+                    theme::CRIMSON
+                } else {
+                    theme::CRIMSON_DEEP
+                },
+            );
+            if hot {
+                painter.circle_stroke(centre, radius + 1.5, ui::Stroke::new(2.0, theme::GOLD));
+            }
+            let arm = radius * 0.42;
+            for (a, b) in [
+                (vec2(-arm, -arm), vec2(arm, arm)),
+                (vec2(-arm, arm), vec2(arm, -arm)),
+            ] {
+                painter.line_segment(
+                    [centre + a, centre + b],
+                    ui::Stroke::new(0.18 * rem, theme::WHITE),
+                );
+            }
+            if badge_state.activated {
+                remove = Some(team.index);
+                if edit == Some(team.index) {
+                    edit = None;
+                }
+            }
         }
         let add = Rect::from_min_size(
             pos2(inner.left() + 0.3 * rem, y + 0.15 * rem),
@@ -375,6 +418,9 @@ impl DesktopShell {
                 kit.cue(Cue::Denied);
             }
             kit.toast("Six teams max", "Remove a team first");
+        }
+        if let Some(index) = remove {
+            self.play_remove_team(kit, index);
         }
         if let Some(index) = edit {
             // The original Setup edits a team in its team details page.
