@@ -47,10 +47,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The client links ALSA (rodio) and udev (gilrs). The w2-ui text tests
-      # measure real DejaVu glyphs, which the runner image lacks.
+      # measure real DejaVu glyphs, which the runner image lacks. Runner
+      # containers persist between jobs, so first finish any install a
+      # cancelled job interrupted.
       - run: >-
-          sudo apt-get update && sudo apt-get install -y build-essential libasound2-dev libudev-dev
-          pkg-config fonts-dejavu-core fonts-dejavu-extra
+          sudo DEBIAN_FRONTEND=noninteractive dpkg --configure -a &&
+          sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential
+          libasound2-dev libudev-dev pkg-config fonts-dejavu-core fonts-dejavu-extra
       # The runner image has no Rust; install rustup into the cached CARGO_HOME.
       # Docker creates the cache volumes root-owned, and jobs run as `runner`.
       - name: Install rustup
