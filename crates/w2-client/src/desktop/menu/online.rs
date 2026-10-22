@@ -4,8 +4,8 @@
 //! before a match: choosing, hosting or joining a game, rooms in the Internet
 //! lobby, and the game lobby itself. Every control calls the multiplayer
 //! state machine (`multiplayer::modern`), so connections, listings, rooms and
-//! the lobby are the same as the original pages'. The running match and the
-//! between-rounds page stay with the original screens.
+//! the lobby are the same as the original pages'. The running match keeps
+//! its own screen; the between-rounds page is the Results screen's.
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -202,8 +202,8 @@ impl DesktopShell {
 
 impl DesktopShell {
     /// Whether the modern Online screen draws the current multiplayer phase:
-    /// the menu, the lobby and the start barrier. The match and the
-    /// between-rounds page keep the original screens.
+    /// the menu, the lobby and the start barrier. The between-rounds page
+    /// belongs to Results (results.rs).
     pub(super) fn menu_online_owns(&self) -> bool {
         matches!(
             self.mp_phase(),

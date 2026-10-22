@@ -36,7 +36,8 @@ pub(crate) use replay_overlay::{ReplayOverlay, ReplaySubmission};
 pub(crate) use resources::MatchUiArt;
 pub(super) use results::{
     BetweenRoundView, ResultsCommand, ResultsOwner, ResultsRequest, ResultsView,
-    finish_results_request, results_controls, results_details, take_between_round_cue,
+    finish_results_request, rematch_seed, request_results, results_controls, results_details,
+    results_progress, take_between_round_cue,
 };
 pub(super) use weapons::{
     weapon_palette, weapon_palette_at, weapon_palette_diagnostic, weapon_palette_panel_at,

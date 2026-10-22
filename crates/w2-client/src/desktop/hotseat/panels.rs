@@ -284,6 +284,10 @@ impl DesktopShell {
         let immersive = self.game_input.immersive && !self.game_input.controls_open && !is_results;
         ui.ctx()
             .data_mut(|data| data.insert_temp(ui::Id::new("immersive-match"), immersive));
+        // The modern menu draws Results while it is on (menu/results.rs).
+        if is_results && self.modern_menu(ui) {
+            return;
+        }
         if immersive && !faulted {
             self.immersive_hotseat_ui(ui, &hud);
             return;
@@ -419,46 +423,7 @@ impl DesktopShell {
                                 if let Some(active) = &self.hotseat.active { active.captions.draw(ui); }
                             });
                             if let Some(request) = request {
-                                // A late UI event cannot continue another terminal owner.
-                                if self.shell.app().session().map(FrozenSession::id)
-                                    != Some(request.owner.session)
-                                    || self
-                                        .hotseat
-                                        .active
-                                        .as_ref()
-                                        .and_then(|active| active.result.as_ref())
-                                        .map(|result| result.report)
-                                        != Some(request.owner.report)
-                                {
-                                    return;
-                                }
-                                match request.command {
-                                    crate::desktop::match_ui::ResultsCommand::Continue(choice) => {
-                                        let reuse = match choice {
-                                            RematchSeed::ReuseResolved => true,
-                                            RematchSeed::Explicit(seed) => {
-                                                self.hotseat.rematch_seed = seed.to_string();
-                                                false
-                                            }
-                                        };
-                                        let error = self.rematch_hotseat(reuse).err();
-                                        self.finish_or_defer_preparation_request(ui.ctx(), request, error.as_deref());
-                                        self.hotseat.message = error.unwrap_or_default();
-                                    }
-                                    crate::desktop::match_ui::ResultsCommand::ContinueOriginal => {
-                                        self.hotseat.rematch_seed.clear();
-                                        let error = self.rematch_hotseat(false).err();
-                                        self.finish_or_defer_preparation_request(ui.ctx(), request, error.as_deref());
-                                        self.hotseat.message = error.unwrap_or_default();
-                                    }
-                                    crate::desktop::match_ui::ResultsCommand::BackToSetup => {
-                                        if self.multiplayer.in_match() {
-                                            self.return_to_lobby();
-                                        } else {
-                                            self.back();
-                                        }
-                                    }
-                                }
+                                self.dispatch_results_request(ui.ctx(), request);
                             }
                         } else {
                 ui::ScrollArea::vertical()
@@ -797,6 +762,70 @@ impl DesktopShell {
                         }
             });
         });
+    }
+
+    /// Carry out a Results request through the existing rematch and Back
+    /// owners; the original report and the modern menu share this.
+    pub(in crate::desktop) fn dispatch_results_request(
+        &mut self,
+        ctx: &ui::Context,
+        request: crate::desktop::match_ui::ResultsRequest,
+    ) {
+        // A late UI event cannot continue another terminal owner.
+        if self.shell.app().session().map(FrozenSession::id) != Some(request.owner.session)
+            || self
+                .hotseat
+                .active
+                .as_ref()
+                .and_then(|active| active.result.as_ref())
+                .map(|result| result.report)
+                != Some(request.owner.report)
+        {
+            return;
+        }
+        match request.command {
+            crate::desktop::match_ui::ResultsCommand::Continue(choice) => {
+                let reuse = match choice {
+                    RematchSeed::ReuseResolved => true,
+                    RematchSeed::Explicit(seed) => {
+                        self.hotseat.rematch_seed = seed.to_string();
+                        false
+                    }
+                };
+                let error = self.rematch_hotseat(reuse).err();
+                self.finish_or_defer_preparation_request(ctx, request, error.as_deref());
+                self.hotseat.message = error.unwrap_or_default();
+            }
+            crate::desktop::match_ui::ResultsCommand::ContinueOriginal => {
+                self.hotseat.rematch_seed.clear();
+                let error = self.rematch_hotseat(false).err();
+                self.finish_or_defer_preparation_request(ctx, request, error.as_deref());
+                self.hotseat.message = error.unwrap_or_default();
+            }
+            crate::desktop::match_ui::ResultsCommand::BackToSetup => {
+                if self.multiplayer.in_match() {
+                    self.return_to_lobby();
+                } else {
+                    self.back();
+                }
+            }
+        }
+    }
+
+    /// The completed round Results shows, unless the match faulted.
+    pub(in crate::desktop) fn results_round(&self) -> Option<(&HotseatHud, &HotseatResult)> {
+        let active = self.hotseat.active.as_ref().filter(|active| !active.faulted)?;
+        Some((&active.hud, active.result.as_ref()?))
+    }
+
+    /// The rematch seed typed on Results, shared with the original report.
+    pub(in crate::desktop) fn results_seed(&mut self) -> &mut String {
+        &mut self.hotseat.rematch_seed
+    }
+
+    /// A new terminal asked Results for focus (once).
+    pub(in crate::desktop) fn take_results_focus(&mut self) -> bool {
+        std::mem::take(&mut self.hotseat.focus_results)
     }
 }
 

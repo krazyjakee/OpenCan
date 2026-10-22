@@ -2,9 +2,9 @@
 //! battlefield, driven alike by mouse, keyboard and controller.
 //!
 //! The menu keeps its own screen stack while the shell stays on Home, and
-//! takes over Setup as the Play screen. Screens not drawn here (match,
-//! results, editors still on the original canvas) keep their own views; when
-//! they return to Home the menu resumes where it was.
+//! takes over Setup as the Play screen. Screens not drawn here (the match,
+//! editors still on the original canvas) keep their own views; when they
+//! return to Home the menu resumes where it was.
 
 use std::collections::HashMap;
 
@@ -23,6 +23,7 @@ mod hub;
 mod missions;
 mod online;
 mod play;
+mod results;
 mod settings;
 mod synth;
 mod teams;
@@ -49,6 +50,8 @@ pub(super) enum Screen {
     Teams,
     Workshop,
     Settings,
+    /// After a battle: Results, a mission's result or between rounds.
+    Results,
 }
 
 impl Screen {
@@ -62,6 +65,7 @@ impl Screen {
             Self::Teams => "Teams",
             Self::Workshop => "Workshop",
             Self::Settings => "Settings",
+            Self::Results => "Results",
         }
     }
 
@@ -104,6 +108,7 @@ impl Screen {
                 (Action::Confirm, "Change"),
                 (Action::Back, "Back"),
             ],
+            Self::Results => &[(Action::Confirm, "Select"), (Action::Back, "Back")],
         }
     }
 }
@@ -182,6 +187,7 @@ pub(super) struct MenuUi {
     pub teams: teams::TeamsState,
     pub workshop: workshop::WorkshopState,
     pub settings: settings::SettingsState,
+    pub results: results::ResultsState,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,6 +251,7 @@ impl Default for MenuUi {
             teams: Default::default(),
             workshop: Default::default(),
             settings: Default::default(),
+            results: Default::default(),
         }
     }
 }
@@ -365,6 +372,8 @@ impl DesktopShell {
             View::Home if !self.frontend_document_open() => None,
             View::Setup if self.menu_play_owns() => Some(Screen::Play),
             View::Multiplayer if self.menu_online_owns() => Some(Screen::Online),
+            // Results and the network between-rounds lobby (results.rs).
+            View::Results | View::Multiplayer if self.menu_results_owns() => Some(Screen::Results),
             // Missions: the original page lives in the Play view (missions.rs).
             View::Play if self.menu_missions_owns() => Some(Screen::Missions),
             // Workshop: its editor modals draw over the shell's Library features.
@@ -380,7 +389,12 @@ impl DesktopShell {
             self.menu.entered = (ctx_time(ui), false);
             self.menu.core.nav.reset();
         }
-        if shell_screen.is_none() && matches!(self.menu.screen(), Screen::Play | Screen::Online) {
+        if shell_screen.is_none()
+            && matches!(
+                self.menu.screen(),
+                Screen::Play | Screen::Online | Screen::Results
+            )
+        {
             self.menu.stack = vec![Screen::Hub];
             self.menu.entered = (ctx_time(ui), true);
             self.menu.core.nav.reset();
@@ -405,7 +419,9 @@ impl DesktopShell {
             self.menu.apply_requests();
         }
 
+        // The match keeps the music channel through Results.
         if !self.menu.audio.music_on
+            && self.shell.view() != View::Results
             && let Ok(path) = self.music_track_path(MENU_TRACK)
         {
             self.menu.audio.start_music(&mut self.audio, &path);
@@ -463,6 +479,7 @@ impl DesktopShell {
                 Screen::Teams => self.menu_teams(&mut kit, area),
                 Screen::Workshop => self.menu_workshop(&mut kit, area),
                 Screen::Settings => self.menu_settings(&mut kit, area),
+                Screen::Results => self.menu_results(&mut kit, area),
             }
             if let Some(dialog) = self.menu.dialog {
                 self.menu_dialog(&mut kit, screen_rect, dialog);

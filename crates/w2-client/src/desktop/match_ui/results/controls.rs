@@ -56,6 +56,58 @@ pub(in crate::desktop) fn finish_results_request(
     store(ctx, state);
 }
 
+/// Where a Results owner stands, for the modern menu's Results page.
+pub(in crate::desktop) struct ResultsProgress {
+    /// Why the next round cannot start now, if it cannot.
+    pub blocked: Option<&'static str>,
+    /// The last attempt to start the next round failed.
+    pub failure: Option<String>,
+    /// A request is being carried out, or Results was left.
+    pub busy: bool,
+}
+
+/// The owner's state as the original report keeps it; a new terminal renews
+/// a finished state just as the report does.
+pub(in crate::desktop) fn results_progress(
+    ctx: &ui::Context,
+    view: &ResultsView<'_>,
+) -> ResultsProgress {
+    let mut state = load(ctx, view.owner);
+    if view.restore_focus && matches!(state.phase, Phase::Completed) {
+        state = State::new(view.owner);
+    }
+    let progress = ResultsProgress {
+        blocked: disabled_reason(view, &state),
+        failure: match &state.phase {
+            Phase::Failed { message, .. } | Phase::FailedOriginal { message } => {
+                Some(message.clone())
+            }
+            _ => None,
+        },
+        busy: state.preparing() || matches!(state.phase, Phase::Completed),
+    };
+    store(ctx, state);
+    progress
+}
+
+/// Ask for one command through the same guarded state as the original
+/// report: at most one per frame, none while one is being carried out.
+pub(in crate::desktop) fn request_results(
+    ctx: &ui::Context,
+    owner: ResultsOwner,
+    command: ResultsCommand,
+) -> Option<ResultsRequest> {
+    let mut state = load(ctx, owner);
+    let request = state.request(command, ctx.cumulative_frame_nr());
+    store(ctx, state);
+    request
+}
+
+/// Parse a typed rematch seed as the original report does.
+pub(in crate::desktop) fn rematch_seed(text: &str) -> Result<u32, &'static str> {
+    state::explicit_seed(text)
+}
+
 fn series_decided(view: &ResultsView<'_>) -> bool {
     view.series
         .is_some_and(|series| series.scoring().winner().is_some())

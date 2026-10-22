@@ -793,6 +793,26 @@ impl DesktopShell {
         self.multiplayer.offer_baseline.clear();
     }
 
+    /// Round victories for the modern between-rounds page: each selected
+    /// team's name and wins, kept current with the shared Setup as the
+    /// original 245/246 page keeps them.
+    pub(in crate::desktop) fn mp_round_wins(
+        &mut self,
+        setup: Option<&NetworkSetup>,
+    ) -> Vec<(String, Option<u8>)> {
+        let Some(state) = self.multiplayer.between_round.as_mut() else {
+            return Vec::new();
+        };
+        if let Some(setup) = setup {
+            state.observe(setup, None);
+        }
+        state
+            .teams
+            .iter()
+            .map(|team| (team.name.clone(), team.wins))
+            .collect()
+    }
+
     /// Results Back in a network game: return everyone's view to the lobby.
     /// The host reopens it with a fresh seed for the rematch.
     pub(super) fn return_to_lobby(&mut self) {

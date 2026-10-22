@@ -156,8 +156,8 @@ impl DesktopShell {
         }
     }
 
-    /// The between-rounds page after a network match (drawn by the
-    /// original pages).
+    /// The between-rounds page after a network match (the modern menu's
+    /// Results screen, or the original page with Classic menus).
     pub(in crate::desktop) fn mp_between_rounds(&self) -> bool {
         self.multiplayer.between_round.is_some()
     }

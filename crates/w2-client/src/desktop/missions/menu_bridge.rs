@@ -22,6 +22,19 @@ pub(in crate::desktop) enum MissionLaunch {
     Wait,
 }
 
+/// A finished mission, for the modern Results page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::desktop) struct MissionResult {
+    pub mission: u8,
+    pub won: bool,
+    /// The mission a win unlocks; none after the final mission.
+    pub next: Option<u8>,
+    /// The next mission's password, when the frontend resources reveal it.
+    pub password: Option<String>,
+    /// The final mission's code line.
+    pub final_code: Option<String>,
+}
+
 impl DesktopShell {
     /// The mission owner is open (the shell's Play view shows Missions).
     pub(in crate::desktop) fn menu_missions_open(&self) -> bool {
@@ -213,6 +226,82 @@ impl DesktopShell {
         self.missions.unbroken = 0;
         self.menu_mission_select(mission.value());
         Ok(Some(mission))
+    }
+
+    /// The finished mission the shell's Results view shows, once its terminal
+    /// result was accepted. The texts are the original result dialogs'.
+    pub(in crate::desktop) fn menu_mission_result(&self) -> Option<MissionResult> {
+        if self.missions.attempt.is_none() {
+            return None;
+        }
+        let passwords = || {
+            self.menu_panel
+                .startup_label_bytes()
+                .and_then(|bytes| MissionPasswords::from_startup_labels(bytes).ok())
+        };
+        Some(match self.missions.resolution.as_ref()? {
+            MissionResolution::Retry(mission) => MissionResult {
+                mission: mission.value(),
+                won: false,
+                next: None,
+                password: None,
+                final_code: None,
+            },
+            resolution @ MissionResolution::Won { mission, next, .. } => MissionResult {
+                mission: mission.value(),
+                won: true,
+                next: next.as_ref().map(|next| next.value()),
+                password: passwords().and_then(|passwords| {
+                    resolution
+                        .unlocked_password(&passwords)
+                        .ok()
+                        .flatten()
+                        .map(str::to_owned)
+                }),
+                final_code: next
+                    .is_none()
+                    .then(|| self.menu_panel.startup_label_bytes())
+                    .flatten()
+                    .and_then(|bytes| {
+                        MissionPasswords::final_code(
+                            bytes,
+                            self.missions.final_unbroken == Some(true),
+                        )
+                        .ok()
+                    })
+                    .map(|code| match self.menu_panel.original_string(3020) {
+                        Some(format) if format.matches("%s").count() == 1 => {
+                            format.replacen("%s", &code, 1)
+                        }
+                        _ => format!("Final code: {code}"),
+                    }),
+            },
+        })
+    }
+
+    /// The mission owner's latest status (saving progress, errors), left in
+    /// place for the Missions screen.
+    pub(in crate::desktop) fn menu_mission_status(&self) -> &str {
+        &self.missions.message
+    }
+
+    /// Save a won mission's progress again after a failed save.
+    pub(in crate::desktop) fn menu_mission_retry_save(&mut self) {
+        if self.missions.credit.is_some() && !self.worker.busy() {
+            self.retry_mission_save();
+        }
+    }
+
+    /// Leave Results for the Missions screen, selecting the mission a win
+    /// unlocked so Play mission starts it.
+    pub(in crate::desktop) fn menu_mission_continue(&mut self) {
+        if let Some(MissionResolution::Won {
+            next: Some(next), ..
+        }) = &self.missions.resolution
+        {
+            self.menu_mission_select(next.value());
+        }
+        self.mission_back();
     }
 
     /// A notice the mission owner left for the player, if any.
