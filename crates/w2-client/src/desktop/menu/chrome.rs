@@ -365,8 +365,8 @@ impl DesktopShell {
                 Color32::from_rgba_unmultiplied(255, 250, 240, 64)
             },
         );
-        let flag = Rect::from_min_size(
-            r.min + vec2(0.5 * rem, 0.45 * r.height() - 0.9 * rem + 0.2 * rem),
+        let flag = Rect::from_center_size(
+            pos2(r.left() + 0.5 * rem + 1.2 * rem, r.center().y),
             vec2(2.4 * rem, 2.0 * rem),
         );
         if let Some((texture, uv)) = kit.art.flag(usize::from(nation)) {
