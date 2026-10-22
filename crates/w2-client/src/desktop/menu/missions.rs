@@ -625,14 +625,18 @@ impl DesktopShell {
             + 3.0 * rem
             + gap
             + 3.4 * rem
-            + gap
-            + 1.4 * rem
             + notice_galley
                 .as_ref()
                 .map_or(0.0, |galley| galley.size().y + gap);
+        // "Have a password?" sits above the panel, clear of the prompt bar.
+        let link_row = 2.4 * rem + gap;
+        let link = Rect::from_min_size(
+            pos2(column.right() - 11.0 * rem, column.top()),
+            vec2(11.0 * rem, 2.4 * rem),
+        );
         let panel = Rect::from_min_size(
-            column.min,
-            vec2(column.width(), height.min(column.height())),
+            column.min + vec2(0.0, link_row),
+            vec2(column.width(), height.min(column.height() - link_row)),
         );
         kit.paper(panel, 1.2 * rem, 41);
         let inner = panel.shrink2(pad);
@@ -812,23 +816,18 @@ impl DesktopShell {
         }
         y += 3.4 * rem + gap;
 
-        let link = Rect::from_center_size(
-            pos2(inner.center().x, y + 0.7 * rem),
-            vec2(inner_width.min(12.0 * rem), 1.4 * rem),
-        );
         if kit
             .button(
                 Id::new("menu-mission-password"),
                 link,
                 "Have a password?",
-                ButtonStyle::Link,
+                ButtonStyle::Ghost,
                 loaded,
             )
             .activated
         {
             self.menu_mission_password_open(kit, now);
         }
-        y += 1.4 * rem + gap;
         if let Some(galley) = notice_galley {
             painter.galley(pos2(inner.left(), y), galley, theme::CRIMSON_DEEP);
         }
