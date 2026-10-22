@@ -377,3 +377,51 @@ fn a_joiner_frames_ahead_so_the_host_orders_ticks_without_a_round_trip_each() {
     guest.poll().unwrap();
     agree(&host, &guest);
 }
+
+#[test]
+fn victories_required_is_a_confirmed_lobby_setting_repeated_by_the_offer() {
+    let install = Install::new(|_| {});
+    let (_network, mut host, mut guest) = lobby(&install);
+    guest.claim(1).unwrap();
+    pump(&mut host, &mut [&mut guest]);
+    guest.set_ready(true).unwrap();
+    pump(&mut host, &mut [&mut guest]);
+    assert!(host.members()[1].ready);
+    assert_eq!(host.policy().victories, w2_net::DEFAULT_VICTORIES);
+    let revision = host.revision();
+    host.set_victories(4).unwrap();
+    assert_eq!(host.revision(), revision.wrapping_add(1));
+    assert!(
+        host.members().iter().all(|member| !member.ready),
+        "a changed target clears every readiness"
+    );
+    pump(&mut host, &mut [&mut guest]);
+    assert_eq!(guest.roster().unwrap().policy.victories, 4);
+    for invalid in [0, w2_net::MAX_VICTORIES + 1] {
+        assert!(host.set_victories(invalid).is_err());
+    }
+    // A series in progress keeps its target until a team wins it.
+    host.set_continues_series(true);
+    assert!(host.set_victories(5).is_err());
+    assert!(host.set_victories(4).is_ok(), "an unchanged target is fine");
+    host.reopen().unwrap();
+    pump(&mut host, &mut [&mut guest]);
+    assert!(guest.roster().unwrap().continues_series);
+    guest.set_ready(true).unwrap();
+    host.set_ready(true).unwrap();
+    host.set_door(false).unwrap();
+    pump(&mut host, &mut [&mut guest]);
+    let start = host.start(SessionId([7; 16])).unwrap();
+    pump(&mut host, &mut [&mut guest]);
+    let joined = guest.start().unwrap();
+    assert_eq!((start.victories, start.continues_series), (4, true));
+    assert_eq!((joined.victories, joined.continues_series), (4, true));
+    let prepared = crate::network_session::PreparedNetworkMatch::prepare(
+        start
+            .setup
+            .prepare_start(install.source().as_ref())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(start.offer(&prepared, 2).unwrap().victories, 4);
+}

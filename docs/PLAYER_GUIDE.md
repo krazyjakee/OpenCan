@@ -285,8 +285,18 @@ On the modern **Online** screen, **Host game** asks for an optional game name
 and password. The games list shows each game's host and how many are
 watching. In the lobby the host can rename the game or change its password,
 then press **Apply**; the Options and Weapons rows open the Play setup, whose
-changes also wait for Apply. Victories Required is unavailable online: each
-network match is a single round.
+changes also wait for Apply.
+
+**Victories Required** (1 to 9, default 2) works online as it does locally:
+the host sets it in the lobby (or the classic Settings tab) and every player
+confirms it with Ready. Rematches from the lobby are rounds of one series;
+the between-rounds page counts each team's round wins and names the first
+team to reach the target. The next round then starts a new series. The target
+cannot change while a series is in progress. A team that leaves between rounds
+keeps its wins if it returns, and the series continues among the teams still
+playing. If a player leaves during a round the game ends, and the series ends
+without a winner. A player who joins between rounds sees no tally until the
+next series starts.
 
 Players chat in the lobby and, during a match, in the chat box opened with
 backtick. Chat supports the original `/me`, `/msg` and F-key private messages.

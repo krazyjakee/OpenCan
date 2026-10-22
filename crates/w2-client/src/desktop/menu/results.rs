@@ -251,13 +251,32 @@ impl DesktopShell {
         };
         let ctx = kit.ui.ctx().clone();
         let progress = match_ui::results_progress(&ctx, &view);
+        // A network round belongs to the lobby's Victories Required series
+        // (#33): its wins span rematches, so the round's own one-round series
+        // supplies only the frozen target.
+        let network_series = if network {
+            self.mp_results_series()
+        } else {
+            None
+        };
         let rows = standings(
             &hud.teams,
             result.outcome,
-            series.and_then(RoundSeries::progress),
+            match &network_series {
+                Some((_, progress)) => Some(progress.as_slice()),
+                None if network => None,
+                None => series.and_then(RoundSeries::progress),
+            },
         );
-        let series_text = series.and_then(|series| series_line(series, &hud.teams));
-        let round = series.map_or(0, |series| series.rounds().len());
+        let series_text = match &network_series {
+            Some((summary, _)) => Some(crate::desktop::multiplayer::series_text(summary)),
+            None if network => None,
+            None => series.and_then(|series| series_line(series, &hud.teams)),
+        };
+        let round = match &network_series {
+            Some((summary, _)) => usize::from(summary.rounds),
+            None => series.map_or(0, |series| series.rounds().len()),
+        };
         let message = self.hotseat.message.clone();
 
         let rem = kit.rem;
@@ -727,7 +746,8 @@ impl DesktopShell {
         let mut acts = Vec::new();
         let screen = kit.ui.ctx().content_rect();
         // The page's items sit below the Leave confirmation while it is open.
-        round_scores(kit, scores, &wins);
+        let series = self.mp_series();
+        round_scores(kit, scores, &wins, series.as_ref());
         self.between_rounds_chat(kit, chat, &lobby, &mut acts);
         self.between_rounds_footer(kit, footer, &lobby, &mut acts);
         if let Some(opened) = modal {
@@ -1169,12 +1189,56 @@ fn round_report(
     }
 }
 
-/// Round victories in a network series, most first.
-fn round_scores(kit: &mut Kit, rect: Rect, wins: &[(String, Option<u8>)]) {
+/// Round victories in a network series, most first, under the series line
+/// (#33): its target and rounds played, or the decided winner.
+fn round_scores(
+    kit: &mut Kit,
+    rect: Rect,
+    wins: &[(String, Option<u8>)],
+    series: Option<&crate::desktop::multiplayer::MpSeries>,
+) {
     let rem = kit.rem;
-    let content = kit.panel(rect, Some("Round victories"), 59);
+    let mut content = kit.panel(rect, Some("Round victories"), 59);
     let painter = kit.painter().with_clip_rect(content);
     let row_height = 2.4 * rem;
+    if let Some(series) = series {
+        let decided = series.winner.is_some();
+        let mut line = crate::desktop::multiplayer::series_text(series);
+        if decided {
+            line.push_str(". The next round starts a new series.");
+        } else if series.rounds > 0 {
+            line.push_str(&format!(
+                " · {} {} played",
+                series.rounds,
+                if series.rounds == 1 {
+                    "round"
+                } else {
+                    "rounds"
+                }
+            ));
+        }
+        let bounds = Rect::from_min_size(content.min, vec2(content.width(), 2.0 * rem));
+        theme::text_in(
+            &painter,
+            bounds.shrink2(vec2(0.6 * rem, 0.0)),
+            vec2(0.0, 0.5),
+            &line,
+            if decided { 1.05 * rem } else { 0.85 * rem },
+            if decided {
+                TextStyle::DisplayPlain(theme::CRIMSON_DEEP)
+            } else {
+                TextStyle::Plain(theme::INK_SOFT)
+            },
+        );
+        kit.describe(
+            Id::new("menu-rounds-series"),
+            bounds,
+            ui::WidgetType::Label,
+            &line,
+            true,
+        );
+        content.min.y += 2.2 * rem;
+    }
     if wins.is_empty() {
         theme::text_in(
             &painter,

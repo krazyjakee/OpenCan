@@ -410,12 +410,18 @@ impl DesktopShell {
         mut shell: Shell,
         runtime: Box<dyn HotseatRuntime>,
         acceptance: ValidationAcceptance,
+        victories: w2_app::round_series::OriginalVictoryTarget,
     ) -> Result<Shell, String> {
         validate_hud(&runtime.hud(), shell.app().draft())?;
         let session = shell.start_match(acceptance)?;
         let previous = std::mem::replace(&mut self.shell, shell);
         self.hotseat.competition = competition::CompetitionUi::default();
         self.activate_hotseat(session, runtime);
+        // The confirmed offer's target, never this player's local Setup
+        // slider: every peer freezes the same series rules (#33).
+        if let Some(active) = &mut self.hotseat.active {
+            active.local_victory_target = Some(victories);
+        }
         Ok(previous)
     }
 

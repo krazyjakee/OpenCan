@@ -88,7 +88,8 @@ struct ValueRow {
 
 /// The five report rows populated by43bc26 for205/control1201. Read only
 /// authenticated roster/setup values; the portable protocol does not transmit
-/// the host's staged Teams Allowed limit or an original victories threshold.
+/// the host's staged Teams Allowed limit. Victories Required is the host's
+/// confirmed series target (#33).
 fn network_rows(
     current: &NetworkSetup,
     previous: Option<&NetworkSetup>,
@@ -128,7 +129,12 @@ fn network_rows(
             counts.clone(),
             previous.is_some_and(|old| worms(old) != counts),
         ),
-        (44, "Victories Required", "Unavailable".to_owned(), false),
+        (
+            44,
+            "Victories Required",
+            policy.victories.to_string(),
+            before.is_some_and(|old| old.victories != policy.victories),
+        ),
         (
             128,
             "Password",

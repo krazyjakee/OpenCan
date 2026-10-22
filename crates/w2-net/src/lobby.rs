@@ -2,7 +2,10 @@
 //! host's setup payload. Separate from the lockstep [`crate::Message`] codec;
 //! both ride the same embedding transport. Every field is bounded on decode.
 use crate::codec::Reader;
-use crate::{Error, MAX_FRAME_BYTES, MAX_PEERS, MAX_TEAMS, PROTOCOL_VERSION, PeerId, SessionId};
+use crate::{
+    DEFAULT_VICTORIES, Error, MAX_FRAME_BYTES, MAX_PEERS, MAX_TEAMS, MAX_VICTORIES, MIN_VICTORIES,
+    PROTOCOL_VERSION, PeerId, SessionId,
+};
 use alloc::{string::String, vec::Vec};
 use sha2::{Digest, Sha256};
 
@@ -57,6 +60,10 @@ pub struct RoomPolicy {
     pub protected: bool,
     /// Teams each player may play, 1 to [`MAX_TEAMS_PER_PLAYER`].
     pub teams_per_player: u8,
+    /// Victories Required (#33): round wins that take the series,
+    /// [`MIN_VICTORIES`] to [`MAX_VICTORIES`]. The host owns it; the offer
+    /// repeats it and it stays fixed while a series is in progress.
+    pub victories: u8,
 }
 
 impl Default for RoomPolicy {
@@ -65,6 +72,7 @@ impl Default for RoomPolicy {
             open: false,
             protected: false,
             teams_per_player: 1,
+            victories: DEFAULT_VICTORIES,
         }
     }
 }
@@ -108,6 +116,11 @@ pub struct Roster {
     pub policy: RoomPolicy,
     /// The match is running; a member joining now watches it (#143).
     pub started: bool,
+    /// The next round continues the host's series in progress (#33): some
+    /// team has a round win and none has reached the target. Wins are never
+    /// sent; every peer credits its own completed rounds, and a peer that
+    /// missed part of the series knows it cannot show the tally.
+    pub continues_series: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -275,13 +288,17 @@ impl LobbyMessage {
                 w.extend_from_slice(&roster.setup);
                 w.extend_from_slice(&roster.setup_bytes.to_le_bytes());
                 let policy = roster.policy;
-                if !(1..=MAX_TEAMS_PER_PLAYER).contains(&policy.teams_per_player) {
+                if !(1..=MAX_TEAMS_PER_PLAYER).contains(&policy.teams_per_player)
+                    || !(MIN_VICTORIES..=MAX_VICTORIES).contains(&policy.victories)
+                {
                     return Err(Error::Bounds);
                 }
                 w.push(u8::from(policy.open));
                 w.push(u8::from(policy.protected));
                 w.push(policy.teams_per_player);
+                w.push(policy.victories);
                 w.push(u8::from(roster.started));
+                w.push(u8::from(roster.continues_series));
             }
             Self::SetupChunk {
                 setup,
@@ -457,8 +474,11 @@ impl LobbyMessage {
                     open: r.boolean()?,
                     protected: r.boolean()?,
                     teams_per_player: r.byte()?,
+                    victories: r.byte()?,
                 };
-                if !(1..=MAX_TEAMS_PER_PLAYER).contains(&policy.teams_per_player) {
+                if !(1..=MAX_TEAMS_PER_PLAYER).contains(&policy.teams_per_player)
+                    || !(MIN_VICTORIES..=MAX_VICTORIES).contains(&policy.victories)
+                {
                     return Err(Error::Bounds);
                 }
                 Self::Roster(Roster {
@@ -469,6 +489,7 @@ impl LobbyMessage {
                     setup_bytes,
                     policy,
                     started: r.boolean()?,
+                    continues_series: r.boolean()?,
                 })
             }
             4 => {

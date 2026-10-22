@@ -26,6 +26,8 @@ pub(crate) enum HostTab {
 pub(crate) struct RoomSettings {
     pub(super) teams_allowed: u8,
     pub(super) teams_per_player: u8,
+    /// Victories Required (#33), 1 to 9.
+    pub(super) victories: u8,
     pub(super) password: Option<String>,
     /// The game's listed name; `None` for the default.
     pub(super) name: Option<String>,
@@ -54,11 +56,11 @@ pub(super) fn game_name(host: &LobbyHost<SharedTransport>, player: &str) -> Stri
         .map_or_else(|| default_game_name(player), str::to_owned)
 }
 
-/// Presentation-only original245/246 team wins. The key is the exact checked
-/// selected ST1 record, so roster reordering cannot credit another team.
+/// Original245/246 team wins from this peer's own series. The key is the
+/// exact checked selected ST1 record, so roster reordering cannot credit
+/// another team; `None` when this peer missed rounds of the series.
 #[derive(Clone, Debug)]
 pub(super) struct BetweenRoundTeam {
-    pub record: Vec<u8>,
     pub name: String,
     pub cpu: i32,
     pub wins: Option<u8>,
@@ -74,76 +76,59 @@ pub(super) struct BetweenRoundState {
     pub sort_wins: bool,
 }
 
+/// One selected team of a shared Setup: its exact ST1 record, CPU byte
+/// and name, in slot order.
+pub(super) struct SelectedTeam {
+    pub record: Vec<u8>,
+    pub cpu: i32,
+    pub name: String,
+}
+
+/// The shared Setup's selected teams, keyed by their exact records.
+pub(super) fn selected_teams(setup: &NetworkSetup) -> Option<Vec<SelectedTeam>> {
+    let teams = setup
+        .teams
+        .as_deref()
+        .and_then(|bytes| crate::team_import::TeamImport::from_bytes(bytes).ok())?;
+    let selected = teams.selected(setup.selectors).ok()?;
+    Some(
+        selected
+            .into_iter()
+            .map(|team| SelectedTeam {
+                record: team.record.raw_bytes().to_vec(),
+                cpu: team.record.cpu_raw(),
+                name: team
+                    .record
+                    .team_name()
+                    .map(|name| {
+                        name.iter()
+                            .map(|byte| char::from(*byte))
+                            .collect::<String>()
+                    })
+                    .unwrap_or_default(),
+            })
+            .collect(),
+    )
+}
+
 impl BetweenRoundState {
+    /// Rebuild the page's rows from the shared Setup, each with its wins in
+    /// this peer's own series (#33); a team that left keeps its wins there.
     pub(super) fn observe(
         &mut self,
         setup: &NetworkSetup,
-        completed: Option<(
-            w2_app::round_series::RoundOutcome,
-            Vec<w2_app::TeamSelection>,
-        )>,
+        series: &crate::network_lobby::NetworkSeries,
     ) {
-        let Some(selected) = setup
-            .teams
-            .as_deref()
-            .and_then(|bytes| crate::team_import::TeamImport::from_bytes(bytes).ok())
-            .and_then(|teams| {
-                teams.selected(setup.selectors).ok().map(|selected| {
-                    selected
-                        .into_iter()
-                        .map(|team| {
-                            (
-                                team.record.raw_bytes().to_vec(),
-                                team.record.cpu_raw(),
-                                team.record
-                                    .team_name()
-                                    .map(|name| {
-                                        name.iter()
-                                            .map(|byte| char::from(*byte))
-                                            .collect::<String>()
-                                    })
-                                    .unwrap_or_default(),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-        else {
+        let Some(selected) = selected_teams(setup) else {
             self.teams.clear();
             return;
         };
-        let winner = completed.and_then(|(outcome, frozen)| {
-            if frozen.len() != selected.len() {
-                return None;
-            }
-            match outcome {
-                w2_app::round_series::RoundOutcome::Winner(team) => {
-                    frozen.iter().position(|selection| selection.team == team)
-                }
-                w2_app::round_series::RoundOutcome::Draw
-                | w2_app::round_series::RoundOutcome::Unavailable => None,
-            }
-        });
         self.teams = selected
             .into_iter()
-            .enumerate()
-            .map(|(index, (record, cpu, name))| {
-                let mut wins = self
-                    .teams
-                    .iter()
-                    .find(|prior| prior.record == record)
-                    .map_or(Some(0), |prior| prior.wins);
-                if winner == Some(index) {
-                    //Admitted network round tallies have no wrapping profile. A
-                    //future counter beyond255 is unavailable rather than guessed.
-                    wins = wins.and_then(|count| count.checked_add(1));
-                }
-                BetweenRoundTeam {
-                    record,
-                    name,
-                    cpu,
-                    wins,
-                }
+            .map(|team| BetweenRoundTeam {
+                wins: series.wins(&team.record),
+                name: team.name,
+                cpu: team.cpu,
             })
             .collect();
         self.selected_team = self.selected_team.filter(|index| *index < self.teams.len());
@@ -171,6 +156,7 @@ const SETTINGS: [&str; 5] = [
 ];
 const TEAMS_ALLOWED_ROW: usize = 0;
 const TEAMS_PER_PLAYER_ROW: usize = 1;
+const VICTORIES_ROW: usize = 3;
 const PASSWORD_ROW: usize = 4;
 
 ///4382f8/440956 populate1277,1279,1278,1280…1289 in this order.
@@ -197,6 +183,7 @@ pub(super) fn committed(host: &LobbyHost<SharedTransport>, teams_allowed: u8) ->
     RoomSettings {
         teams_allowed,
         teams_per_player: host.policy().teams_per_player,
+        victories: host.policy().victories,
         password: host.password().map(str::to_owned),
         name: host.game_name().map(str::to_owned),
     }
@@ -514,6 +501,7 @@ impl DesktopShell {
         if let Some(staged) = &staged {
             host.set_teams_per_player(staged.teams_per_player)
                 .string_err()?;
+            host.set_victories(staged.victories).string_err()?;
             host.set_password(staged.password.as_deref()).string_err()?;
             host.set_game_name(staged.name.clone());
             self.multiplayer.teams_allowed = staged.teams_allowed;
@@ -637,11 +625,13 @@ impl DesktopShell {
                 }
             },
         );
+        // The target stays fixed while a series is in progress (#33).
+        let series_fixed = host.continues_series();
         let values = [
             shown.teams_allowed.to_string(),
             shown.teams_per_player.to_string(),
             worms,
-            "Unavailable".to_owned(),
+            shown.victories.to_string(),
             if shown.password.is_some() {
                 "On"
             } else {
@@ -723,8 +713,20 @@ impl DesktopShell {
                 });
                 shown.password = Some(password).filter(|password| !password.trim().is_empty());
             }
-            3 => {
-                controls::label(ui, control, "Not available yet");
+            VICTORIES_ROW => {
+                let mut victories = shown.victories;
+                controls::at(ui, control, "multiplayer-victories", |ui| {
+                    ui.add_enabled(
+                        enabled && !series_fixed,
+                        ui::Slider::new(
+                            &mut victories,
+                            w2_net::MIN_VICTORIES..=w2_net::MAX_VICTORIES,
+                        )
+                        .show_value(false)
+                        .text("Victories Required"),
+                    )
+                });
+                shown.victories = victories;
             }
             _ => {
                 controls::label(ui, control, "Change this in Setup");

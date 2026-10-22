@@ -10,10 +10,12 @@ mod entered;
 mod guest;
 mod host;
 mod rooms;
+mod series;
 mod session;
 mod setup;
 mod terrain;
 
+pub use series::NetworkSeries;
 pub use session::{NetworkSessionDriver, Reprepare, SessionEvent, describe_end};
 pub use setup::NetworkSetup;
 pub use terrain::USER_TERRAIN_PATH;
@@ -146,6 +148,10 @@ pub struct LobbyStart {
     pub names: Vec<(PeerId, String)>,
     /// Members without a team, who watch the match.
     pub spectators: Vec<PeerId>,
+    /// The frozen Victories Required target; the offer repeats it (#33).
+    pub victories: u8,
+    /// This round continues the host's series in progress.
+    pub continues_series: bool,
 }
 
 /// Split members into lockstep peers (the host and team players) and
@@ -191,6 +197,7 @@ impl LobbyStart {
             peers: self.peers.clone(),
             teams,
             input_delay,
+            victories: self.victories,
         })
     }
 }
@@ -217,6 +224,8 @@ pub struct LobbyHost<T: SessionTransport> {
     entered: Vec<Option<PeerId>>,
     /// The running match's session and frozen revision, for spectators.
     running: Option<(SessionId, u32)>,
+    /// The next round continues a series in progress (#33).
+    continues_series: bool,
     /// A room's games, one per announcing member.
     room_games: Vec<w2_net::lobby::RoomGame>,
     started: bool,

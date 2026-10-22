@@ -35,8 +35,10 @@ fn roster() -> Roster {
             open: true,
             protected: true,
             teams_per_player: 2,
+            victories: 5,
         },
         started: true,
+        continues_series: true,
     }
 }
 
@@ -232,8 +234,41 @@ fn password_proofs_bind_the_salt_and_room_policy_bounds_are_checked() {
     let last = wire.len() - 1;
     wire[last] = MAX_TEAMS_PER_PLAYER + 1;
     assert_eq!(LobbyMessage::decode(&wire), Err(Error::Bounds));
+    assert_eq!(RoomPolicy::default().victories, crate::DEFAULT_VICTORIES);
     assert_eq!(
         Refusal::WrongPassword.to_string(),
         "the password is not correct"
     );
+}
+
+#[test]
+fn the_victories_target_and_series_flag_roundtrip_and_reject_out_of_range_values() {
+    for victories in crate::MIN_VICTORIES..=crate::MAX_VICTORIES {
+        for continues_series in [false, true] {
+            let mut good = roster();
+            good.policy.victories = victories;
+            good.continues_series = continues_series;
+            let message = LobbyMessage::Roster(good);
+            let bytes = message.encode().unwrap();
+            assert_eq!(LobbyMessage::decode(&bytes).unwrap(), message);
+        }
+    }
+    for victories in [0, crate::MAX_VICTORIES + 1, u8::MAX] {
+        let mut bad = roster();
+        bad.policy.victories = victories;
+        assert_eq!(LobbyMessage::Roster(bad).encode(), Err(Error::Bounds));
+    }
+    // Wire layout tail: teams per player, victories, started, series flag.
+    let wire = LobbyMessage::Roster(roster()).encode().unwrap();
+    let at = wire.len() - 3;
+    assert_eq!(wire[at], 5, "the fixture's target");
+    for invalid in [0, crate::MAX_VICTORIES + 1] {
+        let mut corrupt = wire.clone();
+        corrupt[at] = invalid;
+        assert_eq!(LobbyMessage::decode(&corrupt), Err(Error::Bounds));
+    }
+    let mut corrupt = wire;
+    let last = corrupt.len() - 1;
+    corrupt[last] = 2;
+    assert_eq!(LobbyMessage::decode(&corrupt), Err(Error::Bounds));
 }

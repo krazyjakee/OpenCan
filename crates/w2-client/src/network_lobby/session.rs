@@ -236,6 +236,9 @@ pub struct NetworkSessionDriver<T: SessionTransport> {
     buffered: Vec<w2_net::TickBatch>,
     /// The offered session configuration, once known.
     config: Option<SessionConfig>,
+    /// The lobby's frozen Victories Required target; the host's offer must
+    /// repeat it (#33).
+    victories: u8,
     /// Joiner: rebuilds after divergence or reconnection.
     reprepare: Option<Reprepare>,
     /// Joiner: an in-progress recovery snapshot from the host.
@@ -290,6 +293,7 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
             lobby_admits: false,
             buffered: Vec::new(),
             config: Some(config),
+            victories: start.victories,
             reprepare: None,
             assembler: None,
             recovering: Vec::new(),
@@ -398,6 +402,7 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
             lobby_admits: false,
             buffered: Vec::new(),
             config: None,
+            victories: start.victories,
             reprepare,
             assembler: None,
             recovering: Vec::new(),
@@ -408,6 +413,12 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
             malformed: 0,
             finish: FinishPresentation::default(),
         })
+    }
+
+    /// The lobby's frozen Victories Required target, which the offer
+    /// repeats; the round's own series is scored against it (#33).
+    pub fn victories(&self) -> u8 {
+        self.victories
     }
 
     /// The session's chat box: names, F-key shortcuts, exclusions, lines.
@@ -867,6 +878,16 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
                 self.events.push(SessionEvent::Chat(line));
             }
             return Ok(());
+        }
+        if let Message::Offer(config) = &message
+            && !host
+            && peer == HOST_PEER
+            && config.victories != self.victories
+        {
+            return Err(NetworkError::Configuration(
+                "The host's offer does not match the lobby's Victories Required.".into(),
+            )
+            .into());
         }
         match (&mut self.phase, message) {
             // A first offer; a rejoining joiner (no preparation yet) takes

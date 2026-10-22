@@ -186,7 +186,7 @@ impl DesktopShell {
             .as_mut()
             .expect("selected between-round page");
         if let Some(setup) = &view.setup {
-            state.observe(setup, None);
+            state.observe(setup, &self.multiplayer.series);
         }
         state.recipients.retain(|peer| {
             *peer != view.local && view.members.iter().any(|member| member.peer == *peer)
