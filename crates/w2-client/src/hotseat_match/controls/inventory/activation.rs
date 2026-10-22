@@ -44,6 +44,9 @@ pub(in crate::hotseat_match) fn actor_413(
     };
     //41ba06 queues the activation text, then41ba17 status, before14c/stamp.
     caption(controls, notice)?;
+    //41ba1f zeroes15c between the status and14c, so a new turn waits its
+    //own25 standing visits before41d80b takes the weapon back out.
+    controls.actor_draw[slot].idle_15c = 0;
     //The existing14c pickup producer belongs after the text draw in413.
     services.set_match_pickup_gate(slot, 1)?;
     controls.inventory_started_at[slot] = Some(active_elapsed_ms);
