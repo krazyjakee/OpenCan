@@ -23,6 +23,7 @@ mod missions;
 mod online;
 mod play;
 mod settings;
+mod synth;
 mod teams;
 mod theme;
 mod title;
