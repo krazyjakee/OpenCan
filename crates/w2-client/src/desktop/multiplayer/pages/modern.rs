@@ -80,6 +80,10 @@ pub(in crate::desktop) struct MpRoom {
 pub(in crate::desktop) struct MpSettings {
     pub teams_allowed: u8,
     pub teams_per_player: u8,
+    /// Victories Required (#33), 1 to 9.
+    pub victories: u8,
+    /// A series is in progress, so the target stays fixed until it ends.
+    pub series_fixed: bool,
     pub password: Option<String>,
     /// The game's listed name; `None` for the default.
     pub name: Option<String>,
@@ -516,6 +520,8 @@ impl DesktopShell {
             MpSettings {
                 teams_allowed: shown.teams_allowed,
                 teams_per_player: shown.teams_per_player,
+                victories: shown.victories,
+                series_fixed: host.continues_series(),
                 password: shown.password,
                 name: shown.name,
             }
@@ -697,6 +703,13 @@ impl DesktopShell {
             teams_per_player: settings
                 .teams_per_player
                 .clamp(1, w2_net::lobby::MAX_TEAMS_PER_PLAYER),
+            victories: if host.continues_series() {
+                host.policy().victories
+            } else {
+                settings
+                    .victories
+                    .clamp(w2_net::MIN_VICTORIES, w2_net::MAX_VICTORIES)
+            },
             password: settings
                 .password
                 .filter(|password| !password.trim().is_empty()),

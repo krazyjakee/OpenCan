@@ -343,6 +343,8 @@ impl<T: SessionTransport> LobbyGuest<T> {
                 .iter()
                 .map(|member| (member.peer, member.name.clone()))
                 .collect(),
+            victories: roster.policy.victories,
+            continues_series: roster.continues_series,
         })
     }
 }

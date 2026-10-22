@@ -22,8 +22,10 @@ pub use w2_sim::{TickCommand, TickIndex};
 /// version 5 changes the lobby's admission messages (#144) and adds players'
 /// own teams (#142) and the custom-terrain Setup recipe (#146); version 6
 /// adds players' Nation and the waiting-for-players list (#182); version 8
-/// lets players send frames ahead of the first open tick.
-pub const PROTOCOL_VERSION: u16 = 8;
+/// lets players send frames ahead of the first open tick; version 9 adds the
+/// Victories Required series target to the lobby policy and the session
+/// offer, and the lobby's series-continues flag (#33).
+pub const PROTOCOL_VERSION: u16 = 9;
 pub const MAX_PEERS: usize = 8;
 pub const MAX_TEAMS: usize = 6;
 pub const MAX_ASSETS: usize = 32;
@@ -31,6 +33,11 @@ pub const MAX_ACTION_BYTES: usize = 17;
 pub const MAX_ACTIONS: usize = 8;
 pub const FUTURE_TICKS: u64 = 32;
 pub const MAX_FRAME_BYTES: usize = 16 * 1024;
+/// Victories Required: the original Setup slider admits 1 to 9 round wins
+/// (frontend149 slider 1034); 2 is the original default.
+pub const MIN_VICTORIES: u8 = 1;
+pub const MAX_VICTORIES: u8 = 9;
+pub const DEFAULT_VICTORIES: u8 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {

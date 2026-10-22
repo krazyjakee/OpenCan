@@ -184,6 +184,8 @@ pub(crate) struct MultiplayerState {
     phase: Phase,
     /// Original245/246 after a completed network match; no transport authority.
     between_round: Option<room::BetweenRoundState>,
+    /// The Victories Required series this peer scored from its own rounds.
+    series: crate::network_lobby::NetworkSeries,
     shared: Option<SharedTransport>,
     /// The room this player is in, its Create Room name, and the
     /// join address of the game it hosts (announced to the room).
@@ -268,6 +270,39 @@ pub(crate) struct Advert {
     open: bool,
 }
 
+/// One peer's credit for a completed network round (#33).
+struct RoundCredit {
+    target: Option<w2_app::round_series::OriginalVictoryTarget>,
+    winner: Option<Vec<u8>>,
+    teams: Vec<(w2_app::TeamId, Vec<u8>)>,
+}
+
+/// The series line shown on Results and between rounds.
+pub(in crate::desktop) fn series_text(series: &MpSeries) -> String {
+    match series {
+        MpSeries {
+            winner: Some(name), ..
+        } => format!("{name} wins the series"),
+        MpSeries { partial: true, .. } => {
+            "Series victories are unavailable here: you missed some of its rounds".to_owned()
+        }
+        MpSeries { target: 1, .. } => "First to 1 win takes the series".to_owned(),
+        MpSeries { target, .. } => format!("First to {target} wins takes the series"),
+    }
+}
+
+/// The network Victories Required series as one peer scored it (#33).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::desktop) struct MpSeries {
+    pub target: u8,
+    /// Rounds completed in this series.
+    pub rounds: u16,
+    /// The winning team's name once the series is decided.
+    pub winner: Option<String>,
+    /// This peer missed rounds, so it shows no tally or winner.
+    pub partial: bool,
+}
+
 /// What the lobby page drew this frame, for the extension row below it.
 #[derive(Clone)]
 pub(crate) struct LobbySummary {
@@ -313,6 +348,7 @@ impl Default for MultiplayerState {
             replay_dir: None,
             phase: Phase::Menu,
             between_round: None,
+            series: Default::default(),
             shared: None,
             verified: None,
             checking: None,
@@ -614,6 +650,7 @@ impl DesktopShell {
         );
         self.multiplayer.shared = Some(shared);
         self.multiplayer.between_round = None;
+        self.multiplayer.series = Default::default();
         self.multiplayer.phase = Phase::Lobby(Lobby::Host(host));
         self.multiplayer.shared_mark = Some(self.setup_mark());
         self.multiplayer.staged = None;
@@ -674,6 +711,7 @@ impl DesktopShell {
         self.multiplayer.confirmed_offered.clear();
         self.multiplayer.offer_baseline.clear();
         self.multiplayer.between_round = None;
+        self.multiplayer.series = Default::default();
         self.multiplayer.phase = Phase::Lobby(Lobby::Guest(guest));
         self.multiplayer.joining_since = Some(std::time::Instant::now());
         self.multiplayer.message = connecting_message(std::time::Duration::ZERO);
@@ -750,6 +788,7 @@ impl DesktopShell {
 
     fn leave_multiplayer(&mut self) {
         self.multiplayer.between_round = None;
+        self.multiplayer.series = Default::default();
         self.multiplayer.joiner_view.reset();
         self.multiplayer.name_prompt = None;
         self.multiplayer.joining_since = None;
@@ -804,13 +843,157 @@ impl DesktopShell {
             return Vec::new();
         };
         if let Some(setup) = setup {
-            state.observe(setup, None);
+            state.observe(setup, &self.multiplayer.series);
         }
         state
             .teams
             .iter()
             .map(|team| (team.name.clone(), team.wins))
             .collect()
+    }
+
+    /// The shared Setup of the lobby this peer is in.
+    fn phase_setup(&self) -> Option<&NetworkSetup> {
+        match &self.multiplayer.phase {
+            Phase::Lobby(Lobby::Host(host))
+            | Phase::Starting {
+                lobby: Lobby::Host(host),
+                ..
+            }
+            | Phase::Match {
+                lobby: Lobby::Host(host),
+                ..
+            } => host.setup(),
+            Phase::Lobby(Lobby::Guest(guest))
+            | Phase::Starting {
+                lobby: Lobby::Guest(guest),
+                ..
+            }
+            | Phase::Match {
+                lobby: Lobby::Guest(guest),
+                ..
+            } => guest.setup(),
+            Phase::Menu => None,
+        }
+    }
+
+    fn series_view(
+        series: &crate::network_lobby::NetworkSeries,
+        setup: Option<&NetworkSetup>,
+    ) -> Option<MpSeries> {
+        let target = series.target()?.get();
+        let winner = series.winner().map(|record| {
+            setup
+                .and_then(room::selected_teams)
+                .and_then(|teams| teams.into_iter().find(|team| team.record == record))
+                .map_or_else(|| "A team that left".to_owned(), |team| team.name)
+        });
+        Some(MpSeries {
+            target,
+            rounds: series.rounds(),
+            winner,
+            partial: series.partial(),
+        })
+    }
+
+    /// The Victories Required series as this peer scored it (#33): the
+    /// target, the winning team's name once decided, and whether this peer
+    /// missed rounds and so shows no tally.
+    pub(in crate::desktop) fn mp_series(&self) -> Option<MpSeries> {
+        Self::series_view(&self.multiplayer.series, self.phase_setup())
+    }
+
+    /// This peer's own credit for the round its Results show: the round's
+    /// frozen series target, the winning team's record (`None` for a draw)
+    /// and every team's record by `TeamId`. `None` when this peer cannot
+    /// credit the round from its own terminal result.
+    fn round_credit(&self, setup: &NetworkSetup) -> Option<RoundCredit> {
+        //435b04/43b46c enter original245/246 alongside Results after a
+        //successful game return. Credit only the actual completed normal
+        //round, before restoring this peer's unrelated local Setup shell.
+        if self.shell.view() != View::Results {
+            return None;
+        }
+        let series = self.shell.app().round_series()?;
+        let round = series.rounds().last()?;
+        //The frozen import and selection must agree with the authenticated
+        //offer before TeamId can be projected into selected-record order.
+        let same_import = self.shell.imported_teams().map(|teams| teams.raw_bytes())
+            == setup.teams.as_deref()
+            && self.shell.team_selectors() == setup.selectors;
+        let selected = room::selected_teams(setup).filter(|_| same_import)?;
+        let frozen = &round.session().draft().teams;
+        if frozen.len() != selected.len() {
+            return None;
+        }
+        let teams: Vec<(w2_app::TeamId, Vec<u8>)> = frozen
+            .iter()
+            .zip(selected)
+            .map(|(selection, team)| (selection.team, team.record))
+            .collect();
+        let winner = match round.outcome() {
+            w2_app::round_series::RoundOutcome::Winner(winner) => Some(
+                teams
+                    .iter()
+                    .find(|(team, _)| *team == winner)
+                    .map(|(_, record)| record.clone())?,
+            ),
+            w2_app::round_series::RoundOutcome::Draw => None,
+            w2_app::round_series::RoundOutcome::Unavailable => return None,
+        };
+        Some(RoundCredit {
+            target: series.scoring().normal_target(),
+            winner,
+            teams,
+        })
+    }
+
+    /// Network Results: the series including the round shown, and each
+    /// team's wins in it, before the round is credited on Back.
+    pub(in crate::desktop) fn mp_results_series(
+        &self,
+    ) -> Option<(MpSeries, Vec<w2_app::round_series::SeriesTeamProgress>)> {
+        let setup = self.phase_setup()?;
+        let credit = self.round_credit(setup)?;
+        let mut series = self.multiplayer.series.clone();
+        series.credit(credit.target, credit.winner.as_deref());
+        let progress = credit
+            .teams
+            .iter()
+            .filter_map(|(team, record)| {
+                series
+                    .wins(record)
+                    .map(|wins| w2_app::round_series::SeriesTeamProgress {
+                        team: *team,
+                        wins: i32::from(wins),
+                    })
+            })
+            .collect();
+        Some((Self::series_view(&series, Some(setup))?, progress))
+    }
+
+    /// The lobby line after a round: the series' state, or the rematch.
+    fn series_message(&self, host: bool) -> String {
+        let next = if host {
+            "Start again for the next round."
+        } else {
+            "Waiting for the host."
+        };
+        match self.mp_series() {
+            Some(MpSeries {
+                winner: Some(name), ..
+            }) => format!("{name} wins the series! The next round starts a new series."),
+            Some(MpSeries { partial: true, .. }) => format!(
+                "Back in the lobby. This series' victories are unavailable here because \
+                 you missed some of its rounds. {next}"
+            ),
+            Some(MpSeries { target, .. }) => format!(
+                "Back in the lobby. First to {target} {} takes the series. {next}",
+                if target == 1 { "win" } else { "wins" }
+            ),
+            None if host => "Back in the lobby. Start again for a rematch.".to_owned(),
+            None => "Back in the lobby. Waiting for the host.".to_owned(),
+        }
     }
 
     /// Results Back in a network game: return everyone's view to the lobby.
@@ -828,20 +1011,18 @@ impl DesktopShell {
         else {
             return;
         };
-        //435b04/43b46c enter original245/246 alongside Results after a
-        //successful game return. Credit only the actual completed normal
-        //round, before restoring this peer's unrelated local Setup shell.
-        let completed = self
-            .shell
-            .app()
-            .round_series()
-            .and_then(|series| series.rounds().last())
-            .filter(|_| self.shell.view() == View::Results)
-            .map(|round| (round.outcome(), round.session().draft().teams.clone()));
         let setup = match &lobby {
             Lobby::Host(host) => host.setup(),
             Lobby::Guest(guest) => guest.setup(),
         };
+        // Each peer credits only the round it simulated itself (#33).
+        match setup.and_then(|setup| self.round_credit(setup)) {
+            Some(credit) => self
+                .multiplayer
+                .series
+                .credit(credit.target, credit.winner.as_deref()),
+            None => self.multiplayer.series.missed_round(),
+        }
         if self.multiplayer.between_round.is_none() {
             self.multiplayer.chat.clear();
         }
@@ -850,12 +1031,7 @@ impl DesktopShell {
             .between_round
             .get_or_insert_with(Default::default);
         if let Some(setup) = setup {
-            //The frozen import and selection must agree with the authenticated
-            //offer before TeamId can be projected into selected-record order.
-            let same_import = self.shell.imported_teams().map(|teams| teams.raw_bytes())
-                == setup.teams.as_deref()
-                && self.shell.team_selectors() == setup.selectors;
-            owner.observe(setup, completed.filter(|_| same_import));
+            owner.observe(setup, &self.multiplayer.series);
         }
         // A completed match stays available to save as a shared replay.
         if let Some(finished) = replay.lock().ok().and_then(|mut slot| slot.take()) {
@@ -865,6 +1041,9 @@ impl DesktopShell {
         self.shell = *saved;
         let mut lobby = lobby;
         if let Lobby::Host(host) = &mut lobby {
+            // The reopened roster tells every peer whether the next round
+            // continues this series.
+            host.set_continues_series(self.multiplayer.series.continues());
             let refreshed = self.host_setup();
             let result = match refreshed {
                 Ok((setup, skills)) => {
@@ -876,14 +1055,18 @@ impl DesktopShell {
             };
             let reopened = host.reopen().string_err();
             self.multiplayer.message = match (result, reopened) {
-                (Ok(()), Ok(())) => "Back in the lobby. Start again for a rematch.".into(),
+                (Ok(()), Ok(())) => String::new(),
                 (Err(error), _) | (_, Err(error)) => error,
             };
             self.multiplayer.shared_mark = Some(self.setup_mark());
         } else {
-            self.multiplayer.message = "Back in the lobby. Waiting for the host.".into();
+            self.multiplayer.message = String::new();
         }
+        let host = matches!(lobby, Lobby::Host(_));
         self.multiplayer.phase = Phase::Lobby(lobby);
+        if self.multiplayer.message.is_empty() {
+            self.multiplayer.message = self.series_message(host);
+        }
         // Players' own teams return for the rematch.
         if let Err(error) = self.enter_offered_teams() {
             self.multiplayer.message = error;
@@ -914,6 +1097,10 @@ impl DesktopShell {
                 .start()
                 .ok_or_else(|| "The host has not started the match.".to_owned()),
         };
+        let series_round = start
+            .as_ref()
+            .ok()
+            .map(|start| (start.victories, start.continues_series));
         // A joiner without a team watches; one joining a running match
         // rebuilds from the host's history.
         let watch = match (&lobby, &start) {
@@ -965,6 +1152,9 @@ impl DesktopShell {
         });
         match driver {
             Ok((mut driver, setup)) => {
+                if let Some((victories, continues)) = series_round {
+                    self.multiplayer.series.begin_round(victories, continues);
+                }
                 let (filter, censor) = self.chat_filter();
                 driver.chat_mut().set_filter(filter, censor);
                 // The desktop lobby admits late joiners as spectators.
@@ -994,6 +1184,10 @@ impl DesktopShell {
         else {
             return Ok(());
         };
+        // The confirmed offer's Victories Required freezes this round's
+        // series rules on every peer.
+        let victories = w2_app::round_series::OriginalVictoryTarget::new(driver.victories())
+            .unwrap_or_default();
         let installed = (|| {
             let shell = setup.prepare_shell()?;
             let acceptance = driver
@@ -1014,7 +1208,7 @@ impl DesktopShell {
             let ended = runtime.end_signal();
             let spectators = runtime.spectator_queue();
             let replay = runtime.replay_slot();
-            self.activate_network_match(shell, Box::new(runtime), acceptance)
+            self.activate_network_match(shell, Box::new(runtime), acceptance, victories)
                 .map(|saved| (saved, ended, spectators, replay))
         })();
         match installed {

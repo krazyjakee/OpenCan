@@ -1,7 +1,7 @@
 # Network session protocol
 
 `w2-net` defines the session protocol for multiplayer matches, currently
-version 8. It is this project's own protocol, not the original DirectPlay wire
+version 9. It is this project's own protocol, not the original DirectPlay wire
 format, so the client cannot play against the original executable. The crate is
 `no_std` and transport-independent: it has no sockets, asset reader, clock or
 process launcher. The [network transport](NETWORK_TRANSPORT.md) carries its
@@ -23,7 +23,8 @@ rejects that input the same way.
 
 A session has a fresh nonzero 128-bit identity, a stable host ID, sorted unique
 peer IDs, a revision, a resolved seed, a 50 Hz tick rate, an input delay of 0
-to 8 ticks and a controller for each of 2 to 6 teams. A human controller names
+to 8 ticks, a Victories Required target of 1 to 9 and a controller for each of
+2 to 6 teams. A human controller names
 one peer; a computer controller names its skill, 1 to 100. Unassigned peers,
 including a hosting observer, are spectators. Peer IDs are never reused for a
 new player within a session.
@@ -47,12 +48,39 @@ Mismatched rules, assets and initial state are refused with distinct errors
 prepares resources from its own original data; no original file is ever
 transferred.
 
-Every peer confirms the fingerprint of the complete current offer. A
+Every peer confirms the fingerprint of the complete current offer, so the
+Victories Required target is confirmed with the rest. A
 replacement offer must use the same session and host and exactly the next
 revision, and clears every ready confirmation. The host starts only when all
 listed peers, including spectators, are ready. After the start the
 configuration is frozen; a new configuration needs a new lobby journey. Camera
 position, zoom and frame rate grant no simulation authority.
+
+## Round series
+
+Victories Required is part of the host's room policy in the lobby roster
+(after Teams Per Player, one byte of 1 to 9; the default is 2, as in local
+Setup). Changing it is a new roster revision, which clears every readiness.
+The offer repeats the frozen target after the camera byte, and a joiner
+refuses an offer whose target differs from the frozen roster. Every peer
+freezes the target as its own round's series rules, as local play does.
+
+Rematches from the lobby are rounds of one series. Round wins are never
+sent: each peer credits the outcome of the match it simulated itself, keyed
+by the team's exact team record, and the first team to reach the target wins
+the series. Every peer that played the same rounds therefore holds the same
+tally and winner. The roster carries one more flag after `started`: whether
+the next round continues the host's series in progress (some team has a win
+and none has reached the target). The host cannot change the target while
+that flag is set. When it is clear, every peer starts a fresh series at the
+start. A decided series is shown until the next round starts a new one.
+
+A peer that missed rounds (it joined between rounds, or could not credit a
+round from its own Results) shows no tally or winner until the next series.
+It never adopts the host's counts. Teams that leave between rounds keep their
+wins in the series and count again if the same team returns. A player leaving
+during a round ends the session, and with it the series, without a winner.
+Leaving the lobby discards the series.
 
 ## Framing
 

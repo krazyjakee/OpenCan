@@ -21,6 +21,7 @@ fn config() -> SessionConfig {
         tick_rate: 50,
         input_delay: 2,
         camera: CameraPolicy::Unrestricted,
+        victories: 3,
         rules: RulesIdentity {
             protocol: PROTOCOL_VERSION,
             rules: 1,

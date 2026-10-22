@@ -12,6 +12,7 @@ pub(crate) fn config(delay: u8, asset: &[u8]) -> SessionConfig {
         tick_rate: 50,
         input_delay: delay,
         camera: CameraPolicy::Unrestricted,
+        victories: 3,
         rules: RulesIdentity {
             protocol: PROTOCOL_VERSION,
             rules: 1,

@@ -17,6 +17,8 @@ pub struct OfferParameters {
     pub peers: Vec<PeerId>,
     pub teams: Vec<Controller>,
     pub input_delay: u8,
+    /// The lobby's frozen Victories Required target (#33).
+    pub victories: u8,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -84,6 +86,7 @@ impl PreparedNetworkMatch {
             peers,
             teams,
             input_delay,
+            victories,
         } = parameters;
         let config = SessionConfig {
             session,
@@ -93,6 +96,7 @@ impl PreparedNetworkMatch {
             tick_rate: w2_replay::TICK_RATE,
             input_delay,
             camera: CameraPolicy::Unrestricted,
+            victories,
             rules: self.identity.rules,
             initial_state: self.identity.initial_state,
             peers,

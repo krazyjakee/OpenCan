@@ -954,9 +954,8 @@ impl DesktopShell {
                 .map_or_else(|| "—".to_owned(), |value| format!("{value}{unit}"))
         };
         let (turn, round, energy) = (word(1, " s"), word(0, " min"), word(28, ""));
-        // Network matches are single rounds: the session protocol carries no
-        // victories target and no series result.
-        let victories = ("Victories required", "Unavailable");
+        // Victories Required (#33): the host's series target, part of the
+        // confirmed offer and fixed while a series is in progress.
         let enabled = !lobby.starting;
         match &lobby.settings {
             Some(settings) => {
@@ -1049,7 +1048,27 @@ impl DesktopShell {
                         acts.push(Act::EditSetup);
                     }
                 }
-                info_row(kit, wide(6), victories.0, victories.1);
+                let wins = small_stepper(
+                    kit,
+                    Id::new("online-setting-victories"),
+                    wide(6),
+                    if settings.series_fixed {
+                        "Victories required (fixed until the series ends)"
+                    } else {
+                        "Victories required"
+                    },
+                    &settings.victories.to_string(),
+                    enabled && !settings.series_fixed,
+                );
+                if wins != 0 {
+                    staged.victories = (i32::from(settings.victories) + wins).clamp(
+                        i32::from(w2_net::MIN_VICTORIES),
+                        i32::from(w2_net::MAX_VICTORIES),
+                    ) as u8;
+                    if staged.victories == settings.victories {
+                        kit.cue(Cue::Denied);
+                    }
+                }
                 if staged != *settings && enabled {
                     acts.push(Act::Stage(staged));
                 }
@@ -1083,7 +1102,12 @@ impl DesktopShell {
                 info_row(kit, cell(right, 2), "Turn time", &turn);
                 info_row(kit, cell(left, 3), "Round time", &round);
                 info_row(kit, cell(right, 3), "Starting energy", &energy);
-                info_row(kit, wide(4), victories.0, victories.1);
+                info_row(
+                    kit,
+                    wide(4),
+                    "Victories required",
+                    &policy.map_or_else(|| "—".to_owned(), |p| p.victories.to_string()),
+                );
             }
         }
     }

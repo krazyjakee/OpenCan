@@ -26,6 +26,7 @@ impl<T: SessionTransport> LobbyHost<T> {
             offers: Vec::new(),
             entered: Vec::new(),
             running: None,
+            continues_series: false,
             room_games: Vec::new(),
             started: false,
             chat_box: crate::network_chat::ChatBox::new(HOST_PEER),
@@ -253,6 +254,46 @@ impl<T: SessionTransport> LobbyHost<T> {
         self.changed()
     }
 
+    /// Victories Required (#33). The host owns the target; changing it is
+    /// a new roster revision every player confirms again. It stays fixed
+    /// while a series is in progress, so every round of a series is scored
+    /// against the same target.
+    pub fn set_victories(&mut self, victories: u8) -> Result<(), LobbyError> {
+        if !(w2_net::MIN_VICTORIES..=w2_net::MAX_VICTORIES).contains(&victories) {
+            return Err(LobbyError::Unavailable(format!(
+                "Victories required must be {} to {}.",
+                w2_net::MIN_VICTORIES,
+                w2_net::MAX_VICTORIES
+            )));
+        }
+        if self.policy.victories == victories {
+            return Ok(());
+        }
+        if self.started {
+            return Err(LobbyError::Unavailable(
+                "The match has already started.".into(),
+            ));
+        }
+        if self.continues_series {
+            return Err(LobbyError::Unavailable(
+                "Victories required stays fixed until a team wins the series.".into(),
+            ));
+        }
+        self.policy.victories = victories;
+        self.changed()
+    }
+
+    /// Whether the next round continues a series in progress.
+    pub fn continues_series(&self) -> bool {
+        self.continues_series
+    }
+
+    /// Record whether the next round continues the series (#33). Called on
+    /// returning from a match, before [`Self::reopen`] broadcasts it.
+    pub fn set_continues_series(&mut self, continues: bool) {
+        self.continues_series = continues;
+    }
+
     pub(super) fn holds(&self, peer: PeerId) -> u8 {
         self.slots
             .iter()
@@ -272,6 +313,7 @@ impl<T: SessionTransport> LobbyHost<T> {
             setup_bytes,
             policy: self.policy,
             started: self.started,
+            continues_series: self.continues_series,
         }
     }
 
@@ -674,6 +716,8 @@ impl<T: SessionTransport> LobbyHost<T> {
                 .iter()
                 .map(|member| (member.peer, member.name.clone()))
                 .collect(),
+            victories: self.policy.victories,
+            continues_series: self.continues_series,
         };
         send(
             &mut self.transport,

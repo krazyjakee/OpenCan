@@ -462,3 +462,44 @@ fn a_departed_players_unagreed_frames_are_forgotten_so_it_frames_afresh() {
         peers[0].queue_frame(PeerId(20), frame).unwrap();
     }
 }
+
+#[test]
+fn the_offer_carries_a_checked_victories_target_in_its_fingerprint() {
+    let c = config(2);
+    for victories in MIN_VICTORIES..=MAX_VICTORIES {
+        let offer = SessionConfig {
+            victories,
+            ..c.clone()
+        };
+        let bytes = Message::Offer(offer.clone()).encode().unwrap();
+        assert_eq!(
+            Message::decode(&bytes).unwrap(),
+            Message::Offer(offer.clone())
+        );
+        assert!(offer.fingerprint().is_ok());
+    }
+    // A changed target is a different offer every peer confirms again.
+    let other = SessionConfig {
+        victories: c.victories + 1,
+        ..c.clone()
+    };
+    assert_ne!(c.fingerprint().unwrap(), other.fingerprint().unwrap());
+    // Locate the target byte without assuming the layout, then corrupt it.
+    let good = Message::Offer(c.clone()).encode().unwrap();
+    let changed = Message::Offer(other).encode().unwrap();
+    let differing: Vec<usize> = (0..good.len())
+        .filter(|index| good[*index] != changed[*index])
+        .collect();
+    assert_eq!(differing.len(), 1, "one byte carries the target");
+    for invalid in [0, MAX_VICTORIES + 1, u8::MAX] {
+        let mut wire = good.clone();
+        wire[differing[0]] = invalid;
+        assert_eq!(Message::decode(&wire), Err(Error::Bounds));
+        let offer = SessionConfig {
+            victories: invalid,
+            ..c.clone()
+        };
+        assert_eq!(offer.validate(), Err(Error::InvalidConfig));
+        assert!(Message::Offer(offer).encode().is_err());
+    }
+}

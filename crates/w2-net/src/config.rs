@@ -55,6 +55,10 @@ pub struct SessionConfig {
     pub tick_rate: u16,
     pub input_delay: u8,
     pub camera: CameraPolicy,
+    /// Victories Required for the round series this match belongs to,
+    /// [`MIN_VICTORIES`] to [`MAX_VICTORIES`]. Frozen with the offer; it is
+    /// series policy for every peer's own Results, never simulation input.
+    pub victories: u8,
     pub rules: RulesIdentity,
     /// Digest of the complete prepared normal runtime, including configuration,
     /// roster, seeds, checked resources and deterministic initial authority.
@@ -79,6 +83,7 @@ impl SessionConfig {
             || self.rules.command_codec == 0
             || self.tick_rate != 50
             || self.input_delay > 8
+            || !(MIN_VICTORIES..=MAX_VICTORIES).contains(&self.victories)
             || self.peers.is_empty()
             || self.peers.len() > MAX_PEERS
             || !(2..=MAX_TEAMS).contains(&self.teams.len())

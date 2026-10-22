@@ -183,6 +183,7 @@ fn config_into(w: &mut Writer, c: &SessionConfig) {
     w.short(c.tick_rate);
     w.byte(c.input_delay);
     w.byte(0);
+    w.byte(c.victories);
     w.rules(&c.rules);
     w.bytes(&c.initial_state);
     w.byte(c.peers.len() as u8);
@@ -223,6 +224,10 @@ fn read_config(r: &mut Reader<'_>) -> Result<SessionConfig, Error> {
     if r.byte()? != 0 {
         return Err(Error::Bounds);
     }
+    let victories = r.byte()?;
+    if !(MIN_VICTORIES..=MAX_VICTORIES).contains(&victories) {
+        return Err(Error::Bounds);
+    }
     let rules = r.rules()?;
     let initial_state = r.array()?;
     let count = r.count(MAX_PEERS)?;
@@ -256,6 +261,7 @@ fn read_config(r: &mut Reader<'_>) -> Result<SessionConfig, Error> {
         tick_rate,
         input_delay,
         camera: CameraPolicy::Unrestricted,
+        victories,
         rules,
         initial_state,
         peers,
