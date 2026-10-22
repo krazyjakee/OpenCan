@@ -12,6 +12,7 @@ use w2_sim::random::GameRandomStreams;
 use w2_sim::worm_movement::{MovementEnvironment, MovementTerrain, WormControlContext};
 
 pub(in crate::hotseat_match) mod common_scene;
+mod install_turns;
 
 struct Source {
     land: Vec<u8>,

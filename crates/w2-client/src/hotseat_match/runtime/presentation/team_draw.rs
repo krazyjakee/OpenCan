@@ -195,6 +195,22 @@ impl TeamDraw {
         {
             return;
         }
+        // Teleport never sets the latch, but its chosen target still shows
+        // while the worm can act on it.
+        if self.marker.shown_120[team].is_none()
+            && self.cursor_owner.is_some_and(|(_, _, weapon)| weapon == 32)
+            && let Some(position) = super::targeting::marker_point(core)
+        {
+            packets.push(Submission {
+                order: 0x40001,
+                owner: None,
+                draw: Draw::Sprite {
+                    position,
+                    resource: 0x26d + raw_team,
+                    phase: self.marker_phase_12c[team],
+                },
+            });
+        }
         let Some(position) = self
             .cursor
             .filter(|_| self.palette_pointer_team().is_none())

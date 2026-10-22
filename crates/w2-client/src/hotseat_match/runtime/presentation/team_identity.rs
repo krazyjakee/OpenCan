@@ -29,6 +29,15 @@ pub(in crate::hotseat_match) fn font_resource(selector: u8) -> Option<&'static s
     }
 }
 
+/// The raw worm-name label bytes, tagged ` (CPU)` for a CPU-controlled team.
+pub(super) fn worm_label_name(team: &MatchTeam, raw_worm: u32, cpu: bool) -> Option<Vec<u8>> {
+    let mut name = team.worms.get(raw_worm.checked_sub(1)? as usize)?.clone();
+    if cpu {
+        name.extend_from_slice(b" (CPU)");
+    }
+    Some(name)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TeamLabelIdentity {
     pub(super) team_number: u8,

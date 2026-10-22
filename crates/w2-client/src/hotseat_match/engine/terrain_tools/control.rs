@@ -26,6 +26,7 @@ impl TerrainToolControlOutcome {
 ///423490 ordinary human use, after the common active/stock/health/readiness
 ///guards. A second use in the actual digging mode stops through the common
 ///65 entry; it does not consume another action, RNG draw or stock item.
+///Returns true only when this press finished the fired use, like an expiry.
 pub(in crate::hotseat_match::engine) fn begin_tool(
     ctx: &mut NormalTerrainToolContext<'_, '_>,
     slot: usize,
@@ -129,7 +130,7 @@ pub(in crate::hotseat_match::engine) fn begin_tool(
         .services
         .enter_match_pose(slot, 0x69, false, &[])
         .string_err()?;
-    Ok(true)
+    Ok(false)
 }
 
 fn aiming_pose(
@@ -239,9 +240,18 @@ pub(in crate::hotseat_match::engine) fn normal_actor_control(
         TerrainToolPhase::Actor => id.actor_mode() == Some(mode),
     };
     if !admitted {
+        //A use that already fired (e.g. the worm fell out of its drill hole)
+        //still ends like an expiry; an unfired Before use does not.
+        let fired = matches!(
+            action.phase,
+            TerrainToolPhase::Actor | TerrainToolPhase::After | TerrainToolPhase::Finishing
+        );
         action.interrupt();
         ctx.common.controls.finish_ammunition(slot);
-        return Ok(TerrainToolControlOutcome::CONTINUING);
+        return Ok(TerrainToolControlOutcome {
+            finished: fired,
+            continues_suffix: true,
+        });
     }
     if action.phase == TerrainToolPhase::Actor {
         let mut dig = action.dig;

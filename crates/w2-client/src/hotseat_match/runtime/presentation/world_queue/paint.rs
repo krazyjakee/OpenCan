@@ -304,11 +304,12 @@ pub(super) fn paint_label(
                 .current,
         )
         .ok_or("The admitted label has no checked worm identity.")?;
-    let raw_name = entry
-        .word_138
-        .checked_sub(1)
-        .and_then(|worm| team.worms.get(worm as usize))
-        .ok_or("The admitted worm label has no retained raw name.")?;
+    let raw_name = super::super::team_identity::worm_label_name(
+        team,
+        entry.word_138,
+        core.configuration.cpu_team(team.raw_team),
+    )
+    .ok_or("The admitted worm label has no retained raw name.")?;
     let bytes = match role {
         LabelRole::Name => raw_name.as_slice(),
         LabelRole::Health => label.health.as_bytes(),
