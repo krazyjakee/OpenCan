@@ -143,17 +143,15 @@ impl DesktopShell {
             );
         }
         let version = format!("v{} · OpenCan", env!("CARGO_PKG_VERSION"));
-        let corner = Rect::from_min_max(
+        // Centred along the bottom, clear of the prompt bar on the right.
+        let footer = Rect::from_min_max(
             pos2(screen.left(), screen.bottom() - 2.4 * rem),
-            pos2(
-                screen.right() - screen.width() * 0.02,
-                screen.bottom() - 0.8 * rem,
-            ),
+            pos2(screen.right(), screen.bottom() - 0.8 * rem),
         );
         theme::text_in(
             &painter,
-            corner,
-            vec2(1.0, 0.5),
+            footer,
+            vec2(0.5, 0.5),
             &version,
             0.75 * rem,
             TextStyle::Plain(theme::with_alpha(theme::WHITE, 0.55)),
