@@ -110,10 +110,13 @@ jobs:
             windows) packages="$packages gcc-mingw-w64-x86-64" ;;
             macos) packages="$packages clang lld genisoimage xorriso" ;;
           esac
-          # Runner containers persist between jobs; finish any install a
-          # cancelled job interrupted before installing more.
-          sudo DEBIAN_FRONTEND=noninteractive dpkg --configure -a
-          sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $packages
+          # Runner containers persist between jobs; finish and repair any
+          # install a cancelled job interrupted before installing more.
+          export DEBIAN_FRONTEND=noninteractive
+          sudo -E dpkg --configure -a
+          sudo apt-get update
+          sudo -E apt-get -f install -y
+          sudo -E apt-get install -y $packages
       # The runner image has no Rust; install rustup into its cached
       # CARGO_HOME, then the toolchain pinned in rust-toolchain.toml. Docker
       # creates the cache volumes root-owned, and jobs run as `runner`.
@@ -288,8 +291,11 @@ jobs:
             sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
             echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" |
               sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
-            sudo DEBIAN_FRONTEND=noninteractive dpkg --configure -a
-            sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gh
+            export DEBIAN_FRONTEND=noninteractive
+            sudo -E dpkg --configure -a
+            sudo apt-get update
+            sudo -E apt-get -f install -y
+            sudo -E apt-get install -y gh
           fi
       - name: Publish release
         env:
