@@ -151,6 +151,22 @@ impl MissionCredit {
     pub fn progress(&self) -> &MissionProgress {
         &self.after
     }
+    /// A fresh campaign's credit for winning `mission`.
+    #[cfg(test)]
+    pub(crate) fn fresh_win(mission: MissionId) -> Self {
+        let before = MissionProgress::default();
+        let mut after = before.clone();
+        after.generation = 1;
+        after.completed = 1 << (mission.value() - 1);
+        after.resume = MissionId::new(mission.value() + 1).unwrap();
+        after.last_credit = Some(CreditStamp {
+            mission,
+            bundle: [0; 32],
+            session: SessionId(1),
+            report: ReportId(1),
+        });
+        Self { before, after }
+    }
 }
 
 #[derive(Clone, Debug)]

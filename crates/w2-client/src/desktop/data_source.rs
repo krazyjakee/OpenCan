@@ -449,6 +449,7 @@ impl DesktopShell {
                     return;
                 }
                 self.retry_cancelled_bank_load();
+                self.retry_cancelled_team_load();
                 self.data_message =
                     "Loading cancelled. Previous folder, setup and previews retained.".to_owned();
             }

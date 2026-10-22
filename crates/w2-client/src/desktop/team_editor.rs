@@ -571,3 +571,6 @@ fn team_button(ui: &mut ui::Ui, enabled: bool, label: &str) -> ui::Response {
     scroll_focused(&response);
     response
 }
+
+#[cfg(test)]
+mod load_retry_tests;

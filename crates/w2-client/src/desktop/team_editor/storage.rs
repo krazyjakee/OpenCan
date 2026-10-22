@@ -127,6 +127,15 @@ impl DesktopShell {
             _ => false,
         }
     }
+    /// A saved-library load superseded by navigation (opening Teams while
+    /// Setup's load is still unpolled) is started again when teams are next
+    /// needed; otherwise the run would continue without the saved teams.
+    pub(in crate::desktop) fn retry_cancelled_team_load(&mut self) {
+        if matches!(self.team_panel.pending, Some(ContentOperation::Load)) {
+            self.team_panel.pending = None;
+            self.team_panel.initialized = false;
+        }
+    }
     pub(super) fn finish_team_storage_error(&mut self) {
         // The root already polled the shared worker before drawing this route.
         // A successful named completion cleared pending in its dispatch arm.

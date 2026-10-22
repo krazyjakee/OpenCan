@@ -509,8 +509,10 @@ impl DesktopShell {
             .ok_or_else(|| "Mission progress storage is unavailable.".to_owned())
             .and_then(|store| self.worker.save_mission_progress(store, credit));
         match result {
+            // Not bound to the UI owner stamp: leaving Results changes the
+            // view and setup, and that must not discard a finished save.
+            // accept_mission_progress already checks the saved progress.
             Ok(()) => {
-                self.worker.bind_owner(self.job_owner_stamp());
                 self.missions.pending = Some(Pending::Save);
                 self.missions.message = "Saving completed mission progress…".to_owned();
             }
@@ -698,6 +700,19 @@ impl DesktopShell {
         }
     }
 
+    /// Match and Results skip the general worker poll, so a won mission's
+    /// save is polled here while its Results page is showing.
+    pub(super) fn poll_mission_save(&mut self, ctx: &ui::Context) {
+        if !matches!(self.missions.pending, Some(Pending::Save)) {
+            return;
+        }
+        let result = self.worker.poll();
+        self.accept_worker_poll(ctx, result);
+        if matches!(self.missions.pending, Some(Pending::Save)) {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     pub(super) fn accept_mission_progress(&mut self, progress: MissionProgress) {
         if !matches!(self.missions.pending, Some(Pending::Save)) {
             return;
@@ -859,3 +874,6 @@ fn mission_human_record(teams: &mut TeamLibrary, record: &[u8]) -> Result<u64, S
         .copied()
         .ok_or_else(|| "The selected mission team could not be adopted.".to_owned())
 }
+
+#[cfg(test)]
+mod save_tests;
