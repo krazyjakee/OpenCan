@@ -29,6 +29,15 @@ impl Cue {
         }
     }
 
+    /// Loudness relative to the sample as recorded.
+    fn gain(self) -> f32 {
+        match self {
+            // Focus moves often; the hover tick sits under everything else.
+            Self::Move => 0.5,
+            _ => 1.0,
+        }
+    }
+
     const ALL: [Self; 12] = [
         Self::Move,
         Self::Confirm,
@@ -135,10 +144,12 @@ impl MenuAudio {
                     let effects = Cue::ALL
                         .iter()
                         .filter_map(|cue| {
-                            Some((
-                                *cue,
-                                read(format!("Data/Wav/Effects/{}.wav", cue.sample()))?,
-                            ))
+                            let bytes = read(format!("Data/Wav/Effects/{}.wav", cue.sample()))?;
+                            let bytes = match cue.gain() {
+                                1.0 => bytes,
+                                gain => scale_wav(&bytes, gain).map_or(bytes, Arc::from),
+                            };
+                            Some((*cue, bytes))
                         })
                         .collect();
                     let lines = Line::ALL
@@ -229,5 +240,81 @@ fn play<B: AudioBackend>(service: &mut AudioService<B>, channel: AudioChannel, b
     let length = bytes.len() as u64;
     if let Ok(input) = AudioInput::new(Cursor::new(bytes), length, AudioFormat::Wav) {
         let _ = service.play(channel, input);
+    }
+}
+
+/// A copy of a PCM WAV with every sample scaled by `gain`; `None` for any
+/// other layout (the sample then plays as recorded).
+fn scale_wav(bytes: &[u8], gain: f32) -> Option<Vec<u8>> {
+    if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let mut out = bytes.to_vec();
+    let mut bits = None;
+    let mut at = 12;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = at + 8;
+        let end = body.checked_add(size)?.min(bytes.len());
+        if id == b"fmt " {
+            if u16::from_le_bytes(bytes.get(body..body + 2)?.try_into().ok()?) != 1 {
+                return None;
+            }
+            bits = Some(u16::from_le_bytes(
+                bytes.get(body + 14..body + 16)?.try_into().ok()?,
+            ));
+        } else if id == b"data" {
+            let data = &mut out[body..end];
+            match bits? {
+                8 => {
+                    for sample in data.iter_mut() {
+                        let centred = f32::from(*sample) - 128.0;
+                        *sample = (centred * gain + 128.0).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+                16 => {
+                    for pair in data.as_chunks_mut::<2>().0 {
+                        let value = f32::from(i16::from_le_bytes(*pair)) * gain;
+                        *pair = (value.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes();
+                    }
+                }
+                _ => return None,
+            }
+            return Some(out);
+        }
+        at = body + size + (size & 1);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scale_wav;
+
+    fn wav(bits: u16, data: &[u8]) -> Vec<u8> {
+        let mut bytes = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&22050u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&bits.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(data);
+        bytes
+    }
+
+    #[test]
+    fn halves_sixteen_and_eight_bit_samples() {
+        let loud = wav(16, &[0x00, 0x40, 0x00, 0xc0]);
+        let quiet = scale_wav(&loud, 0.5).unwrap();
+        assert_eq!(&quiet[quiet.len() - 4..], &[0x00, 0x20, 0x00, 0xe0]);
+        let loud = wav(8, &[255, 128, 0]);
+        let quiet = scale_wav(&loud, 0.5).unwrap();
+        assert_eq!(&quiet[quiet.len() - 3..], &[192, 128, 64]);
+        assert!(scale_wav(b"not a wav", 0.5).is_none());
     }
 }
