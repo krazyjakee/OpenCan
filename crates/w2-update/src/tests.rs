@@ -341,3 +341,57 @@ fn reads_a_public_latest_release_over_https() {
         "{latest:?}"
     );
 }
+
+#[test]
+fn recognises_the_per_user_msi_folder() {
+    let local = std::ffi::OsString::from("/home/u/AppData/Local");
+    let exe = |path: &str| PathBuf::from(path);
+    assert!(install::msi_install(
+        &exe("/home/u/AppData/Local/Programs/Worms2/w2-client.exe"),
+        Some(&local)
+    ));
+    // Windows paths ignore case.
+    assert!(install::msi_install(
+        &exe("/home/u/appdata/local/programs/worms2/w2-client.exe"),
+        Some(&local)
+    ));
+    assert!(!install::msi_install(
+        &exe("/home/u/Games/Worms2/w2-client.exe"),
+        Some(&local)
+    ));
+    assert!(!install::msi_install(
+        &exe("/home/u/AppData/Local/Programs/Worms2/w2-client.exe"),
+        None
+    ));
+}
+
+#[test]
+fn downloads_and_checks_the_windows_installer() {
+    let msi = b"pretend msi".to_vec();
+    let asset = "worms2-9.9.8-windows-x86_64.msi";
+    let download = format!("/o/r/releases/download/v9.9.8/{asset}");
+    let checksum = format!("{}  {asset}\n", sha256_hex(&msi));
+    let origin = serve(vec![
+        (download.clone(), 200, String::new(), msi.clone()),
+        (
+            format!("{download}.sha256"),
+            200,
+            String::new(),
+            checksum.into_bytes(),
+        ),
+    ]);
+    let version = Version::parse("9.9.8").unwrap();
+    let path = Releases::new(&origin, "o/r", "test")
+        .download_installer(version, &mut |_, _| {})
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), msi);
+    assert!(file_name_starts(&path, INSTALLER_PREFIX));
+    // The next launch clears it away.
+    clean_previous(&std::env::temp_dir().join("absent/w2-client"));
+    assert!(!path.exists());
+}
+
+fn file_name_starts(path: &Path, prefix: &str) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(prefix))
+}

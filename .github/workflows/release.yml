@@ -50,13 +50,13 @@ jobs:
             rust_target: x86_64-apple-darwin
             target_option: --target x86_64-apple-darwin
             formats: dmg
-            packages: clang lld genisoimage xorriso
+            packages: clang lld llvm genisoimage xorriso
           - platform: macos
             arch: aarch64
             rust_target: aarch64-apple-darwin
             target_option: --target aarch64-apple-darwin
             formats: dmg
-            packages: clang lld genisoimage xorriso
+            packages: clang lld llvm genisoimage xorriso
     env:
       # Matches LSMinimumSystemVersion in the app's Info.plist.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -104,6 +104,15 @@ jobs:
           variable=CARGO_TARGET_$(echo '${{ matrix.rust_target }}' | tr 'a-z-' 'A-Z_')_LINKER
           echo "SDKROOT=$root" >> "$GITHUB_ENV"
           echo "$variable=$linker" >> "$GITHUB_ENV"
+          # C in dependencies (ring, for the updater's TLS) compiles with the
+          # same clang and SDK. llvm-ar indexes Mach-O objects; GNU ar cannot.
+          compiler="$RUNNER_TEMP/${{ matrix.rust_target }}-clang"
+          printf '#!/bin/sh\nexec clang --target=%s-apple-macos%s -isysroot "$SDKROOT" "$@"\n' \
+            "$clang_arch" "$MACOSX_DEPLOYMENT_TARGET" > "$compiler"
+          chmod +x "$compiler"
+          triple=$(echo '${{ matrix.rust_target }}' | tr '-' '_')
+          echo "CC_$triple=$compiler" >> "$GITHUB_ENV"
+          echo "AR_$triple=llvm-ar" >> "$GITHUB_ENV"
       # linux_sysroot.py verifies an existing sysroot instead of fetching it again.
       - name: Prepare Linux sysroot
         if: matrix.platform == 'linux'

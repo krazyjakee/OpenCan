@@ -379,10 +379,12 @@ Results play track 11 on repeat. A won mission or network series plays track
 When the game starts, it asks GitHub whether a newer OpenCan release is out.
 If one is, Home shows an **Update to …** button. **Update** downloads that
 release for your platform, checks it against its published checksum and
-replaces your copy; restart the game to use it. Your settings, teams and
-progress are kept. Installs your package manager or the Windows installer
-made, and read-only folders, are not touched: the dialog gives the release
-page to download from instead.
+replaces your copy; restart the game to use it. If you installed with the
+Windows installer, it downloads the new installer instead, and **Install
+now** closes the game while it runs. Your settings, teams and progress are
+kept. Copies installed from a `.deb` or `.rpm` package, and copies in
+read-only folders, are not touched: the dialog gives the release page to
+download from instead.
 
 Turn the check off, or look now, under **Settings → Game data → Updates**.
 Builds you compile yourself never update themselves.

@@ -108,8 +108,9 @@ DEPENDENCIES["w2-terrain"] = {
 # ureq's pure-Rust rustls client on ring, trusting the operating system's
 # certificate store (no bundled CA list). The archive is checked against its
 # published SHA-256 and unpacked in memory by owned tar/zip readers; the new
-# client is written beside the old one and swapped by rename. Nothing is
-# launched: the player restarts. No game data, simulation or socket server.
+# client is written beside the old one and swapped by rename, and the player
+# restarts. An MSI install instead gets its checked MSI run by msiexec (see
+# INSTALLER_LAUNCH). No game data, simulation or socket server.
 DEPENDENCIES["w2-update"] = {
     "ureq": {"version": "=3.5.0", "default-features": False,
              "features": ["rustls-no-provider", "_ring", "platform-verifier"]},
@@ -130,6 +131,10 @@ SOURCE_ROOTS = ("src", "examples", "tests")
 # crates other than alloc/core.
 PURE = {"w2-content", "w2-net", "w2-replay", "w2-sim", "w2-terrain"}
 SAFE_PROCESS_ITEMS = {"exit", "id", "ExitCode"}
+# The one reviewed production launch: the Windows updater hands an MSI it has
+# checked against the release's published SHA-256 to the system msiexec, which
+# upgrades the per-user install. Only this file may name process::Command.
+INSTALLER_LAUNCH = ("w2-update", "src/msi.rs")
 
 
 def _owned_path(root: Path, relative: str) -> Path:
@@ -291,7 +296,9 @@ def _use_paths(tokens: list[str]) -> list[list[str]]:
     return paths
 
 
-def _check_source(source: str, fixture: bool, pure: bool = False, native_shader: str | None = None) -> None:
+def _check_source(source: str, fixture: bool, pure: bool = False, native_shader: str | None = None,
+                  launch: bool = False) -> None:
+    safe = SAFE_PROCESS_ITEMS | ({"Command"} if launch else set())
     if native_shader:
         # Exactly one reviewed shader name for this renderer source. Other
         # inclusions, including the sibling renderer's shader, remain rejected.
@@ -327,7 +334,7 @@ def _check_source(source: str, fixture: bool, pure: bool = False, native_shader:
             raise ValueError("aliased/wildcard std namespace may expose process launch")
         if "process" in path:
             position = path.index("process")
-            if path[position + 1:] not in ([name] for name in SAFE_PROCESS_ITEMS):
+            if path[position + 1:] not in ([name] for name in safe):
                 raise ValueError("process launch namespace in production import")
     for i, token in enumerate(tokens):
         if token == "extern" and tokens[i + 1:i + 2] == ["<literal>"]:
@@ -335,7 +342,7 @@ def _check_source(source: str, fixture: bool, pure: bool = False, native_shader:
         if token == "process" and tokens[i + 1:i + 2] == ["::"]:
             # Grouped use trees have already been flattened and validated above.
             # A brace here is legal Rust only in such a use declaration.
-            if i + 2 >= len(tokens) or tokens[i + 2] not in SAFE_PROCESS_ITEMS | {"{"}:
+            if i + 2 >= len(tokens) or tokens[i + 2] not in safe | {"{"}:
                 raise ValueError("process launch API in production source")
         if tokens[i:i + 4] == ["extern", "crate", "std", "as"]:
             raise ValueError("aliased std namespace may expose process launch")
@@ -433,7 +440,9 @@ def check(root: Path = REPO) -> int:
             if native_shader and f'include_str!("{native_shader}")' in source:
                 shader_path = file.relative_to(root / relative).parent / native_shader
                 _read(_owned_path(root / relative, str(shader_path)), 64 * 1024)
-            _check_source(source, file.relative_to(root / relative).parts[0] == "tests", name in PURE, native_shader)
+            owned = file.relative_to(root / relative)
+            _check_source(source, owned.parts[0] == "tests", name in PURE, native_shader,
+                          (name, owned.as_posix()) == INSTALLER_LAUNCH)
     return count
 
 
@@ -444,7 +453,8 @@ def main() -> int:
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"client policy: {error}")
         return 1
-    print(f"client policy: {len(MEMBERS)} owned packages, {count} Rust sources; no production launch API")
+    print(f"client policy: {len(MEMBERS)} owned packages, {count} Rust sources; "
+          "no production launch API beyond the reviewed installer hand-off")
     return 0
 
 

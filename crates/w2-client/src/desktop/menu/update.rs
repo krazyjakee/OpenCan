@@ -28,6 +28,11 @@ pub(in crate::desktop) enum Phase {
         total: Option<u64>,
     },
     Installed(Version),
+    /// The checked Windows installer waits to be run.
+    InstallerReady {
+        version: Version,
+        path: std::path::PathBuf,
+    },
     Failed {
         version: Version,
         install: Install,
@@ -65,7 +70,10 @@ impl Updates {
     fn busy(&self) -> bool {
         matches!(
             self.phase(),
-            Phase::Checking | Phase::Downloading { .. } | Phase::Installed(_)
+            Phase::Checking
+                | Phase::Downloading { .. }
+                | Phase::Installed(_)
+                | Phase::InstallerReady { .. }
         )
     }
 
@@ -111,9 +119,9 @@ impl Updates {
         else {
             return;
         };
-        let Install::InPlace(target) = install.clone() else {
+        if matches!(install, Install::Manual(_)) {
             return;
-        };
+        }
         publish(
             &self.phase,
             Phase::Downloading {
@@ -124,21 +132,29 @@ impl Updates {
         );
         let repaint = ctx.clone();
         self.spawn(ctx, move |shared| {
-            let result = Releases::github(CURRENT)
-                .download(version, &mut |done, total| {
-                    publish(
-                        shared,
-                        Phase::Downloading {
-                            version,
-                            done,
-                            total,
-                        },
-                    );
-                    repaint.request_repaint();
-                })
-                .and_then(|entries| w2_update::install(&target, &entries));
+            let releases = Releases::github(CURRENT);
+            let mut progress = |done, total| {
+                publish(
+                    shared,
+                    Phase::Downloading {
+                        version,
+                        done,
+                        total,
+                    },
+                );
+                repaint.request_repaint();
+            };
+            let result = match &install {
+                Install::InPlace(target) => releases
+                    .download(version, &mut progress)
+                    .and_then(|entries| w2_update::install(target, &entries))
+                    .map(|()| Phase::Installed(version)),
+                _ => releases
+                    .download_installer(version, &mut progress)
+                    .map(|path| Phase::InstallerReady { version, path }),
+            };
             match result {
-                Ok(()) => Phase::Installed(version),
+                Ok(phase) => phase,
                 Err(message) => Phase::Failed {
                     version,
                     install,
@@ -146,6 +162,23 @@ impl Updates {
                 },
             }
         });
+    }
+
+    /// Hand the checked MSI to Windows Installer; the caller then quits.
+    fn run_installer(&mut self) -> Result<(), String> {
+        let Phase::InstallerReady { version, path } = self.phase() else {
+            return Err("No installer is ready.".to_owned());
+        };
+        w2_update::run_installer(&path).inspect_err(|message| {
+            publish(
+                &self.phase,
+                Phase::Failed {
+                    version,
+                    install: Install::Installer,
+                    message: message.clone(),
+                },
+            );
+        })
     }
 }
 
@@ -192,6 +225,7 @@ impl DesktopShell {
                 _ => "Updating…".to_owned(),
             },
             Phase::Installed(_) => "Restart to update".to_owned(),
+            Phase::InstallerReady { .. } => "Install update".to_owned(),
             Phase::Failed { .. } => "Update failed".to_owned(),
             _ => return,
         };
@@ -218,6 +252,9 @@ impl DesktopShell {
                 format!("OpenCan {version} is out. Home has the update.")
             }
             Phase::Downloading { version, .. } => format!("Downloading OpenCan {version}…"),
+            Phase::InstallerReady { version, .. } => {
+                format!("The OpenCan {version} installer is ready.")
+            }
             Phase::Installed(version) => {
                 format!("OpenCan {version} is installed. Restart to use it.")
             }
@@ -250,6 +287,15 @@ impl DesktopShell {
             ),
             Phase::Available {
                 version,
+                install: Install::Installer,
+            } => (
+                format!("OpenCan {version} is out"),
+                format!(
+                    "You have {CURRENT}. Updating downloads its Windows installer from GitHub and checks it. OpenCan then closes while the installer updates it. Your settings, teams and progress stay."
+                ),
+            ),
+            Phase::Available {
+                version,
                 install: Install::Manual(reason),
             } => (
                 format!("OpenCan {version} is out"),
@@ -269,6 +315,10 @@ impl DesktopShell {
             Phase::Installed(version) => (
                 format!("OpenCan {version} is installed"),
                 "Restart OpenCan to start using it.".to_owned(),
+            ),
+            Phase::InstallerReady { version, .. } => (
+                format!("The OpenCan {version} installer is ready"),
+                "OpenCan closes and the installer updates it. Start OpenCan again when the installer finishes.".to_owned(),
             ),
             Phase::Failed { message, .. } => (
                 "The update didn't finish".to_owned(),
@@ -311,7 +361,7 @@ impl DesktopShell {
         // Ghost on the left closes; the primary action, if any, is on the right.
         let (close_label, primary) = match &phase {
             Phase::Available {
-                install: Install::InPlace(_),
+                install: Install::InPlace(_) | Install::Installer,
                 ..
             } => ("Later", Some("Update")),
             Phase::Available {
@@ -319,10 +369,11 @@ impl DesktopShell {
                 ..
             } => ("Close", Some("Copy link")),
             Phase::Failed {
-                install: Install::InPlace(_),
+                install: Install::InPlace(_) | Install::Installer,
                 ..
             } => ("Close", Some("Try again")),
             Phase::Installed(_) => ("Later", Some("Quit now")),
+            Phase::InstallerReady { .. } => ("Later", Some("Install now")),
             Phase::Downloading { .. } => ("Hide", None),
             _ => ("Close", None),
         };
@@ -384,6 +435,14 @@ impl DesktopShell {
                 kit.toast("Link copied", "Paste it into your browser.");
             }
             Phase::Installed(_) => self.menu.request(Request::Quit),
+            // Close at once, without the quit fade: the installer replaces
+            // this client's files as soon as it gets going.
+            Phase::InstallerReady { .. } => {
+                if self.menu.updates.run_installer().is_ok() {
+                    self.worker.cancel();
+                    kit.ui.ctx().send_viewport_cmd(ui::ViewportCommand::Close);
+                }
+            }
             _ => {
                 let ctx = kit.ui.ctx().clone();
                 self.menu.updates.download(&ctx);

@@ -5,7 +5,9 @@
 //! Unix keeps the open file alive, and Windows allows renaming (not deleting)
 //! a running .exe, so the old one is left as `.old` and removed next launch.
 //! On macOS the whole app bundle is swapped, keeping its signature intact.
+//! A Windows Installer (MSI) install is upgraded by its own new MSI instead.
 use crate::Entry;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -26,6 +28,8 @@ pub enum Target {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Install {
     InPlace(Target),
+    /// Installed by the Windows MSI: run the new release's MSI over it.
+    Installer,
     /// Why the player must download the release themselves.
     Manual(String),
 }
@@ -46,26 +50,26 @@ pub fn developer_build(exe: &Path) -> bool {
         .any(|folder| folder.join("CACHEDIR.TAG").is_file())
 }
 
-/// Installs a package manager or installer owns.
+/// Linux installs a package manager owns.
 fn managed(exe: &Path) -> Option<&'static str> {
     if cfg!(target_os = "linux")
         && ["/usr", "/opt", "/nix", "/snap", "/app"]
             .iter()
             .any(|root| exe.starts_with(root))
     {
-        return Some("OpenCan was installed by your package manager, so update it there");
-    }
-    if cfg!(windows)
-        && ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .any(|root| exe.starts_with(root))
-    {
-        return Some(
-            "OpenCan was installed with its Windows installer, so download the new installer",
-        );
+        return Some("OpenCan was installed from a package, so download the new package");
     }
     None
+}
+
+/// The release MSI installs per user into `%LOCALAPPDATA%\Programs\Worms2`.
+pub(crate) fn msi_install(exe: &Path, local_app_data: Option<&OsStr>) -> bool {
+    let (Some(folder), Some(local)) = (exe.parent(), local_app_data) else {
+        return false;
+    };
+    let expected = Path::new(local).join("Programs").join("Worms2");
+    // Windows paths compare without case.
+    folder.to_string_lossy().to_lowercase() == expected.to_string_lossy().to_lowercase()
 }
 
 fn writable(folder: &Path) -> bool {
@@ -83,6 +87,9 @@ fn writable(folder: &Path) -> bool {
 pub fn plan(exe: &Path) -> Install {
     if let Some(reason) = managed(exe) {
         return Install::Manual(reason.to_owned());
+    }
+    if cfg!(windows) && msi_install(exe, std::env::var_os("LOCALAPPDATA").as_deref()) {
+        return Install::Installer;
     }
     let target = match app_root(exe) {
         Some(app) => Target::Bundle(app.to_path_buf()),
@@ -216,9 +223,17 @@ fn install_bundle(app: &Path, entries: &[Entry]) -> Result<(), String> {
     result
 }
 
-/// Remove what an earlier update left behind: the old Windows binary and
-/// any staged or replaced app bundle.
+/// Remove what an earlier update left behind: the old Windows binary, a
+/// downloaded installer and any staged or replaced app bundle.
 pub fn clean_previous(exe: &Path) {
+    if let Ok(children) = fs::read_dir(std::env::temp_dir()) {
+        for child in children.flatten() {
+            let name = child.file_name().to_string_lossy().into_owned();
+            if name.starts_with(crate::INSTALLER_PREFIX) && name.ends_with(".msi") {
+                let _ = fs::remove_file(child.path());
+            }
+        }
+    }
     let name = file_name(exe);
     let _ = fs::remove_file(sibling(exe, format!("{name}.old")));
     let _ = fs::remove_file(sibling(exe, format!(".{name}.new")));

@@ -38,7 +38,7 @@ Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), and the
 | `w2-app` | Platform-free navigation, retained drafts, editor transactions and cancellable previews. |
 | `w2-render` | Host-independent indexed drawing and line rasterisation (`no_std`). |
 | `w2-ui` | Game-owned drawing, controls, focus, GPU presentation and native accessibility. |
-| `w2-update` | Release updates: finds the newest GitHub release, checks its archive's SHA-256 and swaps the client in place. Launches nothing. |
+| `w2-update` | Release updates: finds the newest GitHub release, checks its archive's SHA-256 and swaps the client in place, or hands a checked MSI to `msiexec` for an MSI install (the client's only process launch). |
 | `w2-platform` | Audio output and decoding, audio settings and controller input. |
 | `w2-client` | The desktop client: frontend, setup, match runtime, editors, missions and network transport. |
 | `tools/asset-inspect` | `w2-asset-inspect`: read-only inspection of archives, terrain, themes and resource profiles. |
@@ -205,7 +205,8 @@ Every release archive contains exactly the client, the root `README.md` and
 and enforces this. The in-game updater depends on the published names: it
 follows `releases/latest` to the newest `v<version>` tag, then downloads
 `worms2-<version>-<platform>.tar.gz` (Linux) or `.zip` (Windows, macOS) with
-its `.sha256` from that release. Keep those names if the packaging changes.
+its `.sha256` from that release, or `worms2-<version>-windows-x86_64.msi` for
+an MSI install. Keep those names if the packaging changes.
 Build one with the pipeline:
 
 ```sh
@@ -250,7 +251,9 @@ checkout, so later runs reuse compiled dependencies and downloads.
 
 - macOS is cross-built with clang and `ld64.lld` against a macOS SDK fetched
   from a pinned, checksummed URL; the SDK never enters an artifact. Apple
-  Silicon clients carry the linker's ad-hoc signature. The DMG is an ISO 9660
+  Silicon clients carry the linker's ad-hoc signature. C in dependencies
+  (`ring`) needs `CC_<target>` set to the same clang with `--target` and
+  `-isysroot`, and `AR_<target>=llvm-ar`, as `release.yml` does. The DMG is an ISO 9660
   image (`genisoimage`) that macOS opens as a disk image. A Mac client cannot
   start on Linux, so verification checks its Mach-O header and that every
   signed page matches its code signature instead.

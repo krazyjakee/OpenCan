@@ -57,6 +57,26 @@ class ClientPolicyTests(unittest.TestCase):
         manifest.write_text(original)
         self.assertEqual(client_policy.check(self.root), len(client_policy.MEMBERS))
 
+    def test_installer_launch_allowance_is_one_updater_file(self):
+        updater = self.root / "crates/w2-update/src"
+        launch = 'use std::process::Command;\npub fn run() { let _ = Command::new("msiexec.exe"); }\n'
+        (updater / "msi.rs").write_text(launch)
+        self.assertEqual(client_policy.check(self.root), len(client_policy.MEMBERS) + 1)
+        for path, source in (
+            (updater / "lib.rs", launch),
+            (self.source, launch),
+            (updater / "msi.rs", "use std::process::Child;\n"),
+            (updater / "msi.rs", "use std::process as host;\n"),
+        ):
+            with self.subTest(path=path, source=source):
+                original = path.read_text()
+                path.write_text(source)
+                with self.assertRaises(ValueError):
+                    client_policy.check(self.root)
+                path.write_text(original)
+        (updater / "msi.rs").write_text(launch)
+        self.assertEqual(client_policy.check(self.root), len(client_policy.MEMBERS) + 1)
+
     def test_native_shader_allowance_stays_inside_owned_renderer(self):
         crate = self.root / "crates/w2-ui"
         main = crate / "src/gpu.rs"

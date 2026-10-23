@@ -5,17 +5,21 @@
 //! for this platform is checked against the release's published SHA-256,
 //! unpacked in memory and swapped in beside the running client. Installs a
 //! package manager or installer owns are never touched; the player is pointed
-//! at the release page instead. Nothing is executed: the player restarts.
+//! at the release page instead. A Windows Installer install is upgraded by
+//! handing the new, checked MSI to the system's msiexec, the only process
+//! this crate starts. Otherwise the player restarts.
 
 mod archive;
 mod install;
+mod msi;
 mod net;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 pub use archive::Entry;
-pub use install::{Install, clean_previous, developer_build, install, plan};
+pub use install::{Install, Target, clean_previous, developer_build, install, plan};
+pub use msi::run_installer;
 
 /// Where releases are published.
 pub const REPOSITORY: &str = "krazyjakee/OpenCan";
@@ -23,6 +27,8 @@ const ORIGIN: &str = "https://github.com";
 
 /// The largest archive accepted; releases are about 35 MB.
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+/// Downloaded MSIs wait in the temporary folder under this name.
+const INSTALLER_PREFIX: &str = "OpenCan-update-";
 
 /// A release version: major.minor.patch. Pre-releases are never offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -135,21 +141,55 @@ impl Releases {
             Format::TarGz => "tar.gz",
             Format::Zip => "zip",
         };
-        let asset = format!("worms2-{version}-{name}.{extension}");
-        let base = format!(
-            "{}/{}/releases/download/v{version}/{asset}",
-            self.origin, self.repository
-        );
-        let checksum = net::get(&format!("{base}.sha256"), &self.agent, 1024, &mut |_, _| {})?;
-        let expected = parse_checksum(&checksum, &asset)?;
-        let bytes = net::get(&base, &self.agent, MAX_ARCHIVE_BYTES, progress)?;
-        if sha256_hex(&bytes) != expected {
-            return Err("The download does not match its published checksum.".to_owned());
-        }
+        let bytes = self.fetch(
+            version,
+            &format!("worms2-{version}-{name}.{extension}"),
+            progress,
+        )?;
         match format {
             Format::TarGz => archive::tar_gz(&bytes),
             Format::Zip => archive::zip(&bytes),
         }
+    }
+}
+
+impl Releases {
+    /// Download `version`'s Windows MSI, check it and leave it in the
+    /// temporary folder for [`run_installer`].
+    pub fn download_installer(
+        &self,
+        version: Version,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<PathBuf, String> {
+        let bytes = self.fetch(
+            version,
+            &format!("worms2-{version}-windows-x86_64.msi"),
+            progress,
+        )?;
+        let path = std::env::temp_dir().join(format!("{INSTALLER_PREFIX}{version}.msi"));
+        std::fs::write(&path, bytes)
+            .map_err(|error| format!("Could not save the installer: {error}"))?;
+        Ok(path)
+    }
+
+    /// One release file, checked against its published SHA-256.
+    fn fetch(
+        &self,
+        version: Version,
+        asset: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, String> {
+        let url = format!(
+            "{}/{}/releases/download/v{version}/{asset}",
+            self.origin, self.repository
+        );
+        let checksum = net::get(&format!("{url}.sha256"), &self.agent, 1024, &mut |_, _| {})?;
+        let expected = parse_checksum(&checksum, asset)?;
+        let bytes = net::get(&url, &self.agent, MAX_ARCHIVE_BYTES, progress)?;
+        if sha256_hex(&bytes) != expected {
+            return Err("The download does not match its published checksum.".to_owned());
+        }
+        Ok(bytes)
     }
 }
 
