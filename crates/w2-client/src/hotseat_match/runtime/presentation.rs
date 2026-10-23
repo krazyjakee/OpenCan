@@ -1082,7 +1082,6 @@ impl MatchPresentation {
             let up = core.turn.phase == w2_sim::hotseat_match::TurnPhase::Active
                 && !core.configuration.cpu_team(active.0)
                 && core.controls.selection_present[slot]
-                && core.controls.rope[slot].word_23c == 0
                 && actor.words().body.contact.landing.entry.word_8c == 0x67
                 && self.environment_scene.aim_words(core, slot).style != 0;
             up.then_some(core.controls.shooting[slot].aim)

@@ -325,8 +325,14 @@ impl TargetUi {
             let body = actor.words().body;
             let from = body.contact.landing.position;
             let word = |value: i32| value as f32 / 65536.0;
-            let target =
+            let mut target =
                 crate::world_pointer::aim_word([word(from.x), word(from.y)], [word(x), word(y)]);
+            if let Some(weapon) = core.controls.selected_profile(slot) {
+                target = crate::hotseat_match::controls::reachable_aim(
+                    core.configuration.weapons[weapon],
+                    target,
+                );
+            }
             // 4247e0 mirrors the aim for a worm whose 1a0 is negative.
             let facing = if (body.contact.word_1a0 as i32) < 0 {
                 -1

@@ -186,7 +186,11 @@ switch.
 
 - **Modern mouse.** The battlefield shows your team's pointer. Once the
   pointer moves over the battlefield, the crosshair turns towards it, and a
-  pointer well behind the worm turns it round with a short step. Pressing an
+  pointer well behind the worm turns it round with a short step. Mouse aim
+  works with every weapon that shows a crosshair: the launched and thrown
+  weapons, the guns, the Ninja Rope (before it is fired), Kamikaze, the Blow
+  Torch and the Baseball Bat. Weapons with set positions or a limited arc
+  (Kamikaze, Blow Torch, Bat, Mortar) take the position nearest the pointer. Pressing an
   aim or walk key, or the stick, hands the worm back until the pointer moves
   again. Aiming or walking commits you to your worm, as in the original,
   so while you can still choose another worm the crosshair waits: scroll or

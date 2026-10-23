@@ -8,6 +8,12 @@ mod poses;
 
 use poses::{aim_pose, aim_resources, phase_mode, prefire_pose, selected_aim};
 
+/// The aim `weapon` can actually hold nearest `aim`: its own positions
+/// (Kamikaze's eighth turns, the Blow Torch's three) and limits (Bat, Mortar).
+pub(in crate::hotseat_match) fn reachable_aim(weapon: MatchWeapon, aim: i32) -> i32 {
+    selected_aim(weapon, aim.clamp(0, 0x10000))
+}
+
 use super::{CheckedHotseatSetup, MatchWeapon, PreparedMatchResources};
 use w2_sim::hotseat_match::{ShootingState, ShotEffect, ShotPhase, TurnPhase, TurnState};
 use w2_sim::random::GameRandomStreams;
