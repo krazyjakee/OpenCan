@@ -374,6 +374,19 @@ Music keeps playing while the game is paused or showing an action replay.
 Results play track 11 on repeat. A won mission or network series plays track
 13 once, and a lost one plays track 12 once.
 
+## Updates
+
+When the game starts, it asks GitHub whether a newer OpenCan release is out.
+If one is, Home shows an **Update to …** button. **Update** downloads that
+release for your platform, checks it against its published checksum and
+replaces your copy; restart the game to use it. Your settings, teams and
+progress are kept. Installs your package manager or the Windows installer
+made, and read-only folders, are not touched: the dialog gives the release
+page to download from instead.
+
+Turn the check off, or look now, under **Settings → Game data → Updates**.
+Builds you compile yourself never update themselves.
+
 ## Storage
 
 Your settings and edits are stored outside the game data:
@@ -398,7 +411,7 @@ The working directory is never used.
 | `gameplay-controls.conf`, `preview-keys-v1.conf` | Controls |
 | `audio-settings.bin`, `cd-order-v1.bin`, `music-files-v1.txt` | Audio and music order |
 | `display-v1.conf`, `video-detail-v1.conf` | Display |
-| `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus; accessibility |
+| `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus, update checks; accessibility |
 | `multiplayer-v1.conf`, `multiplayer-servers-v1.conf` | Online name, nation and servers |
 | `data-folder-v1.conf` | The game-data folder last used |
 | `language.w2lang`, `logic-seed-v1.bin` | Language and seed state |

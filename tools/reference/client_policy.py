@@ -31,12 +31,13 @@ MEMBERS = {
     "crates/w2-terrain": "w2-terrain",
     "tools/asset-inspect": "w2-asset-inspect",
     "crates/w2-net": "w2-net",
+    "crates/w2-update": "w2-update",
 }
 DEPENDENCIES = {
     "w2-assets": {"w2-formats": {"path": "../w2-formats"}},
     "w2-client": {
         name: {"path": f"../{name}"}
-        for name in ("w2-app", "w2-assets", "w2-content", "w2-formats", "w2-render", "w2-sim", "w2-net", "w2-platform", "w2-replay", "w2-terrain", "w2-ui")
+        for name in ("w2-app", "w2-assets", "w2-content", "w2-formats", "w2-render", "w2-sim", "w2-net", "w2-platform", "w2-replay", "w2-terrain", "w2-ui", "w2-update")
     },
     "w2-asset-inspect": {
         name: {"path": f"../../crates/{name}"}
@@ -101,6 +102,19 @@ DEPENDENCIES["w2-replay"] = {
 DEPENDENCIES["w2-terrain"] = {
     name: {"path": f"../{name}"}
     for name in ("w2-content", "w2-render", "w2-sim")
+}
+
+# Release updates: HTTPS GETs to the project's GitHub releases only, through
+# ureq's pure-Rust rustls client on ring, trusting the operating system's
+# certificate store (no bundled CA list). The archive is checked against its
+# published SHA-256 and unpacked in memory by owned tar/zip readers; the new
+# client is written beside the old one and swapped by rename. Nothing is
+# launched: the player restarts. No game data, simulation or socket server.
+DEPENDENCIES["w2-update"] = {
+    "ureq": {"version": "=3.5.0", "default-features": False,
+             "features": ["rustls-no-provider", "_ring", "platform-verifier"]},
+    "sha2": {"version": "=0.10.9", "default-features": False},
+    "flate2": {"version": "=1.1.10", "default-features": False, "features": ["rust_backend"]},
 }
 
 # Session protocol is memory-only: no transport, filesystem or host clock.

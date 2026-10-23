@@ -38,6 +38,7 @@ Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), and the
 | `w2-app` | Platform-free navigation, retained drafts, editor transactions and cancellable previews. |
 | `w2-render` | Host-independent indexed drawing and line rasterisation (`no_std`). |
 | `w2-ui` | Game-owned drawing, controls, focus, GPU presentation and native accessibility. |
+| `w2-update` | Release updates: finds the newest GitHub release, checks its archive's SHA-256 and swaps the client in place. Launches nothing. |
 | `w2-platform` | Audio output and decoding, audio settings and controller input. |
 | `w2-client` | The desktop client: frontend, setup, match runtime, editors, missions and network transport. |
 | `tools/asset-inspect` | `w2-asset-inspect`: read-only inspection of archives, terrain, themes and resource profiles. |
@@ -201,7 +202,11 @@ cargo run -p w2-asset-inspect -- --asset-root /path/to/data Data/Gfx/Gfx.dir --s
 
 Every release archive contains exactly the client, the root `README.md` and
 `THIRD_PARTY_NOTICES.md`; the [release allowlist](RELEASE_ALLOWLIST.md) defines
-and enforces this. Build one with the pipeline:
+and enforces this. The in-game updater depends on the published names: it
+follows `releases/latest` to the newest `v<version>` tag, then downloads
+`worms2-<version>-<platform>.tar.gz` (Linux) or `.zip` (Windows, macOS) with
+its `.sha256` from that release. Keep those names if the packaging changes.
+Build one with the pipeline:
 
 ```sh
 python3 tools/reference/release_pipeline.py <commit> <workdir> --platform linux --verify-checkout

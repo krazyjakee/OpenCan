@@ -1,5 +1,5 @@
 //! Frame around every screen: vignette, top bar, prompt bar, toasts and the
-//! menu-wide dialogs (Quit, Credits, What's new, player card).
+//! menu-wide dialogs (Quit, Credits, What's new, player card, update).
 
 use super::*;
 use theme::{Fill, TextStyle};
@@ -398,6 +398,7 @@ impl DesktopShell {
             Dialog::Credits => self.credits_dialog(kit, screen, rem),
             Dialog::Changelog => self.changelog_dialog(kit, screen, rem),
             Dialog::PlayerCard => self.player_card(kit, screen, rem),
+            Dialog::Update => self.update_dialog(kit, screen, rem),
         }
     }
 
