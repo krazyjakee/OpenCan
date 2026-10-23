@@ -276,6 +276,27 @@ fn semantic_list_retains_its_children_and_logical_bounds_at_zoom() {
     assert!((bounds.height() - f64::from(response.rect.height())).abs() < 0.0001);
 }
 #[test]
+fn widget_added_again_from_a_child_ui_has_one_semantic_parent() {
+    let context = Context::default();
+    context.enable_accesskit();
+    let id = Id::new("folder-field");
+    let mut text = String::from("C:\\Games\\Worms 2");
+    let output = context.run_ui(RawInput::default(), |ui| {
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 24.0));
+        ui.interact(rect, id, Sense::click());
+        let mut child = ui.new_child(crate::UiBuilder::new().max_rect(rect).id_salt(id));
+        child.add(crate::TextEdit::singleline(&mut text).id(id));
+    });
+    let update = output.platform_output.accesskit_update.unwrap();
+    let parents = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.children().contains(&id.accesskit_id()))
+        .count();
+    // AccessKit's Windows adapter panics on a child listed by two parents.
+    assert_eq!(parents, 1);
+}
+#[test]
 fn closing_modal_allows_guarded_caller_focus_restoration() {
     let context = Context::default();
     let mut caller = Id::NULL;
