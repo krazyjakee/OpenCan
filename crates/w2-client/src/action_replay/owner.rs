@@ -465,7 +465,10 @@ impl ActionReplayRuntime {
         view.playback
             .runtime
             .mirror_action_replay_presentation(self.live.action_replay_presentation());
-        if view.paused {
+        //The clip start is restored only at full black. Advancing behind the
+        //fade-out played the first ~30 ticks unseen, so hold it until then.
+        if view.paused || !view.preparing && self.live.action_replay_entry_waiting() {
+            view.debt = Duration::ZERO;
             return Ok(());
         }
         let (budget, until) = if view.preparing {

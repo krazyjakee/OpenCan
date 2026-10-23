@@ -132,6 +132,11 @@ impl NormalHotseatRuntime {
         self.presentation.replay_scene_exposed()
     }
 
+    pub(crate) fn action_replay_entry_waiting(&self) -> bool {
+        self.presentation
+            .replay_entry_waiting(self.core.forced_draw())
+    }
+
     ///Exactly the replay owner's existing sample. Keep this live presentation
     ///owner, including remainder/owed tokens, while its authoritative core is
     ///frozen; playback receives only a read-only mirror for drawing.
