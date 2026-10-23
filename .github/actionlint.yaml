@@ -1,0 +1,4 @@
+# The self-hosted Linux runners carry this label (see .github/workflows).
+self-hosted-runner:
+  labels:
+    - wormies

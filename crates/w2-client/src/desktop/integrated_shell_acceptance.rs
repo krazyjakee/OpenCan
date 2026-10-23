@@ -18,7 +18,9 @@ fn finish(
     desktop: &mut DesktopShell,
     ready: impl Fn(&DesktopShell) -> bool,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Real file I/O: the self-hosted CI VM's throttled disk can take several
+    // seconds per job. The deadline only catches a worker that never finishes.
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         harness.frame(desktop, vec![]);
         if !desktop.worker.busy() && ready(desktop) {

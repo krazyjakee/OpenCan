@@ -2,8 +2,9 @@
 """Build and package a checked commit directly in the shared checkout.
 
 Hold one validation slot with CARGO_BUILD_JOBS=1 and CARGO_TARGET_DIR pointing
-at that slot's warm target (GitHub-hosted runners are single-use and exempt). No source export, clone or private build checkout is
-created. Compiler inputs must match HEAD and stay unchanged during the build.
+at that slot's warm target (GitHub Actions runners, hosted or self-hosted, run
+on dedicated CI machines and are exempt). No source export, clone or private
+build checkout is created. Compiler inputs must match HEAD and stay unchanged during the build.
 Public-source inspection is metadata-only. Runtime/hardware QA is separate.
 """
 
@@ -185,8 +186,9 @@ PLATFORM_RUSTFLAGS = {"linux": "", "windows": " -C link-arg=-Wl,--no-insert-time
 
 def _cargo_env(source, target_dir, platform="linux"):
     env = dict(os.environ)
-    # The slot rule shares the development host; a hosted CI runner is not shared.
-    if env.get("CARGO_BUILD_JOBS") != "1" and env.get("RUNNER_ENVIRONMENT") != "github-hosted":
+    # The slot rule shares the development host; Actions runners (hosted or the
+    # self-hosted CI VM) do not run there.
+    if env.get("CARGO_BUILD_JOBS") != "1" and env.get("GITHUB_ACTIONS") != "true":
         raise ValueError("Run under one validation slot with CARGO_BUILD_JOBS=1")
     cargo_home = pathlib.Path(env.get("CARGO_HOME", pathlib.Path.home() / ".cargo")).resolve()
     # Shared machine: cap libtest parallelism unless the caller chose lower.
@@ -462,7 +464,8 @@ def run(repo, commit, workdir, platform, originals=frozenset(), repeat=False, ve
         "build": {"command": first["build_command"], "rustflags": first["rustflags"],
                   "environment": {"CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "default"),
                                   "CARGO_INCREMENTAL": "0",
-                                  "RUNNER_ENVIRONMENT": os.environ.get("RUNNER_ENVIRONMENT")},
+                                  "RUNNER_ENVIRONMENT": os.environ.get("RUNNER_ENVIRONMENT"),
+                                  "GITHUB_ACTIONS": os.environ.get("GITHUB_ACTIONS")},
                   "build_root": str(first["source"]), "target_directory": str(first["client"].parent)},
         "linux_sysroot": first["linux_sysroot"],
         "dependency_licences": first["licences"],

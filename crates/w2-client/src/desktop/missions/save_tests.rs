@@ -14,7 +14,7 @@ fn saving(directory: &crate::test_support::TestDirectory) -> (DesktopShell, Miss
 }
 
 fn settle(desktop: &mut DesktopShell, mut poll: impl FnMut(&mut DesktopShell)) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while desktop.missions.pending.is_some() {
         poll(desktop);
         assert!(Instant::now() < deadline, "{}", desktop.missions.message);

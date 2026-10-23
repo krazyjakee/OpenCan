@@ -22,7 +22,7 @@ fn image(width: u16, height: u16, byte: u8) -> Vec<u8> {
     bytes
 }
 fn wait(worker: &mut SourceWorker) -> WorkerPoll {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let result = worker.poll();
         if !matches!(result, WorkerPoll::Pending) {
@@ -83,7 +83,7 @@ fn completion_from_changed_owner_is_discarded_before_installation_and_next_job_r
         .preview(Arc::clone(&source), "bits.img".to_owned(), None, 0)
         .unwrap();
     worker.bind_owner([1; 32]);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         match worker.poll_owned([2; 32]) {
             WorkerPoll::Pending => {
