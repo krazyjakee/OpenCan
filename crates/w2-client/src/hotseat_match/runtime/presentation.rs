@@ -461,6 +461,10 @@ impl MatchPresentation {
         self.replay_overlay.active()
     }
 
+    pub(super) fn replay_entry_waiting(&self, forced_draw: bool) -> bool {
+        self.outer_counter.replay_entry_waiting(forced_draw)
+    }
+
     pub(super) fn finish_replay_presentation(&mut self) {
         self.outer_counter.finish_replay();
         self.replay_overlay.set_active(false);

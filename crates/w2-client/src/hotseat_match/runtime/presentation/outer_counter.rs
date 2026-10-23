@@ -88,6 +88,17 @@ impl OuterCounter {
         false
     }
 
+    ///The entry fade is still approaching445bf0's restore at full black.
+    ///A forced draw or unavailable counter never completes it, so neither waits.
+    pub(super) fn replay_entry_waiting(self, forced_draw: bool) -> bool {
+        !forced_draw
+            && self.unavailable.is_none()
+            && matches!(
+                self.replay_entry,
+                ReplayEntry::FadeOut | ReplayEntry::AwaitRestore
+            )
+    }
+
     pub(super) fn has_pending(self) -> bool {
         self.pending != 0
     }
