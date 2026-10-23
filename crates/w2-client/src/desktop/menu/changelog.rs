@@ -12,8 +12,11 @@ const CHANGELOG: &str = r#"# Changelog
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
-## Unreleased
+## 0.1.4 — 2026-10-23
 
+- Modern controls are the default: aim and fire with the mouse, pick worms with the wheel, and scroll at the window edges. Classic keeps the original keys.
+- What's new on Home shows these notes.
+- The game checks GitHub for a newer release and can update itself.
 - Action replays start from the beginning of the shot instead of partway through.
 - Mad Cow and Cloned Sheep spend one from stock per animal and fire once per turn.
 - Kamikaze and herd weapons can be used mid-jump.
