@@ -1,0 +1,222 @@
+//! What's new: the release notes from CHANGELOG.md, opened from Home.
+
+use super::*;
+use chrome::scoped;
+use theme::TextStyle;
+use widgets::ButtonStyle;
+
+/// A copy of the root CHANGELOG.md, which a test keeps identical. The client
+/// policy rejects compiling in outside files, so the notes are a literal.
+const CHANGELOG: &str = r#"# Changelog
+
+What changed in each OpenCan release, newest first. The game shows these
+notes under What's new on the Home screen.
+
+## Unreleased
+
+- Action replays start from the beginning of the shot instead of partway through.
+- Mad Cow and Cloned Sheep spend one from stock per animal and fire once per turn.
+- Kamikaze and herd weapons can be used mid-jump.
+- A blast that reaches the Ninja Rope detaches it.
+- Fire releases parachuting crates during a crate drop.
+- Fixed worms that could not switch away from the Bazooka.
+- Cheat words work in every local match outside missions.
+- Team bars close up when a team is eliminated, and damage notices show the damage taken.
+- Flags for all 49 nations. Menu titles use the system font by default.
+- The mouse wheel no longer changes menu values, and scrollbars can be dragged.
+- Replays recorded with earlier versions no longer play back.
+
+## 0.1.3 — 2026-10-23
+
+- Fixed a crash at launch on Windows.
+
+## 0.1.2 — 2026-10-23
+
+- The project is now called OpenCan.
+- A new full-window menu over a live battlefield, covering every page.
+- Action replay: watch the last action again, with pause, quarter speed and fast-forward.
+- Online series play to a number of victories across rounds.
+- Online matches keep real time on the joining side.
+- Real projectile art, shell cases, and firable MB Bomb and Donkey.
+- Worms lean on slopes.
+- Mission passwords are gone. Won missions keep their progress, and Settings can reset game data.
+- Many gameplay, audio, camera and menu fixes from play testing.
+
+## 0.1.1 — 2026-10-21
+
+- Reworked Internet multiplayer, with configurable servers.
+- If the game data is missing, a file picker asks for the game.
+- A new icon.
+
+## 0.1.0 — 2026-10-21
+
+- First public release.
+"#;
+
+enum Line<'a> {
+    Release(&'a str),
+    Item(&'a str),
+}
+
+/// Release headings and their bullets; the title and intro are for readers
+/// of the file.
+fn lines(notes: &str) -> impl Iterator<Item = Line<'_>> {
+    notes
+        .lines()
+        .filter_map(|line| match line.strip_prefix("## ") {
+            Some(release) => Some(Line::Release(release)),
+            None => line.strip_prefix("- ").map(Line::Item),
+        })
+}
+
+impl DesktopShell {
+    pub(super) fn changelog_dialog(&mut self, kit: &mut Kit, screen: Rect, rem: f32) {
+        let inner = kit.modal_box(
+            screen,
+            vec2(40.0 * rem, 30.0 * rem),
+            "What's new",
+            None,
+            0.0,
+        );
+        let close = Rect::from_center_size(
+            pos2(inner.center().x, inner.bottom() - 1.5 * rem),
+            vec2(9.0 * rem, 3.0 * rem),
+        );
+        let body = Rect::from_min_max(inner.min, pos2(inner.right(), close.top() - 0.8 * rem));
+
+        // The wheel over the notes, or Up and Down, scroll them.
+        let step = 3.0 * rem;
+        let mut scroll = self.menu.changelog_scroll;
+        if kit
+            .ui
+            .input(|input| input.pointer.hover_pos())
+            .is_some_and(|pos| body.contains(pos))
+        {
+            scroll -= kit.ui.input(|input| input.raw_scroll_delta.y);
+        }
+        match kit.nav.actions.dir {
+            Some(focus::Dir::Up) => scroll -= step,
+            Some(focus::Dir::Down) => scroll += step,
+            _ => {}
+        }
+        let max_scroll = (self.menu.changelog_height - body.height()).max(0.0);
+        scroll = scroll.clamp(0.0, max_scroll);
+        self.menu.changelog_scroll = scroll;
+
+        let painter = kit.painter().with_clip_rect(body);
+        let bullet = 1.2 * rem;
+        let width = body.width() - bullet - 1.2 * rem;
+        let top = body.top() - scroll;
+        let mut y = top;
+        for (index, line) in lines(CHANGELOG).enumerate() {
+            match line {
+                Line::Release(release) => {
+                    if index > 0 {
+                        y += 0.9 * rem;
+                    }
+                    y += theme::text(
+                        &painter,
+                        pos2(body.left(), y),
+                        release,
+                        1.25 * rem,
+                        TextStyle::DisplayPlain(theme::CRIMSON_DEEP),
+                    )
+                    .y;
+                    y += 0.4 * rem;
+                }
+                Line::Item(item) => {
+                    theme::text(
+                        &painter,
+                        pos2(body.left() + 0.3 * rem, y),
+                        "•",
+                        0.95 * rem,
+                        TextStyle::Plain(theme::INK),
+                    );
+                    y += theme::paragraph(
+                        &painter,
+                        pos2(body.left() + bullet, y),
+                        width,
+                        item,
+                        0.95 * rem,
+                        theme::INK,
+                    );
+                    y += 0.3 * rem;
+                }
+            }
+        }
+        self.menu.changelog_height = y - top;
+        if max_scroll > 0.0 {
+            let track = Rect::from_min_max(
+                pos2(body.right() - 0.35 * rem, body.top()),
+                body.right_bottom(),
+            );
+            let length = (body.height() / self.menu.changelog_height * track.height())
+                .max(2.0 * rem)
+                .min(track.height());
+            let thumb = Rect::from_min_size(
+                pos2(
+                    track.left(),
+                    track.top() + (track.height() - length) * scroll / max_scroll,
+                ),
+                vec2(track.width(), length),
+            );
+            painter.rect_filled(track, track.width() / 2.0, theme::ink(0.1));
+            painter.rect_filled(thumb, track.width() / 2.0, theme::INK_SOFT);
+        }
+        let text: Vec<&str> = lines(CHANGELOG)
+            .map(|line| match line {
+                Line::Release(text) | Line::Item(text) => text,
+            })
+            .collect();
+        kit.describe(
+            Id::new("menu-changelog-notes"),
+            body,
+            ui::WidgetType::Label,
+            &text.join(". "),
+            true,
+        );
+
+        let state = scoped(kit, |kit| {
+            kit.nav.prefer(Id::new("menu-changelog-close"));
+            kit.button(
+                Id::new("menu-changelog-close"),
+                close,
+                "Close",
+                ButtonStyle::Primary,
+                true,
+            )
+        });
+        if state.activated {
+            self.menu.request(Request::Close);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_notes_match_the_changelog_file() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../CHANGELOG.md");
+        let file = std::fs::read_to_string(path).expect("CHANGELOG.md");
+        assert!(
+            file == CHANGELOG,
+            "CHANGELOG.md changed: copy it into CHANGELOG in desktop/menu/changelog.rs"
+        );
+    }
+
+    #[test]
+    fn every_release_heading_has_notes() {
+        let mut lines = lines(CHANGELOG).peekable();
+        assert!(matches!(lines.peek(), Some(Line::Release(_))));
+        while let Some(line) = lines.next() {
+            if let Line::Release(release) = line {
+                assert!(
+                    matches!(lines.peek(), Some(Line::Item(_))),
+                    "{release} has no notes"
+                );
+            }
+        }
+    }
+}

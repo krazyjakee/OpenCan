@@ -9,6 +9,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 ROOT_FILES = {
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "README.md", "CONTRIBUTING.md", "LICENSE",
     ".gitattributes", ".gitignore", "THIRD_PARTY_NOTICES.md",
+    # The client's What's new test compares its notes with this file.
+    "CHANGELOG.md",
 }
 SCRIPT_FILES = {"play.sh"}
 SOURCE_TREES = {"crates", "tools", "docs"}
