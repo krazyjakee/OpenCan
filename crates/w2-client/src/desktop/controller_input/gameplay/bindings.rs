@@ -147,16 +147,14 @@ impl Bindings {
         bindings
     }
 
-    /// The classic keyboard with WASD beside the arrows, Space to jump, and
-    /// the mouse to aim, fire, pick worms and move the camera. Targeted
-    /// weapons still take a left click on the map. Z fires from the keyboard.
+    /// The classic keyboard with WASD beside the arrows, and the mouse to aim,
+    /// fire, pick worms and move the camera. Targeted weapons still take a
+    /// left click on the map; Space still fires.
     pub fn modern() -> Self {
         let mut bindings = Self::classic();
-        bindings.keys[Control::Fire as usize] = Key::Z;
         for (control, key) in [
             (Control::WalkLeft, Key::A),
             (Control::WalkRight, Key::D),
-            (Control::Jump, Key::Space),
             (Control::Backflip, Key::S),
         ] {
             bindings.alt_keys[control as usize] = Some(key);
