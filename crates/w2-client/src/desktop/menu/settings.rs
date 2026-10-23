@@ -54,6 +54,13 @@ pub(in crate::desktop) struct SettingsState {
     reset: Option<crate::desktop::user_data::Reset>,
 }
 
+impl SettingsState {
+    /// The player allows the launch look for a newer release.
+    pub(super) fn updates_allowed(&self) -> bool {
+        self.prefs.updates
+    }
+}
+
 /// Rows stacked down the panel's viewport, scrolled by the state's offset.
 pub(super) struct Rows {
     view: Rect,

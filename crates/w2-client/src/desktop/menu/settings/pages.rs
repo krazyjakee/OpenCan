@@ -539,6 +539,57 @@ impl DesktopShell {
             button,
             "Reconnects controller input, for a pad plugged in after launch.",
         );
+
+        rows.kicker(kit, "Updates");
+        let id = Id::new("menu-settings-updates");
+        let rect = rows.row(kit, ROW);
+        let mut prefs = self.menu.settings.prefs;
+        if kit.toggle(id, rect, "Check for updates", &mut prefs.updates, true) {
+            self.menu.settings.prefs = prefs;
+            self.save_menu_prefs();
+        }
+        rows.track(
+            kit,
+            id,
+            rect,
+            "Looks for a newer OpenCan on GitHub each time the game starts.",
+        );
+        let rect = rows.row(kit, ROW);
+        let button = Rect::from_min_size(
+            pos2(rect.right() - 11.0 * rem, rect.top()),
+            vec2(11.0 * rem, rect.height()),
+        );
+        let text = Rect::from_min_max(rect.min, pos2(button.left() - rem, rect.bottom()));
+        let status = self.update_status();
+        let painter = kit.painter();
+        let galley = painter.layout(
+            status,
+            theme::body(0.85 * rem),
+            theme::INK_SOFT,
+            text.width(),
+        );
+        let y = text.center().y - galley.size().y / 2.0;
+        painter.galley(pos2(text.left(), y), galley, theme::INK_SOFT);
+        let id = Id::new("menu-settings-update-check");
+        if kit
+            .button(
+                id,
+                button,
+                "Check now",
+                ButtonStyle::Primary,
+                !self.update_busy(),
+            )
+            .activated
+        {
+            let ctx = kit.ui.ctx().clone();
+            self.check_for_updates(&ctx);
+        }
+        rows.track(
+            kit,
+            id,
+            button,
+            "Looks for a newer release now. Home shows an Update button when one is out.",
+        );
         self.settings_reset_rows(kit, rows);
     }
 }

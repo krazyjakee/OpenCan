@@ -18,6 +18,7 @@ w2-sim = { path = "../w2-sim" }
 w2-replay = { path = "../w2-replay" }
 w2-terrain = { path = "../w2-terrain" }
 w2-ui = { path = "../w2-ui" }
+w2-update = { path = "../w2-update" }
 sha2 = { version = "=0.10.9", default-features = false }
 rusty_enet = { version = "=0.4.0", default-features = false, features = ["std"] }
 getrandom = { version = "=0.3.4", default-features = false }

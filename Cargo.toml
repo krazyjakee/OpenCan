@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/w2-net", "crates/w2-app", "crates/w2-assets", "crates/w2-client", "crates/w2-ui", "crates/w2-content", "crates/w2-formats", "crates/w2-render", "crates/w2-platform", "crates/w2-replay", "crates/w2-sim", "crates/w2-terrain", "tools/asset-inspect"]
+members = ["crates/w2-net", "crates/w2-app", "crates/w2-assets", "crates/w2-client", "crates/w2-ui", "crates/w2-content", "crates/w2-formats", "crates/w2-render", "crates/w2-platform", "crates/w2-replay", "crates/w2-sim", "crates/w2-terrain", "crates/w2-update", "tools/asset-inspect"]
 resolver = "3"
 
 [workspace.package]

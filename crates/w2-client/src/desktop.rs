@@ -598,6 +598,7 @@ impl DesktopShell {
     fn show_root_ui(&mut self, ui: &mut ui::Ui) {
         self.poll_game_pick(ui.ctx());
         self.sync_menu_preferences(ui.ctx());
+        self.sync_menu_updates(ui.ctx());
         self.show_root_ui_contents(ui);
         //All pages, including data-only fallbacks and an artwork result that
         //arrives while327 is open, share the same final modal owner.

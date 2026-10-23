@@ -34,6 +34,7 @@ mod synth;
 mod teams;
 mod theme;
 mod title;
+mod update;
 mod welcome;
 mod widgets;
 mod workshop;
@@ -133,6 +134,7 @@ pub(super) enum Dialog {
     Credits,
     Changelog,
     PlayerCard,
+    Update,
 }
 
 /// Shared drawing state, taken out of the shell while a screen draws so the
@@ -206,6 +208,7 @@ pub(super) struct MenuUi {
     pub settings: settings::SettingsState,
     pub results: results::ResultsState,
     pub match_menu: match_menu::MatchMenu,
+    pub updates: update::Updates,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -273,6 +276,7 @@ impl Default for MenuUi {
             settings: Default::default(),
             results: Default::default(),
             match_menu: Default::default(),
+            updates: Default::default(),
         }
     }
 }

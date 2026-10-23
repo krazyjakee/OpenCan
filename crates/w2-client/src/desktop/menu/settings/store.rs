@@ -47,6 +47,8 @@ pub struct MenuPrefs {
     /// The original screens draw Home instead of the modern menu.
     pub classic: bool,
     pub titles: TitleFont,
+    /// Look for a newer release at launch.
+    pub updates: bool,
 }
 
 impl Default for MenuPrefs {
@@ -59,6 +61,7 @@ impl Default for MenuPrefs {
             rumble: true,
             classic: false,
             titles: TitleFont::Auto,
+            updates: true,
         }
     }
 }
@@ -95,14 +98,15 @@ fn encode(prefs: MenuPrefs) -> Result<Vec<u8>, String> {
     if !SIZES.contains(&prefs.size) {
         return Err("Menu size must be 90, 100, 110, 125 or 150%.".to_owned());
     }
-    // Auto writes no line, so records from before the choice still load.
+    // Defaults write no line, so records from before each choice still load.
     let titles = match prefs.titles {
         TitleFont::Auto => "",
         TitleFont::Game => "titles=game\n",
         TitleFont::System => "titles=system\n",
     };
+    let updates = if prefs.updates { "" } else { "updates=0\n" };
     Ok(format!(
-        "{PREFIX}size={}\nlive={}\nfullscreen={}\ncensor={}\nrumble={}\nclassic={}\n{titles}",
+        "{PREFIX}size={}\nlive={}\nfullscreen={}\ncensor={}\nrumble={}\nclassic={}\n{titles}{updates}",
         prefs.size,
         flag(prefs.live_background),
         flag(prefs.fullscreen),
@@ -143,13 +147,22 @@ fn decode(bytes: &[u8]) -> Result<MenuPrefs, String> {
         rumble: boolean(field("rumble")?)?,
         classic: boolean(field("classic")?)?,
         titles: TitleFont::Auto,
+        updates: true,
     };
-    prefs.titles = match values.next() {
-        None => TitleFont::Auto,
-        Some(Some(("titles", "game"))) => TitleFont::Game,
-        Some(Some(("titles", "system"))) => TitleFont::System,
-        _ => return Err("Menu preferences hold an invalid title font.".to_owned()),
-    };
+    let mut next = values.next();
+    if let Some(Some(("titles", font))) = next {
+        prefs.titles = match font {
+            "game" => TitleFont::Game,
+            "system" => TitleFont::System,
+            _ => return Err("Menu preferences hold an invalid title font.".to_owned()),
+        };
+        next = values.next();
+    }
+    match next {
+        None => {}
+        Some(Some(("updates", "0"))) => prefs.updates = false,
+        _ => return Err("Menu preferences hold an unknown choice.".to_owned()),
+    }
     // Re-encoding rejects extra fields, whitespace and noncanonical numbers.
     if encode(prefs)? != bytes {
         return Err("Menu preferences have a noncanonical record layout.".to_owned());
@@ -171,6 +184,7 @@ mod tests {
             rumble: false,
             classic: true,
             titles: TitleFont::System,
+            updates: false,
         };
         assert_eq!(decode(&encode(prefs).unwrap()).unwrap(), prefs);
         let default = MenuPrefs::default();

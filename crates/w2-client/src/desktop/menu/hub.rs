@@ -169,6 +169,12 @@ impl DesktopShell {
             true,
         );
 
+        let update = Rect::from_min_size(
+            pos2(area.right() - 11.0 * rem, footer + 0.6 * rem),
+            vec2(11.0 * rem, 2.6 * rem),
+        );
+        self.hub_update_button(kit, update);
+
         if kit.nav.actions.menu && kit.nav.live() {
             kit.nav.set_focus(Id::new(("menu-hub-card", "Play")));
         }
