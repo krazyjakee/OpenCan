@@ -1232,6 +1232,9 @@ impl MatchCore {
                                     [0x52,8,0x10000,0x10000,0])?;
                                 selection_controls.restore_inventory_selection(next,&mut selection_turn,
                                     services,terrain,resources,configuration)?;
+                                //The team activation's rearm, for the worm Tab hands the turn
+                                //to: its last turn's spent melee/firearm/tool action (#59).
+                                selection_controls.rearm_turn_actions(next,configuration,mobility_installed);
                                 if selection_controls.selection_present[next] {
                                     selection_controls.homing_announced_9c[next/8] = 0;
                                 }
@@ -3982,27 +3985,7 @@ impl MatchCore {
                 })?;
             }
             sudden_death.next_turn_selected();
-            controls.firearms[slot] = w2_sim::firearms::FirearmAction::default();
-            controls.firearm_loop[slot] = false;
-            controls.melee[slot] = w2_sim::melee::MeleeAction::default();
-            //Rearm the per-action tool continuation at the SAME actual team
-            //activation. A prior416/Skip may have retired it; manual41e does
-            //not enter this branch or resample any turn/delay/random state.
-            controls.terrain_tools[slot] = w2_sim::terrain_tools::TerrainToolAction::default();
-            if mobility_installed {
-                controls.mobility[slot].reset_turn();
-                if let Some(index) = controls.selected_profile(slot)
-                    && configuration.weapons[index].terrain_tool.is_none()
-                    && configuration.weapons[index].id.value() != 47
-                {
-                    controls.animal_actor[slot].selected_168 =
-                        if controls.ammunition[index][slot / 8] != 0 {
-                            configuration.weapons[index].id.value()
-                        } else {
-                            0
-                        };
-                }
-            }
+            controls.rearm_turn_actions(slot, configuration, mobility_installed);
         }
         if mobility_installed {
             movement
