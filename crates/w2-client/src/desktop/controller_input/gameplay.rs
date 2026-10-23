@@ -100,6 +100,8 @@ pub(crate) struct GameplayInput {
     /// The left click that took the worm is still down; its release is
     /// swallowed too.
     taking: bool,
+    /// The pointer is held inside the window.
+    pub(in crate::desktop) confined: bool,
     /// Wheel travel towards the next worm, in notches.
     wheel: f32,
 }
@@ -680,6 +682,19 @@ impl super::super::DesktopShell {
             self.game_input.world_active = false;
         }
         self.game_input.pointer = crate::world_pointer::WorldPointer::latest(ctx);
+        // Modern controls keep the pointer in the window during play, so edge
+        // scrolling works and a click never lands outside. Pausing, a menu or
+        // leaving the match lets it go.
+        let confine = self.game_input.applied.mouse_play != MousePlay::default()
+            && self.shell.view() == super::super::View::Match
+            && context.is_some_and(|context| !context.paused)
+            && !menu_open
+            && !self.game_input.settings_open
+            && !self.game_input.controls_open;
+        if confine != self.game_input.confined {
+            self.game_input.confined = confine;
+            ctx.send_viewport_cmd(ui::ViewportCommand::ConfineCursor(confine));
+        }
         crate::world_pointer::set_show_pointer(
             ctx,
             self.game_input.applied.mouse_play != MousePlay::default()
