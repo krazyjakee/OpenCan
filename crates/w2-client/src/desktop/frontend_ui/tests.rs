@@ -7,6 +7,16 @@ pub(in crate::desktop) fn retain_accesskit_tree(
     update: &ui::accesskit::TreeUpdate,
 ) {
     use std::collections::{BTreeMap, BTreeSet};
+    // AccessKit's Windows adapter panics on a child listed by two parents.
+    let mut children = BTreeSet::new();
+    for (parent, node) in &update.nodes {
+        for child in node.children() {
+            assert!(
+                children.insert(*child),
+                "{child:?} has a second parent {parent:?}"
+            );
+        }
+    }
     let mut nodes = BTreeMap::new();
     let mut tree = None;
     if let Some(previous) = previous.take() {

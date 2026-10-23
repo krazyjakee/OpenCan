@@ -22,8 +22,22 @@ impl Context {
             .entry(parent)
             .or_insert_with(|| accesskit::Node::new(accesskit::Role::GenericContainer));
         let child = child.accesskit_id();
-        if !node.children().contains(&child) {
-            node.push_child(child);
+        if node.children().contains(&child) {
+            return;
+        }
+        node.push_child(child);
+        // A widget can be added from a Ui and again from a child Ui with the
+        // same id; the latest parent owns it, as AccessKit allows only one.
+        for (id, node) in frame.nodes.iter_mut() {
+            if *id != parent && node.children().contains(&child) {
+                let children: Vec<_> = node
+                    .children()
+                    .iter()
+                    .copied()
+                    .filter(|id| *id != child)
+                    .collect();
+                node.set_children(children);
+            }
         }
     }
     pub fn register_widget(&self, id: Id, rect: Rect, mut info: WidgetInfo) {
@@ -98,11 +112,22 @@ impl Context {
     pub(super) fn accesskit_update(&self, s: &mut FrameState) -> accesskit::TreeUpdate {
         let root = Id::new("w2-ui-accessible-window").accesskit_id();
         let mut node = accesskit::Node::new(accesskit::Role::Window);
-        let descendants: std::collections::BTreeSet<_> = s
-            .nodes
-            .values()
-            .flat_map(|node| node.children().iter().copied())
-            .collect();
+        // AccessKit panics on a child listed twice or a child that is not in
+        // the update, so keep each child's first parent and present children.
+        let present: std::collections::BTreeSet<_> =
+            s.nodes.keys().map(|id| id.accesskit_id()).collect();
+        let mut descendants = std::collections::BTreeSet::new();
+        for node in s.nodes.values_mut() {
+            let children: Vec<_> = node
+                .children()
+                .iter()
+                .copied()
+                .filter(|id| present.contains(id) && descendants.insert(*id))
+                .collect();
+            if children.len() != node.children().len() {
+                node.set_children(children);
+            }
+        }
         node.set_children(
             s.nodes
                 .keys()

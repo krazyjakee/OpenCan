@@ -16,6 +16,10 @@ ab_glyph = "=0.2.32"
 arboard = { version = "=3.6.1", default-features = false }
 rfd = "=0.17.2"
 
+[dev-dependencies]
+# The Windows adapter's tree validation, so tests reject trees it would panic on.
+accesskit_consumer = "=0.35.0"
+
 # Already transitive; queue Windows UIA notifications outside winit callbacks.
 [target.'cfg(windows)'.dependencies]
 accesskit_windows = "=0.32.1"
