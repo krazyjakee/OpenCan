@@ -622,25 +622,19 @@ impl MatchCore {
         self.pending_sudden_death = true;
         Ok(())
     }
-    ///444270 reads typed bytes only with shared9d33 (GAMEc4b, the scheme's
-    ///secret-weapons byte) set and Main9d3e clear, i.e. outside missions.
+    ///444270 also wants shared9d33 (GAMEc4b, the scheme's secret-weapons
+    ///byte) and lets code4 through in network play. The port admits typed
+    ///words in every local match outside missions, and none online.
     pub(in crate::hotseat_match) fn cheat_codes_available(&self) -> bool {
-        self.configuration.secret_weapons
-            && self.configuration.match_menu_scope != super::MatchMenuScope::Mission
+        self.configuration.match_menu_scope == super::MatchMenuScope::LocalHotseat
     }
-    ///A recognised typed word. Every code except4 (8345e8dc) also needs a
-    ///non-network match (shared311c zero). Repeating a pending code is the
-    ///same single flag, as444270 only stores1 again.
+    ///A recognised typed word. Repeating a pending code is the same single
+    ///flag, as444270 only stores1 again.
     pub(in crate::hotseat_match) fn activate_cheat(&mut self, raw: u8) -> Result<(), String> {
-        let code = w2_sim::cheat_codes::CheatCode::from_raw(raw)
+        w2_sim::cheat_codes::CheatCode::from_raw(raw)
             .ok_or("This is not one of the seven original cheat words.")?;
         if !self.cheat_codes_available() {
-            return Err("Cheat words need the scheme's secret weapons outside missions.".into());
-        }
-        if self.configuration.match_menu_scope == super::MatchMenuScope::Network
-            && !code.network_permitted()
-        {
-            return Err("This cheat word is unavailable in network play.".into());
+            return Err("Cheat words work only in local matches outside missions.".into());
         }
         self.pending_cheats |= 1 << raw;
         Ok(())
@@ -1524,6 +1518,35 @@ impl MatchCore {
                             }
                             continue;
                         }
+                        //423490 sends an airborne75..77/7b Fire to422d30, whose kind4
+                        //subkind4 arm is the immediate4232d0 Kamikaze (#54).
+                        if command.action==MatchAction::BeginCharge
+                            && configuration.weapons[selected].melee.is_some_and(|profile|
+                                profile.id()==w2_sim::melee::MeleeId::Kamikaze)
+                            && matches!(actor.words().body.contact.landing.entry.word_8c,0x75..=0x77|0x7b) {
+                            if owner_admitted && turn.borrow().phase==w2_sim::hotseat_match::TurnPhase::Active
+                                && controls.borrow().ammunition[selected][command.actor_slot/8]!=0 {
+                                let result={
+                                    let mut melee_controls=controls.borrow_mut();
+                                    let mut melee_turn=turn.borrow_mut();
+                                    let mut melee_journal=journal.borrow_mut();
+                                    let mut melee_kamikaze=kamikaze_started.borrow_mut();
+                                    let mut melee_fire_state=fire_state.borrow_mut();
+                                    melee::normal_airborne_kamikaze(&mut melee_host::NormalMeleeContext {
+                                        services,resources,configuration,controls:&mut melee_controls,
+                                        turn:&mut melee_turn,projectiles,graves,
+                                        changes:&mut changes,journal:&mut melee_journal,
+                                        effects: fire_host::CommonEffects {sequence, state: &mut melee_fire_state},
+                                        kamikaze_started:&mut melee_kamikaze,task_source:None,
+                                    },command.actor_slot)
+                                };
+                                result.map_err(|error|{*action_error.borrow_mut()=Some(error);
+                                    MovementSessionError::Bounds("airborne Kamikaze input")})?;
+                                *physical_stage.borrow_mut()=changes.stage(resources)
+                                    .map_err(|_|MovementSessionError::Bounds("airborne Kamikaze current terrain"))?;
+                            }
+                            continue;
+                        }
                         if command.action==MatchAction::BeginCharge
                             && configuration.weapons[selected].placed.is_some_and(|settings|
                                 settings.family!=w2_sim::placed_explosives::PlacedFamily::HolyGrenade) {
@@ -1551,20 +1574,43 @@ impl MatchCore {
                         }
                         if command.action==MatchAction::BeginCharge
                             && let Some(settings)=configuration.weapons[selected].animal {
+                            //423490 (65..67) and422d30 (75..77/7b) both require the
+                            //actual selected168 and action260; 419480 clears168 when a
+                            //herd completes, so a finished herd cannot fire again.
+                            let entry=actor.words().body.contact.landing.entry;
+                            let cells=controls.borrow().animal_actor[command.actor_slot];
+                            let airborne=matches!(entry.word_8c,0x75..=0x77|0x7b);
                             if owner_admitted && turn.borrow().phase==w2_sim::hotseat_match::TurnPhase::Active
-                                && matches!(actor.words().body.contact.landing.entry.word_8c,0x65..=0x67)
-                                && super::controls::ready(&actor)
-                                && actor.words().body.contact.landing.entry.word_2a0==0
+                                && cells.selected_168!=0 && cells.input_260!=0
+                                && entry.word_2a0==0
                                 && controls.borrow().ammunition[selected][command.actor_slot/8]!=0
-                                && controls.borrow().shooting[command.actor_slot].phase==w2_sim::hotseat_match::ShotPhase::Aiming {
-                                animals::NormalAnimalActor{settings:&settings}.begin(
-                                    &mut animal_actor::NormalAnimalActorContext {
+                                && (airborne || (matches!(entry.word_8c,0x65..=0x67)
+                                    && super::controls::ready(&actor)
+                                    && controls.borrow().shooting[command.actor_slot].phase==w2_sim::hotseat_match::ShotPhase::Aiming)) {
+                                let before=journal.borrow().requests.len();
+                                let result={
+                                    let mut ctx=animal_actor::NormalAnimalActorContext {
                                         services,resources,configuration,controls:&mut controls.borrow_mut(),
                                         turn:&mut turn.borrow_mut(),projectiles,sequence,graves,
                                         changes:&mut changes,journal:&mut journal.borrow_mut(),
                                         launches:&mut launches.borrow_mut(),slot:command.actor_slot,
-                                    }).map_err(|error| {*action_error.borrow_mut()=Some(error);
-                                        MovementSessionError::Bounds("animal class2 input")})?;
+                                    };
+                                    if airborne {
+                                        //422d30 class2: 45bee0, then the shared423190 kernel.
+                                        animals::normal_airborne_launch(&mut ctx).map(|_|())
+                                    } else {
+                                        animals::NormalAnimalActor{settings:&settings}.begin(&mut ctx)
+                                    }
+                                };
+                                result.map_err(|error| {*action_error.borrow_mut()=Some(error);
+                                    MovementSessionError::Bounds("animal class2 input")})?;
+                                if airborne {
+                                    //A non-herd423190 drop runs419480/425 synchronously.
+                                    input_shot_finished.set(input_shot_finished.get() || journal.borrow().requests[before..].iter().any(|(slot,request)|
+                                        *slot==command.actor_slot && request.tag==0x425));
+                                    *physical_stage.borrow_mut()=changes.stage(resources)
+                                        .map_err(|_|MovementSessionError::Bounds("animal class2 current terrain"))?;
+                                }
                             }
                             continue;
                         }
@@ -3222,6 +3268,10 @@ impl MatchCore {
                                         "actor health acknowledgement rank",
                                     )
                                 })?;
+                            //41a7a8 formats the pending damage into actor+2da
+                            //before clearing it; the notice shows damage taken.
+                            controls.borrow_mut().actor_draw[slot].notice_2da =
+                                health.pending as u32;
                             health.pending = 0;
                             health.word_178 = 0;
                             health.word_17c = 1;

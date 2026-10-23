@@ -32,11 +32,15 @@ pub(in crate::desktop::menu) fn clipped<R>(
 pub(in crate::desktop::menu) struct Scroll {
     pub offset: f32,
     content: f32,
+    /// The bar drawn last frame: its track and thumb length.
+    bar: Option<(Rect, f32)>,
+    /// While the bar is held: the pointer's distance below the thumb's top.
+    grab: Option<f32>,
 }
 
 impl Scroll {
     /// Apply the wheel while the pointer is over `view` (the region owns the
-    /// wheel, so steppers inside it do not change), then clamp.
+    /// wheel; controls inside it never take it), and a held bar, then clamp.
     pub fn begin(&mut self, kit: &mut Kit, view: Rect) -> f32 {
         let overflow = (self.content - view.height()).max(0.0);
         if overflow > 0.0 && kit.nav.live() {
@@ -54,9 +58,55 @@ impl Scroll {
                 delta
             });
             self.offset -= delta;
+            self.drag(kit, overflow);
+        } else {
+            self.grab = None;
         }
         self.offset = self.offset.clamp(0.0, overflow);
         self.offset
+    }
+
+    /// The content height measured by the last `end`.
+    pub fn content(&self) -> f32 {
+        self.content
+    }
+
+    /// Hold the thumb and drag it, or press the track to bring the thumb
+    /// there and keep dragging, as a desktop scroll bar does.
+    fn drag(&mut self, kit: &Kit, overflow: f32) {
+        let Some((track, length)) = self.bar else {
+            self.grab = None;
+            return;
+        };
+        let (pressed, down, pos) = kit.ui.input(|input| {
+            (
+                input.pointer.button_pressed(ui::PointerButton::Primary),
+                input.pointer.primary_down(),
+                input.pointer.interact_pos(),
+            )
+        });
+        let Some(pos) = pos else {
+            return;
+        };
+        let travel = (track.height() - length).max(1.0);
+        // A thin bar is hard to hit: accept a press a little either side.
+        let hit = track.expand2(vec2(0.35 * kit.rem, 0.0));
+        if pressed && hit.contains(pos) {
+            let top = track.top() + travel * (self.offset / overflow).clamp(0.0, 1.0);
+            self.grab = Some(if pos.y >= top && pos.y <= top + length {
+                pos.y - top
+            } else {
+                length / 2.0
+            });
+        }
+        if let Some(grab) = self.grab {
+            self.offset = ((pos.y - grab - track.top()) / travel).clamp(0.0, 1.0) * overflow;
+            kit.hold_scroll();
+            kit.ui.ctx().request_repaint();
+        }
+        if !down {
+            self.grab = None;
+        }
     }
 
     /// Bring a focused item drawn at `item` into `view` on the next frame.
@@ -76,6 +126,7 @@ impl Scroll {
     /// Record the content height and draw a thin bar when it overflows.
     pub fn end(&mut self, kit: &Kit, view: Rect, content: f32) {
         self.content = content;
+        self.bar = None;
         let overflow = content - view.height();
         if overflow <= 1.0 {
             return;
@@ -91,12 +142,14 @@ impl Scroll {
         let top =
             track.top() + (track.height() - length) * (self.offset / overflow).clamp(0.0, 1.0);
         let thumb = Rect::from_min_size(pos2(track.left(), top), vec2(track.width(), length));
+        let alpha = if self.grab.is_some() { 0.95 } else { 0.7 };
         theme::rounded(
             &painter,
             thumb,
             0.15 * rem,
-            Fill::Solid(theme::with_alpha(theme::INK_SOFT, 0.7)),
+            Fill::Solid(theme::with_alpha(theme::INK_SOFT, alpha)),
         );
+        self.bar = Some((track, length));
     }
 }
 
@@ -790,6 +843,121 @@ pub(in crate::desktop::menu) fn confirm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::menu::art::MenuArt;
+
+    const VIEW: Rect = Rect {
+        min: pos2(100.0, 100.0),
+        max: pos2(400.0, 300.0),
+    };
+
+    /// Everything one frame of the test region keeps between frames.
+    #[derive(Default)]
+    struct Region {
+        ctx: ui::Context,
+        nav: Nav,
+        anim: Anim,
+        scroll: Scroll,
+    }
+
+    impl Region {
+        /// One frame of `events` over a region of `content` points holding a
+        /// stepper row near its top. Returns the stepper's step.
+        fn frame(&mut self, content: f32, events: Vec<ui::Event>) -> i32 {
+            let art = MenuArt::default();
+            let raw = ui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..ui::RawInput::default()
+            };
+            let (nav, anim, scroll) = (&mut self.nav, &mut self.anim, &mut self.scroll);
+            let mut step = 0;
+            let _ = self.ctx.run_ui(raw, |ui| {
+                nav.begin(ui.ctx());
+                let mut cues = Vec::new();
+                let mut toast = None;
+                let mut kit = Kit {
+                    ui,
+                    nav: &mut *nav,
+                    art: &art,
+                    anim: &mut *anim,
+                    cues: &mut cues,
+                    rem: 10.0,
+                    toast: &mut toast,
+                };
+                let offset = scroll.begin(&mut kit, VIEW);
+                let row = Rect::from_min_size(
+                    pos2(VIEW.left(), VIEW.top() + 20.0 - offset),
+                    vec2(VIEW.width(), 30.0),
+                );
+                step = kit.stepper(Id::new("test-stepper"), row, "Value", "5", true);
+                scroll.end(&kit, VIEW, content);
+            });
+            step
+        }
+    }
+
+    fn moved(pos: Pos2) -> ui::Event {
+        ui::Event::PointerMoved(pos)
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> ui::Event {
+        ui::Event::PointerButton {
+            pos,
+            button: ui::PointerButton::Primary,
+            pressed,
+            modifiers: ui::Modifiers::NONE,
+        }
+    }
+
+    fn wheel(delta_y: f32) -> ui::Event {
+        ui::Event::MouseWheel {
+            unit: ui::MouseWheelUnit::Point,
+            delta: vec2(0.0, delta_y),
+            modifiers: ui::Modifiers::NONE,
+            phase: ui::TouchPhase::Move,
+        }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_past_a_stepper_without_changing_it() {
+        let over = pos2(200.0, 135.0);
+        // A long region: the wheel scrolls it.
+        let mut region = Region::default();
+        region.frame(1000.0, vec![moved(over)]);
+        for delta in [-40.0, 40.0, -40.0] {
+            assert_eq!(region.frame(1000.0, vec![moved(over), wheel(delta)]), 0);
+        }
+        assert_eq!(region.scroll.offset, 40.0);
+        // A region that fits: nothing scrolls, and the stepper still ignores it.
+        let mut region = Region::default();
+        region.frame(150.0, vec![moved(over)]);
+        for delta in [-40.0, 40.0] {
+            assert_eq!(region.frame(150.0, vec![moved(over), wheel(delta)]), 0);
+        }
+        assert_eq!(region.scroll.offset, 0.0);
+    }
+
+    #[test]
+    fn the_bar_can_be_held_and_dragged() {
+        // 1000 points in a 200-point view: a 40-point thumb over 160 points
+        // of travel for 800 points of offset.
+        let mut region = Region::default();
+        region.frame(1000.0, Vec::new());
+        let thumb = pos2(VIEW.right() + 4.0, VIEW.top() + 5.0);
+        region.frame(1000.0, vec![moved(thumb), button(thumb, true)]);
+        assert_eq!(region.scroll.offset, 0.0);
+        let held = thumb + vec2(-30.0, 80.0);
+        region.frame(1000.0, vec![moved(held)]);
+        assert_eq!(region.scroll.offset, 400.0);
+        region.frame(1000.0, vec![button(held, false)]);
+        region.frame(1000.0, vec![moved(held + vec2(0.0, 60.0))]);
+        assert_eq!(region.scroll.offset, 400.0, "released");
+        // Pressing the track below the thumb brings the thumb's middle there.
+        let track = pos2(VIEW.right() + 4.0, VIEW.bottom() - 50.0);
+        region.frame(1000.0, vec![moved(track), button(track, true)]);
+        assert_eq!(region.scroll.offset, 650.0);
+        region.frame(1000.0, vec![button(track, false)]);
+    }
 
     #[test]
     fn steps_stay_on_a_round_grid() {

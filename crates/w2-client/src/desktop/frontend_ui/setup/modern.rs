@@ -174,7 +174,7 @@ impl DesktopShell {
     /// the current number of teams.
     pub(in crate::desktop) fn modern_worms(&self) -> (u8, u8, bool) {
         let teams = self.shell.app().draft().teams.len();
-        let maximum = [8, 6, 4, 3, 3][teams.clamp(2, 6) - 2];
+        let maximum = crate::hotseat_match::SupportedMatchOptions::worm_maximum(teams);
         let counts = &self.hotseat_options.worms_per_team[..teams.min(6)];
         let mixed = counts
             .iter()
@@ -317,6 +317,11 @@ impl DesktopShell {
             return SetupStart::Blocked(
                 "Add one human team for Missions, or at least two teams for a battle.".to_owned(),
             );
+        }
+        // The match preparation rejects these too, but only after Start has
+        // been accepted; say why here instead (#49).
+        if let Err(reason) = self.hotseat_options.check_worm_counts(teams) {
+            return SetupStart::Blocked(reason);
         }
         if self.hotseat.factory.is_none() {
             return SetupStart::Blocked(ENGINE_UNAVAILABLE.to_owned());

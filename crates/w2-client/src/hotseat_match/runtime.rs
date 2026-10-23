@@ -275,7 +275,15 @@ impl NormalHotseatRuntime {
             | AcceptedMatchAction::EnvironmentBase(_) => false,
             AcceptedMatchAction::Hud(_) => true,
         };
-        if self.computer_turn() && human_only {
+        //A controller3fa Fire is not the outgoing computer worm's control.
+        let controller_fire = self.core.parachute_release_available()
+            && matches!(
+                action,
+                AcceptedMatchAction::Input(GameInput::Press(Control::Fire))
+                    | AcceptedMatchAction::Input(GameInput::ClassicFire(true))
+                    | AcceptedMatchAction::Hud(HotseatAction::BeginCharge)
+            );
+        if self.computer_turn() && human_only && !controller_fire {
             return Err(
                 "This team is computer-controlled. Gameplay controls resume on a human turn."
                     .into(),
@@ -692,6 +700,7 @@ impl NormalHotseatRuntime {
         });
         let mut held = self.held;
         let mut commands = Vec::new();
+        let mut release_parachutes = false;
         for accepted in &self.pending {
             if accepted.epoch != self.epoch {
                 continue;
@@ -822,6 +831,16 @@ impl NormalHotseatRuntime {
                     }
                 }
             }
+            //439c80/3ec turns this SAME Fire edge into3fa and consumes the
+            //key while the controller, not a worm, holds turn-crate input.
+            if action == Some(MatchAction::BeginCharge)
+                && !attached_release
+                && self.core.parachute_release_available()
+            {
+                release_parachutes = true;
+                held[index(Control::Fire)] = false;
+                action = None;
+            }
             if let (Some(actor_slot), Some(action)) = (active, action) {
                 // Modern abandonment first releases the old owner's charge.
                 // This is the same explicit Cancel operation used for focus
@@ -905,6 +924,10 @@ impl NormalHotseatRuntime {
             None
         };
         let replay_checkpoint = self.prepare_replay_checkpoint();
+        //The queued3fa is delivered before this tick's live3ea dispatch.
+        if release_parachutes {
+            self.core.release_crate_parachutes();
+        }
         let receipt = match self
             .core
             .advance_commands_with_camera(&commands, self.presentation.replay_scene_exposed())

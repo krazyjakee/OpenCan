@@ -19,6 +19,7 @@ pub use fuse::{AnimalFuseAction, AnimalFuseOutcome, advance_animal_fuse};
 pub use launch::{
     AnimalHerdEffect, AnimalHerdStep, AnimalHerdWords, AnimalLaunchAdmission, AnimalLaunchInput,
     advance_animal_herd, animal_launch_admission, animal_launch_packet, confused_sheep_packet,
+    herd_member_debits_stock,
 };
 
 pub use control::{

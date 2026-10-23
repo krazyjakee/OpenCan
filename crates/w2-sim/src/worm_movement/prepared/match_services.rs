@@ -298,6 +298,11 @@ impl<const N: usize> MovementMatchServices<'_, N> {
         Ok(())
     }
 
+    ///Actual41a9a0 post-principal415ed0/415f00 tail for this physical actor.
+    pub fn release_match_roster(&mut self, slot: usize) -> Result<bool, MovementSessionError> {
+        Ok(self.actor_mut(slot)?.release_match_roster())
+    }
+
     pub fn set_match_phase(&mut self, slot: usize, phase: u32) -> Result<(), MovementSessionError> {
         self.actor_mut(slot)?.set_match_phase(phase);
         Ok(())

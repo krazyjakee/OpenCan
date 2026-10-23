@@ -1110,7 +1110,7 @@ impl DesktopShell {
                 //An explicit add receives the current uniform choice; removal
                 //clears unused cells without changing another team's count.
                 let registered = selectors.iter().filter(|selector| **selector >= 0).count();
-                let maximum = [8, 6, 4, 3, 3][registered.clamp(2, 6) - 2];
+                let maximum = crate::hotseat_match::SupportedMatchOptions::worm_maximum(registered);
                 let selected = selectors
                     .into_iter()
                     .filter(|selector| *selector >= 0)
@@ -1125,6 +1125,15 @@ impl DesktopShell {
                         .position(|selector| selector == selected)
                         .map_or(counts[0].clamp(1, maximum), |old| counts[old])
                 });
+                //Kept counts can exceed the new team count's limit (two
+                //teams of eight, then a third: #49). The slider only offers
+                //uniform values within it, so fall back to the highest one
+                //that still fits every team.
+                if registered >= 2 && self.hotseat_options.check_worm_counts(registered).is_err() {
+                    let worms = counts[0].clamp(1, maximum);
+                    self.hotseat_options.worms_per_team =
+                        core::array::from_fn(|team| if team < registered { worms } else { 0 });
+                }
                 self.menu_panel.setup.message.clear();
             }
             Err(error) => self.menu_panel.setup.message = error,

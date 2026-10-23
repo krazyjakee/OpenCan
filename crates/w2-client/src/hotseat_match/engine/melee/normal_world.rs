@@ -14,7 +14,9 @@ use w2_sim::melee::{
 mod adapter;
 mod control;
 
-pub(in crate::hotseat_match::engine) use control::{normal_actor_control, normal_task_visit};
+pub(in crate::hotseat_match::engine) use control::{
+    normal_actor_control, normal_airborne_kamikaze, normal_task_visit,
+};
 
 /// ROOT invokes this after the one physical actor prefix and runs its common
 /// suffix only when permitted. `finished` is a transition, not a repeated

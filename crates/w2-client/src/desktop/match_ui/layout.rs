@@ -78,11 +78,18 @@ impl MatchLayout {
         self.viewport.max - ui::vec2(640.0 - x, 480.0 - y) * self.source_scale()
     }
 
-    pub(super) fn team_name(self, row: usize, count: usize) -> Rect {
-        self.bottom_rect(360.0, 766.0 - (count - row) as f32 * 28.0, 160.0, 25.0)
+    ///427e70's0x12-pixel row pitch is the measured28-point capture pitch, so
+    ///a row-pitch offset of -1 is the last live row.
+    fn team_row(self, x: f32, placement: [i32; 2], width: f32) -> Rect {
+        let [dx, dy] = placement.map(|word| word as f32 / 65536.0 * 28.0);
+        self.bottom_rect(x + dx, 766.0 + dy, width, 25.0)
     }
 
-    pub(super) fn team_bar(self, row: usize, count: usize) -> Rect {
-        self.bottom_rect(526.0, 766.0 - (count - row) as f32 * 28.0, 164.0, 25.0)
+    pub(super) fn team_name(self, placement: [i32; 2]) -> Rect {
+        self.team_row(360.0, placement, 160.0)
+    }
+
+    pub(super) fn team_bar(self, placement: [i32; 2]) -> Rect {
+        self.team_row(526.0, placement, 164.0)
     }
 }

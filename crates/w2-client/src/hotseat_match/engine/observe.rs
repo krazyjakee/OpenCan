@@ -34,6 +34,12 @@ impl MatchCore {
         self.environment_health_bars.displayed
     }
 
+    /// Retained427e70 team rows in display order, each with its16.16 row-pitch
+    /// placement. A removed team has no row; one being removed falls out.
+    pub(crate) fn team_row_placements(&self) -> Vec<(u32, [i32; 2])> {
+        self.root_hud.row_placements()
+    }
+
     pub fn focus_marker_words(&self) -> [u32; 5] {
         self.focus_marker
     }

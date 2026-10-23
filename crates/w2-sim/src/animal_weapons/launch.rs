@@ -100,6 +100,16 @@ pub const fn confused_sheep_packet(
     parent
 }
 
+/// TEAM407e67's424 arm (case14) after it sets the pending8c debit: packet
+/// word6 is423b70's `2a0!=0` herd flag and word4 the ordinal264. A herd member
+/// past the first immediately takes415cc0(team, TEAM98, -1); the final425
+/// (4095f0) still settles the pending word once. A herd of N therefore spends
+/// N, while the initial ordinal1 packet (2a0 not yet retained) spends only the
+/// shared pending debit, like every non-herd launch.
+pub const fn herd_member_debits_stock(retained_herd: u32, ordinal: i32) -> bool {
+    retained_herd != 0 && ordinal > 1
+}
+
 /// A borrowed value of the actual actor2a0/29c/2a4 fields. The normal adapter
 /// reads/writes those fields at each call; this is not another actor owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -121,7 +121,17 @@ Clear pixels that exactly match the key colour:
 
 ### Nation flags
 
-Bitmaps 394 (30 cells) and 395 (22 cells) are strips of 44×36 cells with no
+The menu draws nations 1–49 as vector flags in code
+(`desktop/menu/flags.rs`), not from these bitmaps. Each design is a short list
+of layers (stripes, blocks, bands, discs, stars and emblem outlines) painted
+into the flag's rectangle, so flags stay sharp at any menu size. They show
+today's national flags; complex emblems are simplified (Spain without its
+arms, Portugal's sphere as a ring and shield). Nation *n* follows the original
+order: 0 Unknown, 1 United Kingdom, then string 391 + *n* (2 Argentina to 49
+United States of America).
+
+Nations without a vector design (0, Unknown) fall back to the original cells:
+bitmaps 394 (30 cells) and 395 (22 cells) are strips of 44×36 cells with no
 key. Nation *n* is cell *n* of 394 when *n* < 30, otherwise cell *n* − 30 of
 395.
 
@@ -151,7 +161,7 @@ map, or anything outside ASCII, uses the system face. Body text always uses
 the system face.
 
 Settings → Display → **Menu titles** picks between this font and the system
-face. By default the menu uses the game font, unless Lilita One is installed.
+face. By default the menu uses the system face; the game font is opt-in.
 
 ## Battlefield sprites
 

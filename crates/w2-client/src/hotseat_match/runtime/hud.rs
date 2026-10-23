@@ -62,12 +62,6 @@ impl NormalHotseatRuntime {
             notice_phase = 5;
             notice.push_str(" · Pre-action pause");
         }
-        if selected.is_some()
-            && let Some(hint) = super::super::engine::mobility_tools::hud_hint(&self.core)
-        {
-            notice.push_str(" · ");
-            notice.push_str(hint);
-        }
         let mut hud = HotseatHud {
             teams: self
                 .core
@@ -221,9 +215,7 @@ impl NormalHotseatRuntime {
             } else if selected
                 .is_some_and(|index| self.core.configuration.weapons[index].mobility.is_some())
             {
-                super::super::engine::mobility_tools::hud_hint(&self.core)
-                    .unwrap_or("Mobility tool")
-                    .to_owned()
+                "Mobility tool".to_owned()
             } else if let Some((slot, tool)) = slot
                 .zip(selected.and_then(|index| self.core.configuration.weapons[index].terrain_tool))
             {

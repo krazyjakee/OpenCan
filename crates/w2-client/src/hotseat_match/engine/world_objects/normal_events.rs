@@ -217,3 +217,32 @@ pub(in crate::hotseat_match::engine) fn receive_crate_contact(
     let _ = state.enter_mode(&mut entry.body, 0x67);
     Ok(())
 }
+
+impl MatchCore {
+    ///439c80/3ec at439d4d..e11 queues3fa for Fire only offline(311c zero),
+    ///while a turn-crate drop is in progress(4f0) and the controller, not a
+    ///worm, is the top input consumer. The spent4ec drop latch is the4f0
+    ///window; its settle-time clear only follows the crate's landing68.
+    pub(in crate::hotseat_match) fn parachute_release_available(&self) -> bool {
+        self.configuration.match_menu_scope != crate::hotseat_match::MatchMenuScope::Network
+            && matches!(
+                self.turn.phase,
+                w2_sim::hotseat_match::TurnPhase::Selecting
+                    | w2_sim::hotseat_match::TurnPhase::Resolving
+            )
+            && !self.world.registry.drop_due
+    }
+    ///The queued3fa reaches every crate before the next live dispatch.
+    pub(in crate::hotseat_match) fn release_crate_parachutes(&mut self) -> bool {
+        if !self.parachute_release_available() {
+            return false;
+        }
+        let mut released = false;
+        for entry in self.projectiles.iter_mut().flatten() {
+            if let Some(WorldObjectState::Crate(state)) = &mut entry.world {
+                released |= state.release_parachute(&mut entry.body);
+            }
+        }
+        released
+    }
+}

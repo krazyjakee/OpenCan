@@ -20,8 +20,8 @@ pub const SIZES: [u16; 5] = [90, 100, 110, 125, 150];
 /// Which face draws menu titles and buttons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TitleFont {
-    /// The game's font, unless Lilita One (the face the menu was designed
-    /// around) is installed.
+    /// No saved choice: the system font, since the game's bitmap lettering
+    /// blurs at menu sizes. The game's font stays an explicit choice.
     #[default]
     Auto,
     Game,
@@ -30,13 +30,7 @@ pub enum TitleFont {
 
 impl TitleFont {
     pub fn game(self) -> bool {
-        match self {
-            Self::Auto => !w2_ui::menu_font_files()
-                .0
-                .is_some_and(|file| file.starts_with("lilitaone")),
-            Self::Game => true,
-            Self::System => false,
-        }
+        self == Self::Game
     }
 }
 

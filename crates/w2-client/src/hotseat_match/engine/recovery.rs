@@ -4,8 +4,9 @@ use super::{MatchBlast, MatchControls, PreparedMatchResources, TurnState};
 use crate::StringErr;
 use w2_sim::hotseat_match::MATCH_WORMS;
 use w2_sim::hotseat_match::{blast_hit, consume_blast_effect_random};
+use w2_sim::mobility_tools::constraint::constraint_blast_reach;
 use w2_sim::motion_step::MotionVelocity;
-use w2_sim::worm_movement::{MovementMatchServices, MovementTerrain};
+use w2_sim::worm_movement::{MovementMatchServices, MovementTerrain, ToolEntryPlan};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_registered(
@@ -34,6 +35,37 @@ pub(super) fn apply_registered(
                 blast.impulse_percent,
             )
             .map_err(|error| format!("Blast arithmetic is unavailable: {error:?}"))?;
+            //41b2b2..2e7: BEFORE the damage-zero exit, an attached104 actor
+            //whose tether415020 reaches enters72. That4194f0 entry writes
+            //154 from9d1d and releases the SAME constraint, as Jump405 does.
+            if constraint_blast_reach(
+                body.entry.word_104 != 0,
+                actor.constraint(),
+                body.position,
+                blast.position,
+                blast.power,
+            )
+            .map_err(|error| format!("Blast tether reach is unavailable: {error}"))?
+            {
+                services
+                    .set_match_fall_context(slot, u32::from(services.environment().context))
+                    .string_err()?;
+                super::mobility_tools::borrowed_constraint_release(services, slot)?;
+                let pose = resources.pose(0x17, 0)?;
+                services
+                    .enter_match_tool_pose(
+                        slot,
+                        &ToolEntryPlan {
+                            mode: 0x72,
+                            clear: true,
+                            poses: &[pose],
+                            roster_before_provider: None,
+                            coefficient_c8_after_provider: None,
+                            parachute_6c: 0,
+                        },
+                    )
+                    .string_err()?;
+            }
             if hit.damage_word == 0 {
                 continue;
             }

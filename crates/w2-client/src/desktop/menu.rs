@@ -19,6 +19,7 @@ mod audio;
 mod bitmap_text;
 mod chrome;
 mod diorama;
+mod flags;
 mod focus;
 mod hub;
 mod match_menu;

@@ -160,22 +160,47 @@ pub(in crate::hotseat_match::runtime::presentation) fn paint_overlay(
             let actor = core.movement().actors()[slot]
                 .as_ref()
                 .ok_or("The admitted health notice has no actor.")?;
-            let health = actor
-                .health()
-                .ok_or("The admitted health notice has no health owner.")?;
+            let team = actor.words().body.contact.landing.entry.word_134;
+            //41a460 draws actor+2da, the acknowledged damage, through the 2ec
+            //cache: the nameplate's team selector, black/grey157 frame and
+            //48-wide health-label limits.
+            let selector = u8::try_from(team.wrapping_add(8))
+                .map_err(|_| "The health notice team is outside the font selector domain.")?;
+            let damage = core.controls.actor_draw[slot].notice_2da.to_string();
             let position = frame.project(position)?;
-            //The17c/178 guard, packet key and position are original. The
-            //native2da formatted string is not retained; expose real health
-            //with a readable host-font fallback rather than invented bytes.
-            painter.text(
-                frame.origin
-                    + ui::vec2(position.x as f32 / 65536.0, position.y as f32 / 65536.0)
-                        * frame.scale,
-                ui::Align2::CENTER_BOTTOM,
-                format!("Health: {}", health.current),
-                ui::TextStyle::Small.resolve(ui.style()),
-                Color32::WHITE,
-            );
+            let center = frame.origin
+                + ui::vec2(position.x as f32 / 65536.0, position.y as f32 / 65536.0) * frame.scale;
+            let original = core
+                .resources
+                .team_label_styles
+                .style(selector)
+                .ok_or("The health notice font selector is unavailable.")
+                .and_then(|style| {
+                    style.bitmap().paint_cached_with_colours(
+                        painter,
+                        selector,
+                        damage.as_bytes(),
+                        center,
+                        frame.scale,
+                        (
+                            crate::desktop::match_ui::TextCacheStyle {
+                                limits: [48, label_cache_height(core)],
+                                background: Some(group_one(palette, [0, 0, 0])),
+                                border: Some(group_one(palette, [157, 157, 157])),
+                            },
+                            &super::super::palette::font_colours(style.bitmap(), palette),
+                        ),
+                    )
+                });
+            if original.is_err() {
+                painter.text(
+                    center,
+                    ui::Align2::CENTER_CENTER,
+                    damage,
+                    ui::TextStyle::Small.resolve(ui.style()),
+                    Color32::WHITE,
+                );
+            }
         }
         Draw::Root(_)
         | Draw::PreAction { .. }
@@ -268,6 +293,30 @@ fn paint_original_polyline(
         painter.add(ui::Shape::mesh(mesh));
     }
 }
+///418880 sizes the name, health and notice caches by font15's space metric.
+///40c460 returns0 for an absent font;42b480 returns its signed header.
+///45b770 adds1, substituting9 only for0.
+fn label_cache_height(core: &MatchCore) -> i32 {
+    let height = core
+        .resources
+        .team_label_styles
+        .style(15)
+        .map_or(0, |font| font.bitmap().height_for_byte(b' '))
+        + 1;
+    if height == 0 { 9 } else { height }
+}
+
+fn group_one(
+    palette: crate::hotseat_match::runtime::presentation::environment::PaletteTransform,
+    rgb: [u8; 3],
+) -> Color32 {
+    let [r, g, b] = palette.colour(
+        crate::hotseat_match::runtime::presentation::environment::PaletteGroup::One,
+        rgb,
+    );
+    Color32::from_rgb(r, g, b)
+}
+
 pub(super) fn paint_label(
     painter: &ui::Painter,
     ui: &ui::Ui,
@@ -323,23 +372,9 @@ pub(super) fn paint_label(
         .style(selector)
         .ok_or("The admitted original font selector is unavailable.")
         .and_then(|style| {
-            //418880 constructs name/health caches with widths256/48 and
-            //font15's space metric.40c460 returns0 for an absent font;42b480
-            //returns its signed header.45b770 adds1, substituting9 only for0.
-            let height = core
-                .resources
-                .team_label_styles
-                .style(15)
-                .map_or(0, |font| font.bitmap().height_for_byte(b' '))
-                + 1;
-            let height = if height == 0 { 9 } else { height };
-            let colour = |rgb| {
-                let [r, g, b] = palette.colour(
-                    crate::hotseat_match::runtime::presentation::environment::PaletteGroup::One,
-                    rgb,
-                );
-                Color32::from_rgb(r, g, b)
-            };
+            //418880 constructs name/health caches with widths256/48.
+            let height = label_cache_height(core);
+            let colour = |rgb| group_one(palette, rgb);
             style.bitmap().paint_cached_with_colours(
                 painter,
                 selector,

@@ -14,7 +14,7 @@ mod normal_world;
 mod presentation;
 pub(in crate::hotseat_match::engine) use actor::NormalAnimalActor;
 pub(in crate::hotseat_match::engine) use normal_actor::{
-    normal_actor_after_suffix, normal_actor_control,
+    normal_actor_after_suffix, normal_actor_control, normal_airborne_launch,
 };
 pub(in crate::hotseat_match::engine) use normal_world::NormalAnimalBody;
 pub(in crate::hotseat_match) use presentation::animal_presentation;

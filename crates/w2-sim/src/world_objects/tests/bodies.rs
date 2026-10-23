@@ -186,6 +186,36 @@ fn world_slope_conversion_reuses_signed_phase_axes_diagonals_and_wrap() {
 }
 
 #[test]
+fn parachute_release_drops_only_opening_or_descending_crates_at_full_force() {
+    let original = crate_body(position(2), 96, |_, _| Ok::<_, ()>(false))
+        .unwrap()
+        .body;
+    for mode in [0x64, 0x65, 0x66, 0x67, 0x68] {
+        let mut body = original;
+        let mut state = CrateState::initialized(
+            position(2),
+            CrateContents {
+                selector: 19,
+                quantity: 5,
+            },
+            false,
+        );
+        let _ = state.enter_mode(&mut body, mode);
+        state.animation_phase = 456;
+        let before = (state, body);
+        let released = state.release_parachute(&mut body);
+        assert_eq!(released, matches!(mode, 0x64 | 0x65));
+        if released {
+            assert_eq!((state.mode, state.animation_phase), (0x68, 0));
+            assert_eq!(body.motion.force_a0, 65536);
+            assert_eq!(body.motion.contact_b8, 0x3333);
+        } else {
+            assert_eq!((state, body), before);
+        }
+    }
+}
+
+#[test]
 fn actual_crate_mode_entry_sets_only_raw_a0_and_mode_specific_animation_words() {
     let original = crate_body(position(2), 96, |_, _| Ok::<_, ()>(false))
         .unwrap()

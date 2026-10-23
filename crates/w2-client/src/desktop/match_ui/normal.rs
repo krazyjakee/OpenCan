@@ -11,19 +11,28 @@ pub(crate) fn observe_normal<const N: usize>(
 ) -> HudFrame {
     let roster = core.roster();
     let bars = core.displayed_team_health();
+    //427e70 walks the retained root rows, not configuration order, so swaps
+    //and an eliminated team's drop come from the same committed row words.
     let teams = core
-        .configuration
-        .teams
-        .iter()
-        .enumerate()
-        .map(|(index, team)| HudTeamRow {
-            id: team.app_id,
-            name: String::from_utf8_lossy(&team.name).into_owned(),
-            raw_name: team.name.to_vec(),
-            text_selector: team.raw_team + 8,
-            health: roster.team_health(team.raw_team),
-            displayed_fraction: bars[index],
-            ink: inks.get(index).copied().flatten(),
+        .team_row_placements()
+        .into_iter()
+        .filter_map(|(raw_team, placement)| {
+            let index = core
+                .configuration
+                .teams
+                .iter()
+                .position(|team| u32::from(team.raw_team) == raw_team)?;
+            let team = &core.configuration.teams[index];
+            Some(HudTeamRow {
+                id: team.app_id,
+                name: String::from_utf8_lossy(&team.name).into_owned(),
+                raw_name: team.name.to_vec(),
+                text_selector: team.raw_team + 8,
+                health: roster.team_health(team.raw_team),
+                displayed_fraction: bars[index],
+                ink: inks.get(index).copied().flatten(),
+                placement,
+            })
         })
         .collect();
     //The runtime supplies its clearable accepted attribution observation;

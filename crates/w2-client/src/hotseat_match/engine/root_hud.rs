@@ -437,6 +437,53 @@ impl RootHud {
         Some((row, team))
     }
 
+    ///427e70's row placement for each nonzero retained identity, in root108
+    ///order. Offsets are16.16 multiples of its0x12-pixel row pitch, y downward
+    ///from the stack bottom, so the last live row sits at -1 and0 is off the
+    ///screen edge. The b0 bar visibility term is not applied: the port keeps
+    ///the stack raised.
+    pub(in crate::hotseat_match) fn row_placements(&self) -> Vec<(u32, [i32; 2])> {
+        let words = &self.row_words;
+        let live = self.rows.iter().filter(|&&team| team != 0).count() as i32;
+        let mut base = live.wrapping_mul(ONE).wrapping_neg();
+        //427ec4: the bouncing second phase lowers the whole stack.
+        if words.removal_phase_ac == 2 {
+            base = base.wrapping_add(words.position_a0);
+        }
+        //427f5e: 42c6f0 of the signed half phase, a half-circle swing.
+        let swing = w2_sim::hotseat_match::phase_vector((words.swap_phase_98 / 2) as u16).x;
+        let mut result = Vec::new();
+        for (row, &team) in self.rows.iter().enumerate() {
+            //A hole draws nothing but still consumes its pitch step.
+            if team == 0 {
+                continue;
+            }
+            let row = row as i32;
+            let mut offset = [0, row.wrapping_mul(ONE)];
+            if words.swap_row_9c >= 0 {
+                let even = words.swap_row_9c & 1 == 0;
+                if row == words.swap_row_9c {
+                    offset[0] = if even { swing } else { swing.wrapping_neg() };
+                    offset[1] = offset[1].wrapping_add(words.swap_phase_98);
+                } else if row.wrapping_sub(words.swap_row_9c) == 1 {
+                    offset[0] = if even { swing.wrapping_neg() } else { swing };
+                    offset[1] = offset[1].wrapping_sub(words.swap_phase_98);
+                }
+            } else if words.removal_phase_ac != 0 && words.remove_row_a8 == row {
+                //428013: the falling row, and every later row, keep this drop.
+                let drop = if words.removal_phase_ac == 1 {
+                    words.position_a0
+                } else {
+                    ONE
+                };
+                base = base.wrapping_add(drop);
+            }
+            offset[1] = offset[1].wrapping_add(base);
+            result.push((team, offset));
+        }
+        result
+    }
+
     ///4279f0's row-identity effects. The health bar fraction smoothing in the
     ///same native method belongs to its existing HUD owner, not row membership.
     pub(in crate::hotseat_match) fn rows_3ea(&mut self) -> RowEffects {
@@ -534,5 +581,67 @@ mod pickup_tests {
         assert!(hud.pickup_42d(1, b"+25", false));
         assert_eq!(hud.caption_presentation().unwrap().2.private_to, None);
         assert_eq!(hud.canonical_words().len(), before.len());
+    }
+}
+
+#[cfg(test)]
+mod row_placement_tests {
+    use super::*;
+
+    #[test]
+    fn an_eliminated_row_falls_out_and_the_stack_closes_over_it() {
+        let mut hud = RootHud::new(2).unwrap();
+        assert_eq!(
+            hud.row_placements(),
+            vec![(1, [0, -2 * ONE]), (2, [0, -ONE])]
+        );
+        let health = |team: u32| if team == 2 { 0 } else { 100 };
+        assert_eq!(hud.start_removal_if_idle(health), Some((1, 2)));
+        let mut fallen = false;
+        let mut visits = 0;
+        loop {
+            assert!(visits < 200, "the removal never retires its row");
+            hud.rows_3ea();
+            visits += 1;
+            if hud.team_rows()[1] == 0 {
+                break;
+            }
+            let placements = hud.row_placements();
+            let [(1, [0, kept]), (2, [0, removed])] = placements[..] else {
+                panic!("both rows draw until the removal ends: {placements:?}");
+            };
+            //The remaining row bounces within its own slot.
+            assert!((-2 * ONE..=-ONE).contains(&kept));
+            //From zero the row is past the stack bottom, off the screen edge.
+            if fallen {
+                assert!(removed >= 0, "a fallen row reappears");
+            }
+            fallen |= removed >= 0;
+        }
+        assert!(fallen);
+        assert_eq!(hud.team_rows(), &[1, 0]);
+        assert_eq!(hud.row_placements(), vec![(1, [0, -ONE])]);
+    }
+
+    #[test]
+    fn a_swap_exchanges_rows_through_a_side_arc() {
+        let mut hud = RootHud::new(2).unwrap();
+        assert_eq!(hud.start_sort_if_idle(|team| team as i32), Some(0));
+        for _ in 0..8 {
+            hud.rows_3ea();
+        }
+        let placements = hud.row_placements();
+        let [(1, [upper_x, upper_y]), (2, [lower_x, lower_y])] = placements[..] else {
+            panic!("both rows stay visible during a swap: {placements:?}");
+        };
+        assert!(upper_x > 0 && lower_x == -upper_x);
+        assert!(upper_y > -2 * ONE && lower_y < -ONE);
+        while hud.team_rows() != [2, 1] {
+            hud.rows_3ea();
+        }
+        assert_eq!(
+            hud.row_placements(),
+            vec![(2, [0, -2 * ONE]), (1, [0, -ONE])]
+        );
     }
 }
