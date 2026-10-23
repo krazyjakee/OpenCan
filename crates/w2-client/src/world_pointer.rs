@@ -20,6 +20,9 @@ pub struct WorldPointer {
     /// The way the worm must walk to face the pointer, once the pointer is
     /// well behind it: -1 left, 1 right, 0 when it already faces it.
     pub turn: i8,
+    /// The player may still choose another worm this turn. Aiming or walking
+    /// would commit to this one, so the pointer waits to be told to take it.
+    pub worm_choice: bool,
 }
 
 impl WorldPointer {
@@ -30,7 +33,13 @@ impl WorldPointer {
             map_target,
             aim_steps,
             turn,
+            worm_choice: false,
         }
+    }
+
+    pub fn with_worm_choice(mut self, worm_choice: bool) -> Self {
+        self.worm_choice = worm_choice;
+        self
     }
 
     pub fn publish(mut self, ctx: &ui::Context) {

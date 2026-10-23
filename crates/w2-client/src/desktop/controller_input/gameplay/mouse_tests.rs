@@ -189,6 +189,28 @@ fn a_pointer_behind_the_worm_walks_it_round() {
 }
 
 #[test]
+fn while_a_worm_can_be_chosen_the_pointer_waits_for_a_click() {
+    let choosing = WorldPointer::new(true, false, Some(30), -1).with_worm_choice(true);
+    let mut input = modern(choosing);
+    let moved = vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))];
+    // Aiming or walking now would commit to this worm, so nothing is sent.
+    assert_eq!(route(&mut input, moved).0, []);
+    // The first left click takes the worm: no fire, and its release is kept
+    // from the interface too.
+    let (commands, events) = route(&mut input, vec![click(true)]);
+    assert_eq!(commands, [GameInput::Press(Control::WalkLeft)]);
+    assert!(events.is_empty());
+    let (commands, events) = route(&mut input, vec![click(false)]);
+    assert_eq!(commands, []);
+    assert!(events.is_empty());
+    // The next click fires as usual.
+    assert_eq!(
+        route(&mut input, vec![click(true)]).0,
+        [GameInput::ClassicFire(true)]
+    );
+}
+
+#[test]
 fn left_click_fires_unless_it_picks_a_target_or_misses_the_world() {
     let mut input = modern(WorldPointer::new(true, false, None, 0));
     let (commands, events) = route(&mut input, vec![click(true)]);

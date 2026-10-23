@@ -188,7 +188,10 @@ switch.
   pointer moves over the battlefield, the crosshair turns towards it, and a
   pointer well behind the worm turns it round with a short step. Pressing an
   aim or walk key, or the stick, hands the worm back until the pointer moves
-  again. Classic controls show no pointer over the battlefield, as in the
+  again. Aiming or walking commits you to your worm, as in the original,
+  so while you can still choose another worm the crosshair waits: scroll or
+  press Tab to choose, then left click to take the worm. That click does not
+  fire. Classic controls show no pointer over the battlefield, as in the
   original. While a weapon waits for a map target, the left button chooses the
   target, and the next left click fires. Each wheel notch selects the next
   worm, whichever way the wheel turns, because the original game has no

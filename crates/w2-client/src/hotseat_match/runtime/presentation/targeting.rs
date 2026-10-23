@@ -342,6 +342,16 @@ impl TargetUi {
             steer.map(|(steps, _)| steps),
             steer.map_or(0, |(_, turn)| turn),
         )
+        .with_worm_choice(
+            core.controls
+                .manual_worm_candidate_from_actors(
+                    &core.turn,
+                    core.movement().actors(),
+                    core.configuration.roster.counts,
+                    core.selection_mode(),
+                )
+                .is_ok_and(|candidate| candidate.is_some()),
+        )
     }
     pub(super) fn map_proposal(
         &mut self,

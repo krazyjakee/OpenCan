@@ -94,6 +94,12 @@ pub(crate) struct GameplayInput {
     /// Set while the pointer itself presses, so its own presses do not hand
     /// the aim back to the keys.
     steering: bool,
+    /// A left click took the worm while another could still be chosen, so
+    /// the pointer may aim (and so commit to it) this turn.
+    worm_taken: bool,
+    /// The left click that took the worm is still down; its release is
+    /// swallowed too.
+    taking: bool,
     /// Wheel travel towards the next worm, in notches.
     wheel: f32,
 }
@@ -143,6 +149,9 @@ impl GameplayInput {
             self.active = [false; 14];
         }
         self.cancel_pending = false;
+        if scope != self.scope {
+            self.worm_taken = false;
+        }
         self.scope = scope;
         self.enabled = enabled;
         self.window_available = available;
@@ -194,6 +203,26 @@ impl GameplayInput {
                     modifiers,
                     ..
                 } => {
+                    // While a worm can still be chosen the pointer waits:
+                    // aiming would commit to this worm. The first left click
+                    // takes the worm and starts aiming instead of firing.
+                    if *button == ui::PointerButton::Primary {
+                        if *pressed
+                            && accepts
+                            && self.applied.mouse_play.aim
+                            && !self.worm_taken
+                            && self.mouse_routed(*button)
+                            && self.pointer.is_some_and(|pointer| pointer.worm_choice)
+                        {
+                            self.worm_taken = true;
+                            self.taking = true;
+                            self.aim_follow = true;
+                            return false;
+                        }
+                        if !pressed && std::mem::take(&mut self.taking) {
+                            return false;
+                        }
+                    }
                     if *pressed && !self.mouse_routed(*button) {
                         if !self.passed_buttons.contains(button) {
                             self.passed_buttons.push(*button);
@@ -456,7 +485,12 @@ impl GameplayInput {
         }
         let pointer = self
             .pointer
-            .filter(|pointer| self.applied.mouse_play.aim && self.aim_follow && pointer.over_world)
+            .filter(|pointer| {
+                self.applied.mouse_play.aim
+                    && self.aim_follow
+                    && pointer.over_world
+                    && (self.worm_taken || !pointer.worm_choice)
+            })
             .filter(|_| accepts && !paused);
         let walk = pointer.map_or(0, |pointer| pointer.turn);
         let aim = match pointer.and_then(|pointer| pointer.aim_steps) {
