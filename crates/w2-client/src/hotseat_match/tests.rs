@@ -537,3 +537,53 @@ fn unavailable_blast_rolls_back_complete_accepted_tick_and_retains_collision_row
 fn boxed_snapshot<T: Copy>(owner: &T) -> Box<T> {
     Box::new(*owner)
 }
+
+#[test]
+fn cheat_words_need_a_local_match_outside_missions_not_secret_weapons() {
+    for (scope, admitted) in [
+        (MatchMenuScope::LocalHotseat, true),
+        (MatchMenuScope::Network, false),
+        (MatchMenuScope::Mission, false),
+    ] {
+        let mut start = start();
+        assert!(!start.configuration.secret_weapons);
+        start.configuration.match_menu_scope = scope;
+        let mut core = MatchCore::new(start);
+        assert_eq!(core.cheat_codes_available(), admitted, "{scope:?}");
+        assert_eq!(core.activate_cheat(7).is_ok(), admitted, "{scope:?}");
+    }
+}
+
+/// #59: a turn ended by a hit or knock-back never reaches its owner's 416,
+/// so a 414's controls-ended word 140 survived into that worm's next turn and
+/// refused every weapon change but the activation default.
+#[test]
+fn a_worm_whose_last_turn_missed_416_can_change_weapon_next_turn() {
+    let mut start = start();
+    for slot in [0, 8] {
+        start
+            .movement
+            .transact_match(|services| services.set_match_tool_word_140(slot, 1))
+            .unwrap();
+    }
+    let mut core = MatchCore::new(start);
+    let mut active = None;
+    for _ in 0..2000 {
+        core.advance(&[]).unwrap();
+        if core.turn.phase == w2_sim::hotseat_match::TurnPhase::Active {
+            active = core.turn.active;
+            break;
+        }
+    }
+    let slot = super::controls::physical_slot(active.expect("a turn began"));
+    let actor = core.movement().actors()[slot].unwrap();
+    assert_eq!(actor.tools().word_140, 0);
+    assert!(super::controls::inventory::selection::principal_admitted(
+        &actor,
+        core.controls.animal_actor[slot].uses_258 as i32,
+    ));
+    // Only the activated worm is repaired; the other keeps its word until
+    // its own activation.
+    let other = if slot == 0 { 8 } else { 0 };
+    assert_eq!(core.movement().actors()[other].unwrap().tools().word_140, 1);
+}

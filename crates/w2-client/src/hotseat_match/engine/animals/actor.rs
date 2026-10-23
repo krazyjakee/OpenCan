@@ -25,6 +25,11 @@ impl NormalAnimalActor<'_> {
         if launch.quantity < 1 {
             return Err("The selected animal quantity must be positive.".into());
         }
+        //423490 increments258 for every admitted65..67 Fire before its class2
+        //arm. Its424 pair (258,25c) then matches a one-action descriptor, so
+        //439c80 neither ends nor later restores controls for a repeat Fire.
+        let cells = &mut host.controls.animal_actor[host.slot];
+        cells.uses_258 = cells.uses_258.wrapping_add(1);
         host.set_current_launch(launch);
         host.enter_before_launch()
     }

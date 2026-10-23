@@ -112,6 +112,30 @@ impl Kit<'_> {
         self.cues.push(cue);
     }
 
+    /// Drop the click of the button just activated, when its action plays a
+    /// sound of its own.
+    pub fn silence_confirm(&mut self) {
+        if self.cues.last() == Some(&Cue::Confirm) {
+            self.cues.pop();
+        }
+    }
+
+    /// A scroll bar holds the pointer this frame: rows it passes over must
+    /// not take the held button for a drag of their own.
+    pub fn hold_scroll(&self) {
+        let ctx = self.ui.ctx();
+        let frame = ctx.cumulative_frame_nr();
+        ctx.data_mut(|data| data.insert_temp(Id::new("menu-scroll-held"), frame));
+    }
+
+    /// Whether a scroll bar held the pointer this frame or the last.
+    pub fn scroll_held(&self) -> bool {
+        let ctx = self.ui.ctx();
+        let frame = ctx.cumulative_frame_nr();
+        ctx.data(|data| data.get_temp::<u64>(Id::new("menu-scroll-held")))
+            .is_some_and(|held| held + 1 >= frame)
+    }
+
     pub fn toast(&mut self, title: &str, sub: &str) {
         *self.toast = Some(Toast {
             title: title.to_owned(),
@@ -614,6 +638,7 @@ impl Kit<'_> {
         let dragging = self.ui.input(|input| input.pointer.primary_down());
         if state.hovered
             && dragging
+            && !self.scroll_held()
             && let Some(pos) = self.ui.input(|input| input.pointer.interact_pos())
             && pos.x >= track.left() - rem
         {

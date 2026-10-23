@@ -83,7 +83,7 @@ pub struct ItemState {
     pub hovered: bool,
     /// Click, or Enter/South while focused.
     pub activated: bool,
-    /// −1/+1 from Left/Right on a focused `Adjust` item, or the wheel.
+    /// −1/+1 from Left/Right on a focused `Adjust` item (never the wheel).
     pub step: i32,
     /// The item became focused this frame.
     pub gained: bool,
@@ -375,14 +375,8 @@ impl Nav {
                 _ => {}
             }
         }
-        if state.hovered && kind == Kind::Adjust && enabled {
-            let wheel = ui.input(|input| input.raw_scroll_delta.y);
-            if wheel > 0.5 {
-                state.step = 1;
-            } else if wheel < -0.5 {
-                state.step = -1;
-            }
-        }
+        // The wheel never steps a value: it belongs to the page or list
+        // under the pointer, which scrolls past the controls in it.
         state
     }
 }

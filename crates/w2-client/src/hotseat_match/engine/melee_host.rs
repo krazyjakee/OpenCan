@@ -105,6 +105,16 @@ impl NormalMeleeContext<'_, '_> {
                         pose,
                     )
                     .string_err()?;
+            } else if mode == 0x65 {
+                //An ordinary65 entry also runs41fd10's table row, so Prod's
+                //retained123 thrust clears to its126 follow-through.
+                let actor = self.services.actor(slot).string_err()?;
+                let (clear, poses) =
+                    super::idle_pose::entry(actor, &self.controls.surrendered, self.resources)
+                        .string_err()?;
+                self.services
+                    .enter_match_pose(slot, mode, clear, &poses)
+                    .string_err()?;
             } else {
                 self.services
                     .enter_match_pose(slot, mode, false, &[])

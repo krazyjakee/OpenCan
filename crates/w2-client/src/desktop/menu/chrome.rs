@@ -369,14 +369,14 @@ impl DesktopShell {
             pos2(r.left() + 0.5 * rem + 1.2 * rem, r.center().y),
             vec2(2.4 * rem, 2.0 * rem),
         );
-        if let Some((texture, uv)) = kit.art.flag(usize::from(nation)) {
+        if let Some(art) = flags::Flag::of(kit.art, nation) {
             theme::rounded(
                 &painter,
                 flag.expand(1.0),
                 0.3 * rem,
                 Fill::Solid(theme::INK),
             );
-            painter.image(texture, flag, uv, Color32::WHITE);
+            art.paint(&painter, flag);
         }
         theme::text(
             &painter,
@@ -593,9 +593,8 @@ impl DesktopShell {
                         rect.bottom() - label_height - 0.25 * rem,
                     ),
                 );
-                if let Some((texture, uv)) = kit.art.flag(usize::from(choice)) {
-                    let flag = theme::contain(flag_area, vec2(44.0, 36.0));
-                    painter.image(texture, flag, uv, Color32::WHITE);
+                if let Some(art) = flags::Flag::of(kit.art, choice) {
+                    art.paint(&painter, theme::contain(flag_area, vec2(44.0, 36.0)));
                 }
                 let size = theme::fit_size(
                     painter.ctx(),
@@ -640,7 +639,11 @@ impl DesktopShell {
         };
         self.menu_panel
             .original_string(id)
-            .map(str::to_owned)
+            // The original table runs "Puerto Rico" together.
+            .map(|name| match name {
+                "Puertorico" => "Puerto Rico".to_owned(),
+                name => name.to_owned(),
+            })
             .unwrap_or_else(|| match nation {
                 0 => "Unknown".to_owned(),
                 n => format!("Nation {n}"),

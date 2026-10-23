@@ -44,6 +44,35 @@ impl SupportedMatchOptions {
         options.validated().string_err()?;
         Ok(options)
     }
+
+    /// The original slider's per-team limit for `team_count` teams. Every
+    /// uniform choice within it also fits the eighteen-worm total.
+    pub fn worm_maximum(team_count: usize) -> u8 {
+        [8, 6, 4, 3, 3][team_count.clamp(2, 6) - 2]
+    }
+
+    /// One through the per-team limit for each selected team, none for the
+    /// unused slots, and at most eighteen worms in total.
+    pub fn check_worm_counts(&self, team_count: usize) -> Result<(), String> {
+        let maximum = Self::worm_maximum(team_count);
+        let counts = &self.worms_per_team;
+        if !(2..=6).contains(&team_count)
+            || counts[..team_count]
+                .iter()
+                .any(|&count| count == 0 || count > maximum)
+            || counts[team_count..].iter().any(|&count| count != 0)
+            || counts
+                .iter()
+                .map(|&count| usize::from(count))
+                .sum::<usize>()
+                > 18
+        {
+            return Err(format!(
+                "For {team_count} teams choose one through {maximum} worms each, at most 18 total."
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,8 +229,7 @@ pub struct CheckedHotseatSetup {
     pub dud_mines: bool,
     pub girder_restrict_word: u16,
     pub initial_fuse_seconds: u8,
-    ///Checked OPT27 -> GAMEc4b -> shared9d33, the secret-weapons byte that
-    ///also admits444270's typed cheat words outside missions.
+    ///Checked OPT27 -> GAMEc4b -> shared9d33, the secret-weapons byte.
     pub secret_weapons: bool,
 }
 
@@ -226,24 +254,7 @@ impl CheckedHotseatSetup {
         if !(2..=6).contains(&team_count) {
             return Err("Select two through six teams for local hotseat.".to_owned());
         }
-        let maximum = [8, 6, 4, 3, 3][team_count - 2];
-        if choices.worms_per_team[..team_count]
-            .iter()
-            .any(|&count| count == 0 || count > maximum)
-            || choices.worms_per_team[team_count..]
-                .iter()
-                .any(|&count| count != 0)
-            || choices
-                .worms_per_team
-                .iter()
-                .map(|&count| usize::from(count))
-                .sum::<usize>()
-                > 18
-        {
-            return Err(format!(
-                "For {team_count} teams choose one through {maximum} worms each, at most18 total."
-            ));
-        }
+        choices.check_worm_counts(team_count)?;
         if usize::from(choices.first_team) > team_count || !(1..=5).contains(&choices.fuse_seconds)
         {
             return Err("Choose original start order or a selected starting team, and a fuse from one through five.".to_owned());

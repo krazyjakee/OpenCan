@@ -69,6 +69,9 @@ pub(in crate::hotseat_match) struct ActorDrawState {
     pub(in crate::hotseat_match) aim_244: i32,
     ///Actor+288, the 0x41d150 standing-fidget countdown; constructor zero.
     pub(in crate::hotseat_match) fidget_288: i32,
+    ///Actor+2da as its403ca0 unsigned decimal source: the415bf0 pending
+    ///damage that41a7a8 formats when the hit is acknowledged.41a460 draws it.
+    pub(in crate::hotseat_match) notice_2da: u32,
 }
 
 impl Default for ActorDrawState {
@@ -89,6 +92,7 @@ impl ActorDrawState {
             idle_15c: 0,
             aim_244: 0x8000,
             fidget_288: 0,
+            notice_2da: 0,
         }
     }
 
@@ -144,8 +148,8 @@ impl ActorDrawState {
 
     ///Stable raw-word order for the existing authoritative canonical owner:
     ///label,current cursor,label target,cursor target,idle,display aim,
-    ///fidget countdown.
-    pub(in crate::hotseat_match) const fn canonical_words(&self) -> [u32; 7] {
+    ///fidget countdown, damage notice.
+    pub(in crate::hotseat_match) const fn canonical_words(&self) -> [u32; 8] {
         [
             self.label_304 as u32,
             self.cursor_2fc as u32,
@@ -154,6 +158,7 @@ impl ActorDrawState {
             self.idle_15c as u32,
             self.aim_244 as u32,
             self.fidget_288 as u32,
+            self.notice_2da,
         ]
     }
 }

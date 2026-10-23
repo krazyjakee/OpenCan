@@ -38,6 +38,12 @@ pub(in crate::hotseat_match) fn actor_413(
     cells.limit_25c = 0;
     cells.input_260 = 1;
     services.set_match_controlled(slot, true)?;
+    //The same missing416 leaves the controls-ended word140 that a414 (a
+    //multi-action weapon or rope between uses) set. 416 and415 alone clear
+    //it, so the worm's next turn refused every weapon change and kept the
+    //activation default, the Bazooka (#59). The original always delivers
+    //416 before this worm's next413, so the word is zero here.
+    services.set_match_tool_word_140(slot, 0)?;
     super::selection::retain_active_worm(
         &mut controls.inventory_active_worms,
         body.entry.word_134,

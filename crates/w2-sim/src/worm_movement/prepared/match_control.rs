@@ -233,6 +233,24 @@ impl PreparedControl {
         self.movement.words.body.contact.landing.entry.word_2a0 = total as u32;
     }
 
+    ///41a9a0's frame tail after a nonzero41d3c0 (41acc5..41ad3a): outside
+    ///68..71/73, a still-set415ed0 word is released with415f00(0) once22c and
+    ///the herd2a0 are both clear. 4194f0 latched it on a65 entry made while a
+    ///herd was retained; 425520/419480 clear2a0 without another mode entry.
+    ///Returns whether the word changed. No mode, record or provider changes.
+    pub fn release_match_roster(&mut self) -> bool {
+        let entry = self.movement.words.body.contact.landing.entry;
+        if matches!(entry.word_8c, 0x68..=0x71 | 0x73)
+            || self.tools.roster_f00 == 0
+            || entry.word_22c != 0
+            || entry.word_2a0 != 0
+        {
+            return false;
+        }
+        self.tools.roster_f00 = 0;
+        true
+    }
+
     /// Update only the existing provider for a same-mode principal. This
     /// must not repeat4194f0 entry flags, category or launch initialization.
     pub fn set_match_provider(

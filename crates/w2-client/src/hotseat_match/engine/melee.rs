@@ -115,4 +115,4 @@ pub(in crate::hotseat_match) use world::{ActorVisit, MeleeActorView, MeleeEnviro
 pub(in crate::hotseat_match::engine) use world::{enter_actor, visit_actor, visit_dragon_ball};
 
 mod normal_world;
-pub(super) use normal_world::{normal_actor_control, normal_task_visit};
+pub(super) use normal_world::{normal_actor_control, normal_airborne_kamikaze, normal_task_visit};

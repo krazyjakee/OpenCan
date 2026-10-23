@@ -1178,6 +1178,21 @@ impl MatchControls {
             }
         }
     }
+
+    ///TEAM407e67/424's immediate herd-member arm: 415cc0(team, TEAM98, -1)
+    ///beside the shared pending word. The same physical/profile resolution as
+    ///4095f0; unlimited negative stock is unchanged by `inventory::adjust`.
+    pub(super) fn debit_herd_member(&mut self, slot: usize) {
+        let physical = self.inventory_team_weapons[slot / 8] as usize;
+        if let Some(index) = self
+            .inventory_physical_profiles
+            .get(physical)
+            .copied()
+            .flatten()
+        {
+            inventory::adjust(&mut self.ammunition[index][slot / 8], -1);
+        }
+    }
 }
 
 ///Original class1 (descriptor64==1) powerup/release pair by descriptor68.

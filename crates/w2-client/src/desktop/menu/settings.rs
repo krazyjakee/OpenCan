@@ -6,6 +6,7 @@
 
 use super::*;
 use theme::TextStyle;
+use workshop::controls::Scroll;
 
 mod controls;
 mod music;
@@ -30,9 +31,8 @@ const GAP: f32 = 0.32;
 #[derive(Default)]
 pub(in crate::desktop) struct SettingsState {
     tab: usize,
-    /// Scroll offset and last measured content height, per tab.
-    scroll: [f32; 6],
-    content: [f32; 6],
+    /// Scroll offset, bar and last measured content height, per tab.
+    scroll: [Scroll; 6],
     last_focus: Option<Id>,
     prefs: store::MenuPrefs,
     store: Option<store::MenuStore>,
@@ -163,7 +163,7 @@ impl DesktopShell {
         let top = area.top() + 4.6 * rem;
         let pad = vec2(1.4 * rem, 1.3 * rem);
         let help_height = 2.6 * rem;
-        let content = self.menu.settings.content[tab];
+        let content = self.menu.settings.scroll[tab].content();
         let height = (content + 2.0 * pad.y + help_height)
             .clamp(10.0 * rem, (area.bottom() - top).max(10.0 * rem));
         let panel = Rect::from_min_size(
@@ -174,15 +174,9 @@ impl DesktopShell {
         let inner = panel.shrink2(pad);
         let view = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - help_height));
         let max_scroll = (content - view.height()).max(0.0);
-        let mut scroll = self.menu.settings.scroll[tab].clamp(0.0, max_scroll);
-        let hovered = kit
-            .ui
-            .input(|input| input.pointer.hover_pos())
-            .is_some_and(|pos| view.contains(pos));
-        if hovered && max_scroll > 0.0 {
-            let wheel = kit.ui.input(|input| input.raw_scroll_delta.y);
-            scroll = (scroll - wheel).clamp(0.0, max_scroll);
-        }
+        // The wheel over the rows and a held bar scroll the page; the
+        // controls under the pointer never take the wheel.
+        let mut scroll = self.menu.settings.scroll[tab].begin(kit, view);
 
         let clip = kit.ui.clip_rect();
         kit.ui
@@ -198,7 +192,7 @@ impl DesktopShell {
             _ => self.settings_data(kit, &mut rows),
         }
         kit.ui.set_clip_rect(clip);
-        self.menu.settings.content[tab] = rows.height();
+        let content = rows.height();
         self.menu.settings.autofocus = rows.autofocus;
 
         // Keep a newly focused row inside the viewport.
@@ -215,36 +209,12 @@ impl DesktopShell {
             }
         }
         self.menu.settings.last_focus = focus;
-        self.menu.settings.scroll[tab] = scroll;
+        // The bar at the viewport's right edge, which can be held and dragged.
+        let bar = &mut self.menu.settings.scroll[tab];
+        bar.offset = scroll;
+        bar.end(kit, view, content);
 
         let painter = kit.painter();
-        if max_scroll > 1.0 {
-            // A thin scroll indicator at the right edge of the viewport.
-            let track = Rect::from_min_max(
-                pos2(panel.right() - 0.75 * rem, view.top()),
-                pos2(panel.right() - 0.45 * rem, view.bottom()),
-            );
-            theme::rounded(
-                &painter,
-                track,
-                0.15 * rem,
-                theme::Fill::Solid(theme::ink(0.12)),
-            );
-            let span = view.height() / content.max(1.0);
-            let thumb = Rect::from_min_size(
-                pos2(
-                    track.left(),
-                    track.top() + track.height() * scroll / content.max(1.0),
-                ),
-                vec2(track.width(), track.height() * span),
-            );
-            theme::rounded(
-                &painter,
-                thumb,
-                0.15 * rem,
-                theme::Fill::Solid(theme::ink(0.45)),
-            );
-        }
         let help = match rows.help {
             Some(help) if self.menu.settings.message.is_empty() => help,
             _ => self.menu.settings.message.clone(),

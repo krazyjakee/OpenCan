@@ -37,6 +37,17 @@ impl CrateState {
         self.mode = mode;
         cue
     }
+    ///458d40/3fa at4590e5: only a crate still opening64 or descending65
+    ///writes bodyB8 through virtual90, then enters68's full force. The
+    ///returned flag reports a dropped parachute, never a mode-entry cue.
+    pub fn release_parachute(&mut self, body: &mut BallisticBody) -> bool {
+        if !matches!(self.mode, 0x64 | 0x65) {
+            return false;
+        }
+        body.motion.contact_b8 = 0x3333;
+        let _ = self.enter_mode(body, 0x68);
+        true
+    }
     ///The enclosing constructor must run458af0's mode-entry effects and the
     ///optional falling sound before registering the completed object.
     pub const fn initialized(

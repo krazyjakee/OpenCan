@@ -227,6 +227,8 @@ impl DesktopShell {
                 )
                 .activated
             {
+                // The cue itself is the feedback; the click would play over it.
+                kit.silence_confirm();
                 action = Some(if status.playing {
                     BankAction::Stop
                 } else {

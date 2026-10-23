@@ -25,7 +25,6 @@ pub(super) use constraint_host::{
     borrowed_constraint_release, normal_attach_c8, normal_release_constraint, normal_update_d4,
     normal_value_d0,
 };
-pub(in crate::hotseat_match) use installed::hud_hint;
 pub(super) use installed::{route_input, running_settings};
 pub(super) use normal_world::MobilityForeign;
 pub(super) use normal_world::{

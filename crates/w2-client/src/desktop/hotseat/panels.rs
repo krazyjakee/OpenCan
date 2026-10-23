@@ -257,31 +257,11 @@ impl DesktopShell {
             });
             if let Some(active) = &mut self.hotseat.active { active.runtime.draw(ui); }
             self.hotseat_menu_ui(ui, hud, false);
+            // worms2.exe draws no frame round the battlefield, so world focus
+            // stays invisible; the AccessKit label above still names it.
             let painter = ui.painter();
-            if response.has_focus()
-                && self.game_input.world_active
-                && self.shell.app().session().is_some_and(|session| {
-                    !crate::desktop::match_ui::match_menu_is_open(ui.ctx(), session.id())
-                })
-                && !self.game_input.classic_ui.weapons
-                && !self.game_input.classic_ui.chat
-            {
-                // A two-tone outer edge identifies the actual world focus
-                // without covering the original HUD or adding a focus stop.
-                for (width, colour) in
-                    [(2.0, ui::Color32::BLACK), (1.0, ui::Color32::WHITE)]
-                {
-                    painter.rect_stroke(
-                        rect, 0.0, ui::Stroke::new(width, colour), ui::StrokeKind::Inside,
-                    );
-                }
-            }
             painter.text(rect.right_top() + ui::vec2(-12.0, 10.0), ui::Align2::RIGHT_TOP,
                 "Esc: menu   Ctrl+F10: controls", ui::FontId::proportional(13.0), ui::Color32::WHITE);
-            if !self.hotseat.message.is_empty() {
-                painter.text(rect.left_bottom() + ui::vec2(12.0, -12.0), ui::Align2::LEFT_BOTTOM,
-                    &self.hotseat.message, ui::FontId::proportional(15.0), ui::Color32::WHITE);
-            }
             // Comfort captions: sound and match descriptions in play.
             if crate::ui_display::Comfort::current(ui.ctx()).is_some_and(|comfort| comfort.captions)
                 && let Some(active) = &self.hotseat.active

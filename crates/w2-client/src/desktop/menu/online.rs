@@ -494,7 +494,7 @@ fn flag(kit: &Kit, rect: Rect, nation: u8) {
     if !(1..=49).contains(&nation) {
         return;
     }
-    if let Some((texture, uv)) = kit.art.flag(usize::from(nation)) {
+    if let Some(flag) = flags::Flag::of(kit.art, nation) {
         let painter = kit.painter();
         theme::rounded(
             &painter,
@@ -502,7 +502,7 @@ fn flag(kit: &Kit, rect: Rect, nation: u8) {
             0.15 * kit.rem,
             Fill::Solid(theme::INK),
         );
-        painter.image(texture, rect, uv, Color32::WHITE);
+        flag.paint(&painter, rect);
     }
 }
 

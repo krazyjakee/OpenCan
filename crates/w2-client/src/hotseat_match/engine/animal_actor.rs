@@ -4,7 +4,9 @@ use super::animals::AnimalSettings;
 use super::*;
 use crate::StringErr;
 use crate::hotseat_match::engine::ProjectilePool;
-use w2_sim::animal_weapons::{AnimalHerdWords, AnimalLaunchAdmission, AnimalLaunchInput};
+use w2_sim::animal_weapons::{
+    AnimalHerdWords, AnimalLaunchAdmission, AnimalLaunchInput, herd_member_debits_stock,
+};
 use w2_sim::hotseat_match::MATCH_WORMS;
 use w2_sim::worm_movement::MovementMatchServices;
 
@@ -203,6 +205,11 @@ impl NormalAnimalActorContext<'_, '_> {
                 .health()
                 .is_some_and(|health| health.current > 0);
         let sequence = self.controls.animal_actor[self.slot];
+        //The same424's TEAM receiver: herd word6 (2a0!=0) with ordinal264>1
+        //spends that member now; the final425 settles the pending word.
+        if herd_member_debits_stock(entry.word_2a0, sequence.ordinal_264) {
+            self.controls.debit_herd_member(self.slot);
+        }
         inventory_actions::record_team_firing_sequence(
             self.services,
             self.turn,

@@ -1,6 +1,5 @@
 //! Installed61 primitives over the sole normal transaction. Family arithmetic
 //! stays in its existing producers; these adapters publish individual live cells.
-use super::super::physical_slot;
 use super::*;
 use crate::StringErr;
 use crate::hotseat_match::{MatchAction, MatchWeapon};
@@ -636,37 +635,5 @@ pub(in crate::hotseat_match::engine) fn route_input(
             Ok(true)
         }
         _ => Ok(false),
-    }
-}
-
-///Derived ordinary-client guidance; no gameplay state or presentation clock.
-pub(in crate::hotseat_match) fn hud_hint(
-    core: &crate::hotseat_match::MatchCore,
-) -> Option<&'static str> {
-    let slot = core.turn.active.map(physical_slot)?;
-    if !matches!(
-        core.turn.phase,
-        w2_sim::hotseat_match::TurnPhase::Active | w2_sim::hotseat_match::TurnPhase::Retreat
-    ) {
-        return None;
-    }
-    let actor = core.movement().actors()[slot].as_ref()?;
-    match actor.words().body.contact.landing.entry.word_8c {
-        0x79 => Some("Bungee attached. Arrow controls adjust the swing; Jump detaches."),
-        0x7a => Some("Parachute open. Arrow controls steer; Jump closes it."),
-        0x6f => Some("Teleporting to the retained world destination."),
-        0x69 if core.controls.mobility[slot].phase == MobilityPhase::TeleportBefore => {
-            Some("Preparing Teleport.")
-        }
-        _ => match core.configuration.weapons[core.controls.selected_weapons[slot]]
-            .mobility?
-            .id
-        {
-            MobilityId::Bungee => Some("Bungee activates when walking off a suitable ledge."),
-            MobilityId::Parachute => {
-                Some("Parachute opens during a fast fall, or use Fire while airborne.")
-            }
-            MobilityId::Teleport => Some("Choose a world destination, then use Fire to teleport."),
-        },
     }
 }

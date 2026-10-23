@@ -420,6 +420,37 @@ fn herd_waits_twenty_five_visits_between_constructors_and_finishes_on_next_bound
 }
 
 #[test]
+fn herd_of_n_spends_n_through_member_debits_and_the_one_final_settlement() {
+    //420830 retains2a0 only AFTER the first423b70, so ordinal1's424 carries
+    //herd word0; each425520 ordinal2..N carries the retained nonzero total.
+    for total in 1..=5 {
+        let mut stock = 9_i32;
+        let mut pending = false;
+        let mut retained = 0_u32;
+        for ordinal in 1..=total {
+            pending = true;
+            if herd_member_debits_stock(retained, ordinal) {
+                stock -= 1;
+            }
+            retained = total as u32;
+        }
+        //419480/425 -> 4095f0 settles the pending word exactly once.
+        if pending {
+            stock -= 1;
+        }
+        assert_eq!(stock, 9 - total);
+    }
+    //A non-herd launch (retained2a0==0) never takes the member debit, and
+    //the first ordinal never does even with a retained word.
+    assert!(!herd_member_debits_stock(0, 1));
+    assert!(!herd_member_debits_stock(0, 2));
+    assert!(!herd_member_debits_stock(3, 1));
+    assert!(herd_member_debits_stock(3, 2));
+    assert!(!herd_member_debits_stock(3, 0));
+    assert!(!herd_member_debits_stock(3, i32::MIN));
+}
+
+#[test]
 fn herd_keeps_signed_countdown_overflow_and_zero_total_is_not_an_active_timer() {
     let words = AnimalHerdWords {
         total: 0,

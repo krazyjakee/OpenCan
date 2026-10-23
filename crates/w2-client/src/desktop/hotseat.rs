@@ -313,9 +313,10 @@ impl DesktopShell {
 
     pub(super) fn submit_hotseat_input(&mut self, command: InputCommand) -> bool {
         if let Some(active) = &mut self.hotseat.active {
-            if let Err(error) = active.runtime.submit_input(command) {
+            // worms2.exe refuses an unavailable control without any text, so
+            // the reason stays out of the match status.
+            if active.runtime.submit_input(command).is_err() {
                 self.game_input.cancel();
-                self.hotseat.message = error;
                 return false;
             }
             return true;

@@ -18,10 +18,15 @@ impl NormalHotseatRuntime {
         {
             return Err("The match is paused.".to_owned());
         }
-        if command.input == GameInput::Press(Control::Fire) {
+        //A controller3fa Fire (439c80/3ec) is consumed before the outgoing
+        //worm's weapon admission; advance_one routes it to the crates.
+        let controller_fire = self.core.parachute_release_available();
+        if command.input == GameInput::Press(Control::Fire) && !controller_fire {
             self.check_fire_target()?;
         }
-        if (command.input == GameInput::ClassicFire(true) && !self.classic_attached())
+        if (command.input == GameInput::ClassicFire(true)
+            && !self.classic_attached()
+            && !controller_fire)
             || (command.input == GameInput::Shortcut(crate::desktop::Shortcut::AttachedWeapon)
                 && self.classic_attached())
         {
@@ -490,7 +495,7 @@ impl NormalHotseatRuntime {
                 );
             }
         }
-        if action == HotseatAction::BeginCharge {
+        if action == HotseatAction::BeginCharge && !self.core.parachute_release_available() {
             self.check_fire_target()?;
         }
         self.accept(AcceptedMatchAction::Hud(action), None)?;

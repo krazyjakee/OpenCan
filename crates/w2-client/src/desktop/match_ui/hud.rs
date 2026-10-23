@@ -21,6 +21,9 @@ pub(crate) struct HudTeamRow {
     pub(crate) displayed_fraction: i32,
     /// Existing checked font palette supplies a colour only if monochrome.
     pub(crate) ink: Option<[u8; 3]>,
+    /// Retained427e70 16.16 row-pitch offset from the stack bottom, including
+    /// a swap's arc and an eliminated row's fall.
+    pub(crate) placement: [i32; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,11 +122,14 @@ pub(crate) fn paint_hud_at<'a>(
         response.on_hover_text(label);
     }
 
-    // Rows follow the actual prepared roster, including its source identities.
+    // Rows follow the retained root order, including their source identities.
     for (row, team) in frame.teams.iter().take(6).enumerate() {
-        let count = frame.teams.len().min(6);
-        let name = layout.team_name(row, count);
-        let bar = layout.team_bar(row, count);
+        let name = layout.team_name(team.placement);
+        let bar = layout.team_bar(team.placement);
+        // A row falling out past the screen edge leaves no semantic node.
+        if !name.union(bar).intersects(viewport) {
+            continue;
+        }
         let ink = colour(team.ink);
         // Only the host-font fallback is clipped to the badge. The original
         // cached label carries its own grey frame, which the clip would cut.

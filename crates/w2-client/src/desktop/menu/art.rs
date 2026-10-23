@@ -141,7 +141,9 @@ impl MenuArt {
         self.title_font.as_ref()
     }
 
-    /// A nation flag cell: nations below 30 are cells of 394, the rest of 395.
+    /// A nation's original flag cell: nations below 30 are cells of 394, the
+    /// rest of 395. The menu draws vector flags (`flags`) and keeps these for
+    /// nations without one.
     pub fn flag(&self, nation: usize) -> Option<(ui::TextureId, Rect)> {
         let (sheet, cell, cells) = if nation < 30 {
             (self.get("394")?, nation, 30.0)

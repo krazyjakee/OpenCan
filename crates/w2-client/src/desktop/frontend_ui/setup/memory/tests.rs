@@ -285,3 +285,43 @@ fn landscape_survives_a_restart() {
     assert_eq!((restored, restored_preference), (settings, preference));
     assert_eq!(second.applied_terrain().unwrap().landscape(), &landscape);
 }
+
+#[test]
+fn adding_a_team_past_the_worm_limit_keeps_a_uniform_startable_count() {
+    use crate::desktop::frontend_ui::setup::modern::SetupStart;
+    let data = TestDirectory::with_files(
+        "w2-play-memory-data",
+        &crate::hotseat_match::synthetic_hotseat_files(),
+    );
+    let user = TestDirectory::new("w2-play-memory-user");
+    std::fs::write(
+        user.join(crate::team_library::FILE_NAME),
+        library(&data).encode(),
+    )
+    .unwrap();
+    let ctx = ui::Context::default();
+    let mut desktop = launch(&user, &data);
+    open_setup(&mut desktop, &ctx);
+    let worms_blocked = |desktop: &DesktopShell| {
+        matches!(desktop.modern_start_state(true),
+            SetupStart::Blocked(reason) if reason.contains("at most 18 total"))
+    };
+
+    // #49: two teams of eight, then a third. Three teams allow six each.
+    desktop.modern_set_worms(8);
+    assert_eq!(roster(&desktop), [(0, 8), (1, 8)]);
+    desktop.modern_toggle_team(2).unwrap();
+    assert_eq!(roster(&desktop), [(0, 6), (1, 6), (2, 6)]);
+    assert_eq!(desktop.modern_worms(), (6, 6, false), "uniform, not Mixed");
+    assert!(!worms_blocked(&desktop));
+    // Removing a team keeps the remaining counts.
+    desktop.modern_toggle_team(2).unwrap();
+    assert_eq!(roster(&desktop), [(0, 6), (1, 6)]);
+
+    // Counts that still break the limits (a restored record or the
+    // per-team editor) are refused before Start, with the reason.
+    desktop.modern_toggle_team(2).unwrap();
+    desktop.hotseat_options.worms_per_team = [8, 8, 6, 0, 0, 0];
+    assert_eq!(desktop.modern_worms(), (8, 6, true));
+    assert!(worms_blocked(&desktop));
+}

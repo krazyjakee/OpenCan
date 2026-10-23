@@ -219,8 +219,8 @@ pub trait HotseatRuntime {
         None
     }
     fn action(&mut self, action: HotseatAction) -> Result<(), String>;
-    ///`444270` reads typed cheat bytes only with the scheme's secret-weapons
-    ///byte set outside missions. Other runtimes accept no cheat words.
+    ///Typed cheat words (`444270`) work in local matches outside missions.
+    ///Other runtimes accept no cheat words.
     fn cheat_codes_enabled(&self) -> bool {
         false
     }

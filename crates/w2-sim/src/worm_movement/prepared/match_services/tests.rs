@@ -110,6 +110,32 @@ fn retained_tool_words_distinguish_unbound_from_zero_and_roll_back_with_actor() 
 }
 
 #[test]
+fn post_principal_roster_tail_releases_a_herd_latch_only_outside_action_modes() {
+    let mut owner = owner();
+    owner
+        .transact_match(|services| {
+            //4194f0's65 entry while2a0 is retained latches415f00(1).
+            services.set_match_herd_total(0, 3)?;
+            services.enter_match_pose(0, 0x65, false, &[])?;
+            assert_eq!(services.actor(0)?.tools().roster_f00, 1);
+            assert!(!services.release_match_roster(0)?);
+            assert_eq!(services.actor(0)?.tools().roster_f00, 1);
+            //425520/419480 clear2a0 without a mode entry; 41a9a0 releases.
+            services.set_match_herd_total(0, 0)?;
+            assert!(services.release_match_roster(0)?);
+            assert_eq!(services.actor(0)?.tools().roster_f00, 0);
+            assert!(!services.release_match_roster(0)?);
+            //An action mode keeps its own busy word.
+            services.enter_match_pose(0, 0x6a, false, &[])?;
+            assert_eq!(services.actor(0)?.tools().roster_f00, 1);
+            assert!(!services.release_match_roster(0)?);
+            assert_eq!(services.actor(0)?.tools().roster_f00, 1);
+            Ok::<_, MovementSessionError>(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn attached_physical_sweep_uses_retained_segments_and_outer_rollback_without_another_tick() {
     use crate::mobility_tools::constraint::{ConstraintField as F, ConstraintSegmentField as S};
     use crate::worm_movement::ToolCoefficient;

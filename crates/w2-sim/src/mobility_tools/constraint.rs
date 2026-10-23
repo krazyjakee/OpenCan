@@ -257,6 +257,47 @@ pub fn release_constraint<W: ConstraintWorld>(world: &mut W) -> Result<(), W::Er
     world.write(ConstraintField::Active104, 0)
 }
 
+///Shared worm virtual20/415020. Its blast receiver41a9a0 asks this BEFORE the
+///damage-zero exit, so a blast can reach the tether without reaching the body.
+///Points are the anchor, each later eight-pixel segment start and bodyCC/D0,
+///the same list4149c0 draws. Strict Manhattan distance below(power+2)<<17;
+///unlike413e50 there is no ten-pixel body allowance.
+pub fn constraint_blast_reach(
+    active_104: bool,
+    state: &ConstraintState,
+    body: GroundPosition,
+    origin: GroundPosition,
+    power: i32,
+) -> Result<bool, ConstraintError<core::convert::Infallible>> {
+    let radius = power.wrapping_add(2).wrapping_shl(17);
+    if !active_104 || radius == 0 {
+        return Ok(false);
+    }
+    if state.count_114 > CONSTRAINT_SEGMENTS as i32 {
+        return Err(ConstraintError::CountOutsideBuffer(state.count_114));
+    }
+    let reaches = |point: GroundPosition| {
+        point
+            .x
+            .wrapping_sub(origin.x)
+            .wrapping_abs()
+            .wrapping_add(point.y.wrapping_sub(origin.y).wrapping_abs())
+            < radius
+    };
+    let mut point = state.anchor_108;
+    let mut phase = 0_i32;
+    for segment in &state.segments_130[..state.count_114.max(0) as usize] {
+        if reaches(point) {
+            return Ok(true);
+        }
+        phase = phase.wrapping_add(segment.angle_delta_4);
+        let coefficients = constraint_coefficients(phase);
+        point.x = point.x.wrapping_add(coefficients.sine.wrapping_mul(8));
+        point.y = point.y.wrapping_sub(coefficients.cosine.wrapping_mul(8));
+    }
+    Ok(reaches(body))
+}
+
 ///414d30. Prefix traversal uses eight-pixel steps; the last fractional segment
 ///uses fixed_mul of NEGATED cosine (different rounding from C8 subtraction).
 ///FC false retains only its own side effects. FC success rereads current count
@@ -372,4 +413,53 @@ pub fn constructor_clearance_198(registry_force_y: i32) -> Result<i32, Construct
     let distance = force * steps * (steps - 1) / 2;
     let distance = distance as i32;
     Ok(distance >> 16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blast_reaches_tether_points_strictly_before_body_damage() {
+        const PX: i32 = 0x10000;
+        let at = |x: i32, y: i32| GroundPosition {
+            x: x * PX,
+            y: y * PX,
+        };
+        let mut state = ConstraintState {
+            anchor_108: at(0, 0),
+            length_110: 12 * PX,
+            count_114: 2,
+            ..ConstraintState::default()
+        };
+        let body = at(0, -300);
+        // Phase zero steps eight pixels up; power3 is a ten-pixel radius. The
+        // final computed step (0,-16) is not a point: only the body follows.
+        for (active, origin, reached) in [
+            (false, at(0, 9), false),
+            (true, at(0, 10), false),
+            (true, at(0, 9), true),
+            (true, at(0, -17), true),
+            (true, at(0, -25), false),
+            (true, at(4, -305), true),
+        ] {
+            assert_eq!(
+                constraint_blast_reach(active, &state, body, origin, 3),
+                Ok(reached),
+                "{origin:?}"
+            );
+        }
+        let anchor_only = crate::hotseat_match::blast_hit(body, at(0, 9), 3, 100).unwrap();
+        assert_eq!(anchor_only.damage_word, 0);
+        state.count_114 = 0;
+        assert_eq!(
+            constraint_blast_reach(true, &state, body, at(0, 9), 3),
+            Ok(false)
+        );
+        state.count_114 = CONSTRAINT_SEGMENTS as i32 + 1;
+        assert_eq!(
+            constraint_blast_reach(true, &state, body, at(0, 9), 3),
+            Err(ConstraintError::CountOutsideBuffer(257))
+        );
+    }
 }
