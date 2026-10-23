@@ -572,11 +572,13 @@ pub mod presentation {
         label: &str,
         background: Color32,
     ) -> CameraCanvas {
-        canvas_with_focus(ui, camera, size, label, background, true)
+        canvas_with_focus(ui, camera, size, label, background, true, true)
     }
 
     /// Immersive gameplay owns one named world focus target. Its camera keeps
     /// pointer pan/zoom without advertising a competing keyboard/AT stop.
+    /// Without `drag_pan` a drag leaves the camera alone (edge scrolling
+    /// moves it instead).
     pub fn canvas_with_focus(
         ui: &mut ui::Ui,
         camera: &mut ViewerCamera,
@@ -584,6 +586,7 @@ pub mod presentation {
         label: &str,
         background: Color32,
         keyboard_focus: bool,
+        drag_pan: bool,
     ) -> CameraCanvas {
         let (viewport, response) = ui.allocate_exact_size(
             size.max(ui::vec2(1.0, 1.0)),
@@ -612,7 +615,7 @@ pub mod presentation {
         if keyboard_focus && response.clicked() {
             response.request_focus();
         }
-        if response.dragged() {
+        if drag_pan && response.dragged() {
             let delta = response.drag_delta();
             camera.pan_by(f64::from(delta.x), f64::from(delta.y));
         }

@@ -153,32 +153,48 @@ switch between the last round and the series totals.
 
 ## Controls
 
-The client starts with the original Worms 2 keyboard layout (the **Classic
-game controls** preset) unless you have saved other controls. In a match the
-keyboard drives the battlefield directly.
+The client starts with **Modern controls**: the original Worms 2 keyboard,
+WASD beside the arrows, and the mouse for aiming, firing, picking worms and
+moving the camera. **Classic controls** is exactly the original game's keys,
+shortcuts and mouse. Choose either under **Settings → Controls**. Controls you
+saved before Modern controls existed are kept as they were; choose a preset to
+switch.
 
-| Action | Keyboard | Controller |
-| --- | --- | --- |
-| Walk | Left / Right | D-pad or left stick |
-| Aim | Up / Down | D-pad or left stick |
-| Forward jump | Return; press again during the wind-up for a backward jump | South |
-| Vertical jump | Backspace; press again before take-off for a backflip | East |
-| Charge and fire | Hold and release Space | Right trigger |
-| Previous / next weapon | Q / E | Shoulders |
-| Weapon category | F1 to F12 (next weapon in that category) | |
-| Weapon menu | Right mouse button | |
-| Choose a map target | Primary mouse button | |
-| Fuse or animal count | 1 to 5 directly; F cycles | Left trigger |
-| Low / high grenade bounce | Minus / Plus | |
-| Skip turn | X | North |
-| Pause | P | Start |
-| Select worm (when the rules allow) | Tab | |
-| Centre on the active worm | Home | |
-| Name and health labels | Delete (cycles both, health only, none) | |
-| Visual detail level | Insert | |
-| Action replay | R | |
-| Chat | Backtick (the key left of `1`) | |
-| Match menu | Escape | |
+| Action | Keyboard | Modern mouse | Controller |
+| --- | --- | --- | --- |
+| Walk | Left / Right (Modern also A / D) | | D-pad or left stick |
+| Aim | Up / Down | Point at the target | D-pad or left stick |
+| Forward jump | Return; press again during the wind-up for a backward jump | | South |
+| Vertical jump | Backspace (Modern also S); press again before take-off for a backflip | | East |
+| Charge and fire | Hold and release Space | Hold and release the left button | Right trigger |
+| Previous / next weapon | Q / E | | Shoulders |
+| Weapon category | F1 to F12 (next weapon in that category) | | |
+| Weapon menu | Right mouse button | Right button | |
+| Choose a map target | Left mouse button | Left button | |
+| Fuse or animal count | 1 to 5 directly; F cycles | Middle button cycles | Left trigger |
+| Low / high grenade bounce | Minus / Plus | | |
+| Skip turn | X | | North |
+| Pause | P | | Start |
+| Select worm (when the rules allow) | Tab | Mouse wheel | |
+| Move the camera | | Rest the pointer at a screen edge | |
+| Centre on the active worm | Home | | |
+| Name and health labels | Delete (cycles both, health only, none) | | |
+| Visual detail level | Insert | | |
+| Action replay | R | | |
+| Chat | Backtick (the key left of `1`) | | |
+| Match menu | Escape | | |
+
+- **Modern mouse.** Once the pointer moves over the battlefield, the
+  crosshair turns towards it. The worm keeps facing the way it faces, so a
+  pointer behind it sets the same height on its side; walk to turn round.
+  Pressing an aim key or the stick takes the aim back until the pointer moves
+  again. While a weapon waits for a map target, the left button chooses the
+  target, and the next left click fires. Each wheel notch selects the next
+  worm, whichever way the wheel turns, because the original game has no
+  previous-worm command. With edge scrolling, dragging no longer moves the
+  camera. **Mouse aims**, **Wheel selects worm** and **Edge scrolling** each
+  have their own switch under **Settings → Controls**. The mouse only plays
+  over the battlefield; clicks elsewhere stay with the interface.
 
 - **Accessible command controls.** **Ctrl+F10** opens the on-screen match
   controls. Activate **Control worm** to give the battlefield your input again;
@@ -187,7 +203,9 @@ keyboard drives the battlefield directly.
   map, covering keyboard, mouse and controller. Apply validates the whole map:
   duplicate inputs and the reserved navigation inputs (Escape, Tab, Enter and
   the controller's Select) are rejected. Cancel discards unapplied edits.
-  **Classic game controls** restores the original layout.
+  Every action can have a second key; shortcuts take one.
+  **Classic game controls** restores the original layout, and **Modern game
+  controls** the default.
 - **Grenade bounce.** Minus and Plus set the active worm's bounce for weapons
   with a variable bounce: Grenade, Cluster Bomb and Homing Cluster in the
   supplied schemes. Banana Bomb, Super Banana Bomb and Holy Hand Grenade keep

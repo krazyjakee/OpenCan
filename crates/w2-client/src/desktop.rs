@@ -339,7 +339,7 @@ impl DesktopShell {
         let mut desktop = Self::new(asset_root);
         desktop.quick_start.enabled = true;
         desktop.game_input.immersive = true;
-        desktop.game_input.applied = controller_input::gameplay::Bindings::classic();
+        desktop.game_input.applied = controller_input::gameplay::Bindings::modern();
         desktop.game_input.draft = desktop.game_input.applied.clone();
         desktop.hotseat.background_preparation = true;
         desktop

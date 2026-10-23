@@ -53,6 +53,7 @@ pub mod terrain_source;
 pub mod viewer;
 pub mod walk_preview;
 pub mod weapon_editor;
+pub mod world_pointer;
 
 pub mod desktop;
 
