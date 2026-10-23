@@ -17,6 +17,7 @@ use super::*;
 mod art;
 mod audio;
 mod bitmap_text;
+mod changelog;
 mod chrome;
 mod diorama;
 mod flags;
@@ -130,6 +131,7 @@ impl Screen {
 pub(super) enum Dialog {
     Quit,
     Credits,
+    Changelog,
     PlayerCard,
 }
 
@@ -166,6 +168,9 @@ pub(super) struct MenuUi {
     /// When the current screen was entered, and whether by going back.
     entered: (f64, bool),
     pub dialog: Option<Dialog>,
+    /// What's new: its scroll offset, and the height of its notes last frame.
+    changelog_scroll: f32,
+    changelog_height: f32,
     /// Focus to restore when a dialog closes.
     dialog_return: Option<Id>,
     /// The Quit fade: when it started.
@@ -242,6 +247,8 @@ impl Default for MenuUi {
             stack,
             entered: (0.0, false),
             dialog: None,
+            changelog_scroll: 0.0,
+            changelog_height: 0.0,
             dialog_return: None,
             quitting: None,
             remembered: HashMap::new(),
@@ -328,6 +335,7 @@ impl MenuUi {
     fn apply_open(&mut self, dialog: Dialog) {
         self.dialog_return = self.core.nav.focused();
         self.dialog = Some(dialog);
+        self.changelog_scroll = 0.0;
         self.core.cues.push(Cue::Open);
     }
 

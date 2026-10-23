@@ -228,7 +228,10 @@ The pipeline then refuses an executable that imports glibc symbols newer than
 **Release CI.** [`release.yml`](../.github/workflows/release.yml) runs the
 pipeline for Linux x86_64 (against the sysroot), Windows x86_64
 (cross-built), macOS Intel and macOS Apple Silicon, all with `--repeat`. It
-does not rerun the test suite, so tag a `main` commit whose CI passed. It builds deb and rpm, a DMG for each Mac and an MSI, then runs
+does not rerun the test suite, so tag a `main` commit whose CI passed.
+In the version bump, rename `## Unreleased` in [`CHANGELOG.md`](../CHANGELOG.md)
+to `## <version> — <date>` and copy the file into the What's new notes in
+`crates/w2-client/src/desktop/menu/changelog.rs`; a test fails until they match. It builds deb and rpm, a DMG for each Mac and an MSI, then runs
 `verify_installation.py` for each platform. The Linux packages are also
 installed and started in Ubuntu 22.04 and Fedora containers. Pushing a tag `v<workspace version>` (optionally with a
 pre-release suffix, published as a prerelease) publishes every archive,

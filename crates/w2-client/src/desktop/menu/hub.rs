@@ -1,4 +1,4 @@
-//! Home: six cards over the battlefield, Quit and Credits.
+//! Home: six cards over the battlefield, Quit, Credits and What's new.
 
 use super::*;
 use theme::{Fill, TextStyle};
@@ -143,18 +143,28 @@ impl DesktopShell {
             }
         }
 
-        // Footer: Quit and Credits.
+        // Footer: Quit, Credits and What's new.
         let footer = base + 1.6 * rem;
         let door = Rect::from_min_size(pos2(area.left(), footer), vec2(8.0 * rem, 4.0 * rem));
         let quit = self.hub_door(kit, door);
-        let credits = Rect::from_min_size(
+        let credits_rect = Rect::from_min_size(
             pos2(door.right() + 0.8 * rem, footer + 0.6 * rem),
             vec2(6.2 * rem, 2.6 * rem),
         );
         let credits = kit.button(
             Id::new("menu-hub-credits"),
-            credits,
+            credits_rect,
             "Credits",
+            ButtonStyle::Ghost,
+            true,
+        );
+        let changelog = kit.button(
+            Id::new("menu-hub-changelog"),
+            Rect::from_min_size(
+                credits_rect.right_top() + vec2(0.6 * rem, 0.0),
+                vec2(7.6 * rem, 2.6 * rem),
+            ),
+            "What's new",
             ButtonStyle::Ghost,
             true,
         );
@@ -172,6 +182,9 @@ impl DesktopShell {
         }
         if credits.activated {
             self.menu.request(Request::Open(Dialog::Credits));
+        }
+        if changelog.activated {
+            self.menu.request(Request::Open(Dialog::Changelog));
         }
     }
 
