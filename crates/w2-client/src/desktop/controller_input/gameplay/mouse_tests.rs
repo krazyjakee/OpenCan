@@ -108,7 +108,7 @@ fn saved_controls_round_trip_and_older_records_keep_their_layout() {
 
 #[test]
 fn the_pointer_steers_the_crosshair_with_aim_presses() {
-    let mut input = modern(WorldPointer::new(true, false, Some(5)));
+    let mut input = modern(WorldPointer::new(true, false, Some(5), 0));
     // The crosshair follows only once the pointer moves over the world.
     assert_eq!(route(&mut input, Vec::new()).0, []);
     let moved = vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))];
@@ -117,12 +117,12 @@ fn the_pointer_steers_the_crosshair_with_aim_presses() {
         [GameInput::Press(Control::AimUp)]
     );
     assert_eq!(route(&mut input, Vec::new()).0, []);
-    input.pointer = Some(WorldPointer::new(true, false, Some(1)));
+    input.pointer = Some(WorldPointer::new(true, false, Some(1), 0));
     assert_eq!(
         route(&mut input, Vec::new()).0,
         [GameInput::Release(Control::AimUp)]
     );
-    input.pointer = Some(WorldPointer::new(true, false, Some(-3)));
+    input.pointer = Some(WorldPointer::new(true, false, Some(-3), 0));
     assert_eq!(
         route(&mut input, Vec::new()).0,
         [GameInput::Press(Control::AimDown)]
@@ -143,15 +143,54 @@ fn the_pointer_steers_the_crosshair_with_aim_presses() {
         ]
     );
 
-    let mut classic = modern(WorldPointer::new(true, false, Some(5)));
+    let mut classic = modern(WorldPointer::new(true, false, Some(5), 0));
     classic.applied = Bindings::classic();
     let moved = vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))];
     assert_eq!(route(&mut classic, moved).0, []);
 }
 
 #[test]
+fn a_pointer_behind_the_worm_walks_it_round() {
+    let mut input = modern(WorldPointer::new(true, false, Some(30), -1));
+    let moved = vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))];
+    // Turning comes first; the aim follows once the worm faces the pointer.
+    assert_eq!(
+        route(&mut input, moved).0,
+        [GameInput::Press(Control::WalkLeft)]
+    );
+    input.pointer = Some(WorldPointer::new(true, false, Some(30), 0));
+    assert_eq!(
+        route(&mut input, Vec::new()).0,
+        [
+            GameInput::Release(Control::WalkLeft),
+            GameInput::Press(Control::AimUp)
+        ]
+    );
+    // A walk key hands the worm back to the keyboard.
+    input.pointer = Some(WorldPointer::new(true, false, Some(0), 1));
+    let key = |pressed| ui::Event::Key {
+        key: ui::Key::D,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: ui::Modifiers::NONE,
+    };
+    assert_eq!(
+        route(&mut input, vec![key(true)]).0,
+        [
+            GameInput::Press(Control::WalkRight),
+            GameInput::Release(Control::AimUp)
+        ]
+    );
+    assert_eq!(
+        route(&mut input, vec![key(false)]).0,
+        [GameInput::Release(Control::WalkRight)]
+    );
+}
+
+#[test]
 fn left_click_fires_unless_it_picks_a_target_or_misses_the_world() {
-    let mut input = modern(WorldPointer::new(true, false, None));
+    let mut input = modern(WorldPointer::new(true, false, None, 0));
     let (commands, events) = route(&mut input, vec![click(true)]);
     assert_eq!(commands, [GameInput::ClassicFire(true)]);
     assert!(events.is_empty());
@@ -161,8 +200,8 @@ fn left_click_fires_unless_it_picks_a_target_or_misses_the_world() {
     );
 
     for pointer in [
-        WorldPointer::new(true, true, None),
-        WorldPointer::new(false, false, None),
+        WorldPointer::new(true, true, None, 0),
+        WorldPointer::new(false, false, None, 0),
     ] {
         let mut input = modern(pointer);
         for pressed in [true, false] {
@@ -181,15 +220,15 @@ fn the_wheel_selects_the_next_worm_over_the_world() {
         modifiers: ui::Modifiers::NONE,
         phase: ui::TouchPhase::Move,
     };
-    let mut input = modern(WorldPointer::new(true, false, None));
+    let mut input = modern(WorldPointer::new(true, false, None, 0));
     for y in [1.0, -1.0] {
         let (commands, events) = route(&mut input, vec![wheel(y)]);
         assert_eq!(commands, [GameInput::Shortcut(Shortcut::CycleWorm)]);
         assert!(events.is_empty());
     }
-    let mut off_world = modern(WorldPointer::new(false, false, None));
+    let mut off_world = modern(WorldPointer::new(false, false, None, 0));
     assert_eq!(route(&mut off_world, vec![wheel(1.0)]).1.len(), 1);
-    let mut classic = modern(WorldPointer::new(true, false, None));
+    let mut classic = modern(WorldPointer::new(true, false, None, 0));
     classic.applied = Bindings::classic();
     assert_eq!(route(&mut classic, vec![wheel(1.0)]).0, []);
 }

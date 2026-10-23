@@ -316,22 +316,31 @@ impl TargetUi {
             Some(view) => view.pointer(pointer),
             None => map_world_point(camera, response.rect, pointer).map(|point| [point.x, point.y]),
         });
-        let aim_steps = aim.zip(world).and_then(|(aim, [x, y])| {
+        let steer = aim.zip(world).and_then(|(aim, [x, y])| {
             let slot = core
                 .turn
                 .active
                 .map(crate::hotseat_match::controls::physical_slot)?;
             let actor = core.movement().actors()[slot].as_ref()?;
-            let from = actor.words().body.contact.landing.position;
+            let body = actor.words().body;
+            let from = body.contact.landing.position;
             let word = |value: i32| value as f32 / 65536.0;
             let target =
                 crate::world_pointer::aim_word([word(from.x), word(from.y)], [word(x), word(y)]);
-            Some((target - aim) / 0x200)
+            // 4247e0 mirrors the aim for a worm whose 1a0 is negative.
+            let facing = if (body.contact.word_1a0 as i32) < 0 {
+                -1
+            } else {
+                1
+            };
+            let turn = crate::world_pointer::turn_towards(facing, word(x) - word(from.x));
+            Some(((target - aim) / 0x200, turn))
         });
         crate::world_pointer::WorldPointer::new(
             pointer.is_some(),
             self.accepts_map_pointer() && self.map_armed,
-            aim_steps,
+            steer.map(|(steps, _)| steps),
+            steer.map_or(0, |(_, turn)| turn),
         )
     }
     pub(super) fn map_proposal(

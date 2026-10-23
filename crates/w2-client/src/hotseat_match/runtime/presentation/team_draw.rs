@@ -112,6 +112,11 @@ impl TeamDraw {
             .filter(|&team| self.palette_active_10c[team])
             .map(|team| team as u32 + 1)
     }
+    /// The 1-based team whose pointer the battlefield shows: the turn
+    /// owner's, else the first team's.
+    pub(super) fn pointer_team(&self) -> u32 {
+        self.owner.map_or(1, |team| team as u32 + 1)
+    }
     pub(super) fn palette_fraction(&self) -> i32 {
         self.owner.map_or(0, |team| self.palette_104[team])
     }

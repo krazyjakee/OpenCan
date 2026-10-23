@@ -184,11 +184,12 @@ switch.
 | Chat | Backtick (the key left of `1`) | | |
 | Match menu | Escape | | |
 
-- **Modern mouse.** Once the pointer moves over the battlefield, the
-  crosshair turns towards it. The worm keeps facing the way it faces, so a
-  pointer behind it sets the same height on its side; walk to turn round.
-  Pressing an aim key or the stick takes the aim back until the pointer moves
-  again. While a weapon waits for a map target, the left button chooses the
+- **Modern mouse.** The battlefield shows your team's pointer. Once the
+  pointer moves over the battlefield, the crosshair turns towards it, and a
+  pointer well behind the worm turns it round with a short step. Pressing an
+  aim or walk key, or the stick, hands the worm back until the pointer moves
+  again. Classic controls show no pointer over the battlefield, as in the
+  original. While a weapon waits for a map target, the left button chooses the
   target, and the next left click fires. Each wheel notch selects the next
   worm, whichever way the wheel turns, because the original game has no
   previous-worm command. With edge scrolling, dragging no longer moves the

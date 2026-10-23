@@ -89,6 +89,11 @@ pub(crate) struct GameplayInput {
     aim_follow: bool,
     /// The aim direction the pointer is holding: 1 up, -1 down.
     mouse_axis: i8,
+    /// The walk the pointer is holding to turn the worm: -1 left, 1 right.
+    mouse_walk: i8,
+    /// Set while the pointer itself presses, so its own presses do not hand
+    /// the aim back to the keys.
+    steering: bool,
     /// Wheel travel towards the next worm, in notches.
     wheel: f32,
 }
@@ -314,7 +319,7 @@ impl GameplayInput {
                 _ => {}
             }
         }
-        self.steer_aim(accepts, paused, &mut actions);
+        self.steer_pointer(accepts, paused, &mut actions);
         if actions.len() > MAX_EVENTS_PER_POLL {
             actions.clear();
             Self::emit(&mut actions, GameInput::Cancel);
@@ -371,7 +376,10 @@ impl GameplayInput {
             return;
         };
         if pressed {
-            if matches!(control, Control::AimUp | Control::AimDown) {
+            if matches!(
+                control,
+                Control::AimUp | Control::AimDown | Control::WalkLeft | Control::WalkRight
+            ) {
                 self.aim_follow = false;
             }
             if accepts && !was_held && (!paused || control == Control::Pause) {
@@ -412,8 +420,8 @@ impl GameplayInput {
             .iter()
             .any(|binding| self.applied.lookup(*binding) == Some(control))
             || match control {
-                Control::WalkLeft => self.axes[0] == -1,
-                Control::WalkRight => self.axes[0] == 1,
+                Control::WalkLeft => self.axes[0] == -1 || self.mouse_walk == -1,
+                Control::WalkRight => self.axes[0] == 1 || self.mouse_walk == 1,
                 Control::AimUp => self.axes[1] == 1 || self.mouse_axis == 1,
                 Control::AimDown => self.axes[1] == -1 || self.mouse_axis == -1,
                 _ => false,
@@ -434,20 +442,26 @@ impl GameplayInput {
         }
     }
 
-    /// Hold aim up or down until the crosshair points at the pointer. The
-    /// presses are ordinary aim presses, so replays and network play see
-    /// nothing new. It starts two steps away and stops one step short,
-    /// since the hint is a frame old.
-    fn steer_aim(&mut self, accepts: bool, paused: bool, actions: &mut Vec<GameInput>) {
+    /// Point the worm at the pointer with ordinary presses, so replays and
+    /// network play see nothing new. A pointer well behind the worm holds a
+    /// walk towards it until the worm turns round; otherwise aim up or down
+    /// is held until the crosshair points at the pointer, starting two steps
+    /// away and stopping one step short, since the hint is a frame old.
+    fn steer_pointer(&mut self, accepts: bool, paused: bool, actions: &mut Vec<GameInput>) {
         if !self.active[Control::AimUp as usize] && !self.active[Control::AimDown as usize] {
             self.mouse_axis = 0;
         }
-        let steps = self
+        if !self.active[Control::WalkLeft as usize] && !self.active[Control::WalkRight as usize] {
+            self.mouse_walk = 0;
+        }
+        let pointer = self
             .pointer
             .filter(|pointer| self.applied.mouse_play.aim && self.aim_follow && pointer.over_world)
-            .and_then(|pointer| pointer.aim_steps);
-        let next = match steps {
-            Some(steps) if accepts && !paused => {
+            .filter(|_| accepts && !paused);
+        let walk = pointer.map_or(0, |pointer| pointer.turn);
+        let aim = match pointer.and_then(|pointer| pointer.aim_steps) {
+            Some(_) if walk != 0 => 0,
+            Some(steps) => {
                 if self.mouse_axis != 0 && steps * i32::from(self.mouse_axis) > 1 {
                     self.mouse_axis
                 } else if steps >= 2 {
@@ -458,19 +472,45 @@ impl GameplayInput {
                     0
                 }
             }
-            _ => 0,
+            None => 0,
         };
-        if next == self.mouse_axis {
+        self.steering = true;
+        let previous = std::mem::replace(&mut self.mouse_walk, walk);
+        self.hold(
+            previous,
+            walk,
+            [Control::WalkLeft, Control::WalkRight],
+            accepts,
+            paused,
+            actions,
+        );
+        let previous = std::mem::replace(&mut self.mouse_axis, aim);
+        self.hold(
+            previous,
+            aim,
+            [Control::AimDown, Control::AimUp],
+            accepts,
+            paused,
+            actions,
+        );
+        self.steering = false;
+    }
+
+    /// Move a pointer-held direction from `previous` to `next`, each -1, 0 or
+    /// 1, pressing `controls[0]` for -1 and `controls[1]` for 1.
+    fn hold(
+        &mut self,
+        previous: i8,
+        next: i8,
+        controls: [Control; 2],
+        accepts: bool,
+        paused: bool,
+        actions: &mut Vec<GameInput>,
+    ) {
+        if previous == next {
             return;
         }
-        let previous = std::mem::replace(&mut self.mouse_axis, next);
-        let control = |direction: i8| {
-            if direction > 0 {
-                Control::AimUp
-            } else {
-                Control::AimDown
-            }
-        };
+        let control = |direction: i8| controls[usize::from(direction > 0)];
         if previous != 0 {
             self.axis_edge(control(previous), false, accepts, paused, actions);
         }
@@ -487,7 +527,8 @@ impl GameplayInput {
         paused: bool,
         actions: &mut Vec<GameInput>,
     ) {
-        if pressed && matches!(control, Control::AimUp | Control::AimDown) && self.mouse_axis == 0 {
+        if pressed && !self.steering {
+            // The stick walks and aims instead of the pointer.
             self.aim_follow = false;
         }
         if pressed && accepts && !paused && !self.active[control as usize] {
@@ -605,6 +646,15 @@ impl super::super::DesktopShell {
             self.game_input.world_active = false;
         }
         self.game_input.pointer = crate::world_pointer::WorldPointer::latest(ctx);
+        crate::world_pointer::set_show_pointer(
+            ctx,
+            self.game_input.applied.mouse_play != MousePlay::default()
+                && self.shell.view() == super::super::View::Match
+                && !menu_open
+                && !self.game_input.settings_open
+                && !self.game_input.classic_ui.chat
+                && !self.game_input.classic_ui.weapons,
+        );
         crate::world_pointer::set_edge_pan(
             ctx,
             self.game_input.applied.mouse_play.edge_pan

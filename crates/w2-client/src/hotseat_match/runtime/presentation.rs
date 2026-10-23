@@ -1090,11 +1090,29 @@ impl MatchPresentation {
         self.targeting
             .world_pointer(&canvas.response, &draw_camera, core, world_view, crosshair)
             .publish(ui.ctx());
-        self.team_draw.observe_cursor(
-            core,
+        let target_cursor =
             self.targeting
-                .cursor_point(&canvas.response, &draw_camera, core, world_view),
-        );
+                .cursor_point(&canvas.response, &draw_camera, core, world_view);
+        self.team_draw.observe_cursor(core, target_cursor);
+        if target_cursor.is_none()
+            && crate::world_pointer::show_pointer(ui.ctx())
+            && canvas.response.hovered()
+            && let Some(pointer) = ui.input(|input| input.pointer.hover_pos())
+        {
+            // Modern controls: the team's own pointer, as the weapon panel
+            // draws it, above everything on the battlefield.
+            let painter = ui.ctx().layer_painter(ui::LayerId {
+                order: ui::Order::Tooltip,
+                id: ui::Id::new("match-world-pointer"),
+            });
+            environment_sprites::paint_pointer_marker(
+                &painter,
+                &mut self.sprites,
+                pointer,
+                0x267 + self.team_draw.pointer_team(),
+                0xa000,
+            )?;
+        }
         if self.targeting.accepts_map_pointer() && canvas.response.hovered() {
             let available = self
                 .team_draw
