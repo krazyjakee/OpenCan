@@ -54,10 +54,16 @@ fn presets_merge_keyboards_and_classic_keeps_the_original() {
         (ui::Key::D, Control::WalkRight),
         (ui::Key::S, Control::Backflip),
         (ui::Key::Backspace, Control::Backflip),
-        (ui::Key::Space, Control::Fire),
+        (ui::Key::W, Control::Jump),
+        (ui::Key::Space, Control::Jump),
+        (ui::Key::Z, Control::Fire),
     ] {
         assert_eq!(modern.lookup(Binding::Key(key)), Some(control));
     }
+    assert_eq!(
+        classic.lookup(Binding::Key(ui::Key::Space)),
+        Some(Control::Fire)
+    );
     assert_eq!(
         modern.lookup(Binding::Mouse(ui::PointerButton::Primary)),
         Some(Control::Fire)

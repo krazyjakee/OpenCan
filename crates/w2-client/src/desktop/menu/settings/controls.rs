@@ -120,7 +120,7 @@ impl DesktopShell {
                 modern,
                 false,
                 "Modern controls",
-                "The classic keys plus WASD; the mouse aims, fires, picks worms and moves the camera.",
+                "The classic keys plus WASD and Space to jump; the mouse aims, fires, picks worms and moves the camera.",
             ),
             (
                 classic,

@@ -154,8 +154,8 @@ switch between the last round and the series totals.
 ## Controls
 
 The client starts with **Modern controls**: the original Worms 2 keyboard,
-WASD beside the arrows, and the mouse for aiming, firing, picking worms and
-moving the camera. **Classic controls** is exactly the original game's keys,
+WASD beside the arrows, Space to jump (Z fires from the keyboard), and the
+mouse for aiming, firing, picking worms and moving the camera. **Classic controls** is exactly the original game's keys,
 shortcuts and mouse. Choose either under **Settings → Controls**. Controls you
 saved before Modern controls existed are kept as they were; choose a preset to
 switch.
@@ -164,9 +164,9 @@ switch.
 | --- | --- | --- | --- |
 | Walk | Left / Right (Modern also A / D) | | D-pad or left stick |
 | Aim | Up / Down | Point at the target | D-pad or left stick |
-| Forward jump | Return; press again during the wind-up for a backward jump | | South |
+| Forward jump | Return (Modern also Space); press again during the wind-up for a backward jump | | South |
 | Vertical jump | Backspace (Modern also S); press again before take-off for a backflip | | East |
-| Charge and fire | Hold and release Space | Hold and release the left button | Right trigger |
+| Charge and fire | Hold and release Space (Modern: Z) | Hold and release the left button | Right trigger |
 | Previous / next weapon | Q / E | | Shoulders |
 | Weapon category | F1 to F12 (next weapon in that category) | | |
 | Weapon menu | Right mouse button | Right button | |
