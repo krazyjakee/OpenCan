@@ -2977,7 +2977,6 @@ version = "0.1.3"
 dependencies = [
  "ab_glyph",
  "accesskit",
- "accesskit_consumer 0.35.0",
  "accesskit_windows",
  "accesskit_winit",
  "arboard",

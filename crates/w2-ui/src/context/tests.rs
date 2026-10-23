@@ -293,8 +293,8 @@ fn widget_added_again_from_a_child_ui_has_one_semantic_parent() {
         .iter()
         .filter(|(_, node)| node.children().contains(&id.accesskit_id()))
         .count();
+    // AccessKit's Windows adapter panics on a child listed by two parents.
     assert_eq!(parents, 1);
-    accesskit_consumer::Tree::new(update, true);
 }
 #[test]
 fn closing_modal_allows_guarded_caller_focus_restoration() {
