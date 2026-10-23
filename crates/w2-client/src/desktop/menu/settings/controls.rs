@@ -7,8 +7,9 @@ use focus::Device;
 use w2_platform::controller::GameButton;
 use widgets::ButtonStyle;
 
-const COLUMNS: [(Column, &str); 3] = [
+const COLUMNS: [(Column, &str); 4] = [
     (Column::Key, "Keyboard"),
+    (Column::AltKey, "Second key"),
     (Column::Mouse, "Mouse"),
     (Column::Pad, "Controller"),
 ];
@@ -94,7 +95,7 @@ fn binding_name(binding: Option<Binding>, device: Device) -> &'static str {
 
 fn waiting(column: Column) -> &'static str {
     match column {
-        Column::Key => "Press a key…",
+        Column::Key | Column::AltKey => "Press a key…",
         Column::Mouse => "Click a button…",
         Column::Pad => "Press a button…",
     }
@@ -109,23 +110,23 @@ impl DesktopShell {
         // The two presets, as on the original Settings page.
         let rect = rows.row(kit, ROW);
         let half = (rect.width() - 0.8 * rem) / 2.0;
-        let classic = Rect::from_min_size(rect.min, vec2(half, rect.height()));
-        let modern = Rect::from_min_size(
-            pos2(classic.right() + 0.8 * rem, rect.top()),
+        let modern = Rect::from_min_size(rect.min, vec2(half, rect.height()));
+        let classic = Rect::from_min_size(
+            pos2(modern.right() + 0.8 * rem, rect.top()),
             vec2(half, rect.height()),
         );
         for (rect, classic, label, help) in [
             (
-                classic,
-                true,
-                "Classic controls",
-                "Every binding back to the original game's keys and shortcuts.",
-            ),
-            (
                 modern,
                 false,
                 "Modern controls",
-                "WASD to walk, arrows to aim, mouse to fire and pick weapons.",
+                "The classic keys plus WASD; the mouse aims, fires, picks worms and moves the camera.",
+            ),
+            (
+                classic,
+                true,
+                "Classic controls",
+                "Exactly the original game's keys, shortcuts and mouse.",
             ),
         ] {
             let id = Id::new(("menu-settings-preset", classic));
@@ -134,6 +135,38 @@ impl DesktopShell {
                 .activated
             {
                 self.game_input.choose_preset(classic);
+                self.settle_controls(kit);
+            }
+            rows.track(kit, id, rect, help);
+        }
+
+        type Field = fn(&mut controller_input::gameplay::MousePlay) -> &mut bool;
+        let switches: [(&str, &str, &str, Field); 3] = [
+            (
+                "menu-settings-mouse-aim",
+                "Mouse aims",
+                "The crosshair follows the pointer. The arrow keys still aim.",
+                |play| &mut play.aim,
+            ),
+            (
+                "menu-settings-wheel-worm",
+                "Wheel selects worm",
+                "Each wheel notch over the battlefield selects the next worm, when the rules allow it.",
+                |play| &mut play.wheel_worm,
+            ),
+            (
+                "menu-settings-edge-pan",
+                "Edge scrolling",
+                "Rest the pointer at a screen edge to move the camera. Dragging no longer pans.",
+                |play| &mut play.edge_pan,
+            ),
+        ];
+        for (name, label, help, field) in switches {
+            let id = Id::new(name);
+            let rect = rows.row(kit, ROW);
+            let mut value = *field(self.game_input.mouse_play());
+            if kit.toggle(id, rect, label, &mut value, capturing.is_none()) {
+                *field(self.game_input.mouse_play()) = value;
                 self.settle_controls(kit);
             }
             rows.track(kit, id, rect, help);
@@ -185,11 +218,13 @@ impl DesktopShell {
         for ((column, column_name), cell) in COLUMNS.into_iter().zip(cells) {
             let id = Id::new(("menu-settings-binding", format!("{target:?}"), column as u8));
             let waiting_here = capturing == Some((target, column));
+            // Shortcuts have no second key.
+            let single = matches!((target, column), (Target::Shortcut(_), Column::AltKey));
             let state = kit.item(
                 id,
                 cell,
                 focus::Kind::Button,
-                capturing.is_none() || waiting_here,
+                !single && (capturing.is_none() || waiting_here),
             );
             let value = binding_name(self.game_input.cell_binding(target, column), device);
             kit.describe(
@@ -229,6 +264,9 @@ impl DesktopShell {
             let help = if waiting_here {
                 match column {
                     Column::Pad => "Press one controller button. Select cancels.".to_owned(),
+                    Column::AltKey if matches!(target, Target::Shortcut(_)) => {
+                        "Shortcuts take one key.".to_owned()
+                    }
                     _ => "Press one input. Escape cancels.".to_owned(),
                 }
             } else {
@@ -269,12 +307,12 @@ impl DesktopShell {
     }
 }
 
-/// Keyboard, Mouse and Controller cells at the right of a row.
-fn cell_rects(rect: Rect, rem: f32) -> [Rect; 3] {
-    let width = 8.6 * rem;
+/// Keyboard, Second key, Mouse and Controller cells at the right of a row.
+fn cell_rects(rect: Rect, rem: f32) -> [Rect; 4] {
+    let width = 7.4 * rem;
     let gap = 0.5 * rem;
-    let mut x = rect.right() - 3.0 * width - 2.0 * gap;
-    [0, 1, 2].map(|_| {
+    let mut x = rect.right() - 4.0 * width - 3.0 * gap;
+    [0, 1, 2, 3].map(|_| {
         let cell = Rect::from_min_size(
             pos2(x, rect.top() + 0.15 * rem),
             vec2(width, rect.height() - 0.3 * rem),

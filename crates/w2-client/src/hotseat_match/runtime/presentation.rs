@@ -923,6 +923,7 @@ impl MatchPresentation {
                 && !input.modifiers.command
                 && input.smooth_scroll_delta.y != 0.0
         });
+        let edge_pan = crate::world_pointer::edge_pan(ui.ctx());
         let canvas = camera_ui::canvas_with_focus(
             ui,
             camera,
@@ -930,12 +931,14 @@ impl MatchPresentation {
             "Match camera",
             Color32::from_rgb(18, 29, 46),
             !immersive,
+            !edge_pan,
         );
         let viewport = canvas.response.rect;
+        manual |= edge_pan && edge_scroll(ui, camera, viewport);
         //Response focus queries borrow Context again; never nest one inside
         //the input reader, which already holds the same Context lock.
         let canvas_has_focus = canvas.response.has_focus();
-        manual |= canvas.response.dragged()
+        manual |= (!edge_pan && canvas.response.dragged())
             || (zoom_was_eligible
                 && canvas.response.hovered()
                 && camera.physical_scale() != scale_before_canvas)
@@ -1077,11 +1080,42 @@ impl MatchPresentation {
             .targeting
             .map_proposal(&canvas.response, &draw_camera, core, world_view)
             .or(target_proposal);
-        self.team_draw.observe_cursor(
-            core,
+        let crosshair = core.turn.active.and_then(|active| {
+            let slot = crate::hotseat_match::controls::physical_slot(active);
+            let actor = core.movement().actors()[slot].as_ref()?;
+            let up = core.turn.phase == w2_sim::hotseat_match::TurnPhase::Active
+                && !core.configuration.cpu_team(active.0)
+                && core.controls.selection_present[slot]
+                && actor.words().body.contact.landing.entry.word_8c == 0x67
+                && self.environment_scene.aim_words(core, slot).style != 0;
+            up.then_some(core.controls.shooting[slot].aim)
+        });
+        self.targeting
+            .world_pointer(&canvas.response, &draw_camera, core, world_view, crosshair)
+            .publish(ui.ctx());
+        let target_cursor =
             self.targeting
-                .cursor_point(&canvas.response, &draw_camera, core, world_view),
-        );
+                .cursor_point(&canvas.response, &draw_camera, core, world_view);
+        self.team_draw.observe_cursor(core, target_cursor);
+        if target_cursor.is_none()
+            && crate::world_pointer::show_pointer(ui.ctx())
+            && canvas.response.hovered()
+            && let Some(pointer) = ui.input(|input| input.pointer.hover_pos())
+        {
+            // Modern controls: the team's own pointer, as the weapon panel
+            // draws it, above everything on the battlefield.
+            let painter = ui.ctx().layer_painter(ui::LayerId {
+                order: ui::Order::Tooltip,
+                id: ui::Id::new("match-world-pointer"),
+            });
+            environment_sprites::paint_pointer_marker(
+                &painter,
+                &mut self.sprites,
+                pointer,
+                0x267 + self.team_draw.pointer_team(),
+                0xa000,
+            )?;
+        }
         if self.targeting.accepts_map_pointer() && canvas.response.hovered() {
             let available = self
                 .team_draw
@@ -1557,4 +1591,38 @@ fn focus_active_worm(camera: &mut ViewerCamera, core: &MatchCore) {
             4.0,
         );
     }
+}
+
+/// Move the camera while the pointer rests near an edge of the battlefield,
+/// faster the closer it is. Returns whether the camera moved.
+fn edge_scroll(ui: &ui::Ui, camera: &mut ViewerCamera, viewport: ui::Rect) -> bool {
+    /// Points per second at the very edge.
+    const SPEED: f32 = 900.0;
+    let Some((pointer, dt)) = ui.input(|input| {
+        let pointer = input.pointer.hover_pos().filter(|_| input.focused)?;
+        Some((pointer, input.predicted_dt.clamp(0.0, 0.1)))
+    }) else {
+        return false;
+    };
+    if !viewport.contains(pointer) {
+        return false;
+    }
+    let margin = (viewport.width().min(viewport.height()) * 0.05).clamp(12.0, 40.0);
+    let push = |low: f32, high: f32, at: f32| {
+        if at < low + margin {
+            (low + margin - at) / margin
+        } else if at > high - margin {
+            (high - margin - at) / margin
+        } else {
+            0.0
+        }
+    };
+    let x = push(viewport.left(), viewport.right(), pointer.x).clamp(-1.0, 1.0);
+    let y = push(viewport.top(), viewport.bottom(), pointer.y).clamp(-1.0, 1.0);
+    if x == 0.0 && y == 0.0 {
+        return false;
+    }
+    camera.pan_by(f64::from(x * SPEED * dt), f64::from(y * SPEED * dt));
+    ui.ctx().request_repaint();
+    true
 }

@@ -29,6 +29,26 @@ pub enum Binding {
     Pad(GameButton),
 }
 
+/// Pointer play beyond button bindings. The classic preset turns all of it
+/// off; the modern preset turns all of it on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MousePlay {
+    /// The crosshair follows the pointer.
+    pub aim: bool,
+    /// The wheel selects the next worm when the rules allow it.
+    pub wheel_worm: bool,
+    /// The pointer at a screen edge moves the camera; dragging no longer does.
+    pub edge_pan: bool,
+}
+
+impl MousePlay {
+    pub const ON: Self = Self {
+        aim: true,
+        wheel_worm: true,
+        edge_pan: true,
+    };
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bindings {
     pub classic: bool,
@@ -39,10 +59,21 @@ pub struct Bindings {
     ///unbound on controllers until another binding is cleared in Settings.
     pub pad_enabled: [bool; 14],
     pub mouse: [Option<PointerButton>; 14],
+    /// A second key per action, so arrows and WASD can share one layout.
+    pub alt_keys: [Option<Key>; 14],
+    pub mouse_play: MousePlay,
 }
 
 impl Default for Bindings {
     fn default() -> Self {
+        Self::modern()
+    }
+}
+
+impl Bindings {
+    /// The layout before the classic and modern presets were merged. Saved
+    /// controls from older versions decode on top of it.
+    pub(super) fn legacy() -> Self {
         Self {
             classic: false,
             shortcuts: super::ShortcutBindings::default(),
@@ -98,11 +129,11 @@ impl Default for Bindings {
                 None,
                 None,
             ],
+            alt_keys: [None; 14],
+            mouse_play: MousePlay::default(),
         }
     }
-}
 
-impl Bindings {
     pub fn classic() -> Self {
         //Classic primary click chooses a target or a palette entry. Space
         //owns firing; right click opens the weapon panel instead of cycling.
@@ -110,9 +141,27 @@ impl Bindings {
             classic: true,
             shortcuts: super::ShortcutBindings::classic(),
             mouse: [None; 14],
-            ..Self::default()
+            ..Self::legacy()
         };
         super::shortcuts::classic_keys(&mut bindings.keys);
+        bindings
+    }
+
+    /// The classic keyboard with WASD beside the arrows, and the mouse to aim,
+    /// fire, pick worms and move the camera. Targeted weapons still take a
+    /// left click on the map; Space still fires.
+    pub fn modern() -> Self {
+        let mut bindings = Self::classic();
+        for (control, key) in [
+            (Control::WalkLeft, Key::A),
+            (Control::WalkRight, Key::D),
+            (Control::Backflip, Key::S),
+        ] {
+            bindings.alt_keys[control as usize] = Some(key);
+        }
+        bindings.mouse[Control::Fire as usize] = Some(PointerButton::Primary);
+        bindings.mouse[Control::Fuse as usize] = Some(PointerButton::Middle);
+        bindings.mouse_play = MousePlay::ON;
         bindings
     }
 
@@ -133,7 +182,9 @@ impl Bindings {
 
     pub fn lookup(&self, binding: Binding) -> Option<Control> {
         Control::ALL.into_iter().find(|control| match binding {
-            Binding::Key(key) => self.keys[*control as usize] == key,
+            Binding::Key(key) => {
+                self.keys[*control as usize] == key || self.alt_keys[*control as usize] == Some(key)
+            }
             Binding::Mouse(button) => self.mouse[*control as usize] == Some(button),
             Binding::Pad(button) => {
                 self.pad_enabled[*control as usize] && self.pads[*control as usize] == button
@@ -166,10 +217,21 @@ impl Bindings {
         }
         Ok(())
     }
+    /// Set an action's second key, under the same rules as its first.
+    pub fn bind_alt_key(&mut self, control: Control, key: Key) -> Result<(), &'static str> {
+        let primary = self.keys[control as usize];
+        self.bind(control, Binding::Key(key))?;
+        self.keys[control as usize] = primary;
+        self.alt_keys[control as usize] = Some(key);
+        Ok(())
+    }
     pub fn validate(&self) -> Result<(), &'static str> {
         let mut copy = self.clone();
         for control in Control::ALL {
             copy.bind(control, Binding::Key(self.keys[control as usize]))?;
+            if let Some(key) = self.alt_keys[control as usize] {
+                copy.bind_alt_key(control, key)?;
+            }
             if self.pad_enabled[control as usize] {
                 copy.bind(control, Binding::Pad(self.pads[control as usize]))?;
             }

@@ -296,6 +296,69 @@ impl TargetUi {
                 .clamp(top << 16, (i32::from(image.height) - 24) << 16),
         })
     }
+    /// The hint the next frame's gameplay input reads: whether the pointer
+    /// is over the world, whether a left click there picks a target, and how
+    /// many aim steps separate `aim` (the live aim, while the crosshair is up)
+    /// from the pointer.
+    pub(super) fn world_pointer(
+        &self,
+        response: &ui::Response,
+        camera: &ViewerCamera,
+        core: &MatchCore,
+        view: Option<crate::hotseat_match::runtime::presentation::environment::SceneWorldView>,
+        aim: Option<i32>,
+    ) -> crate::world_pointer::WorldPointer {
+        let pointer = response
+            .ctx
+            .input(|input| input.pointer.hover_pos())
+            .filter(|pointer| response.hovered() && response.rect.contains(*pointer));
+        let world = pointer.and_then(|pointer| match view {
+            Some(view) => view.pointer(pointer),
+            None => map_world_point(camera, response.rect, pointer).map(|point| [point.x, point.y]),
+        });
+        let steer = aim.zip(world).and_then(|(aim, [x, y])| {
+            let slot = core
+                .turn
+                .active
+                .map(crate::hotseat_match::controls::physical_slot)?;
+            let actor = core.movement().actors()[slot].as_ref()?;
+            let body = actor.words().body;
+            let from = body.contact.landing.position;
+            let word = |value: i32| value as f32 / 65536.0;
+            let mut target =
+                crate::world_pointer::aim_word([word(from.x), word(from.y)], [word(x), word(y)]);
+            if let Some(weapon) = core.controls.selected_profile(slot) {
+                target = crate::hotseat_match::controls::reachable_aim(
+                    core.configuration.weapons[weapon],
+                    target,
+                );
+            }
+            // 4247e0 mirrors the aim for a worm whose 1a0 is negative.
+            let facing = if (body.contact.word_1a0 as i32) < 0 {
+                -1
+            } else {
+                1
+            };
+            let turn = crate::world_pointer::turn_towards(facing, word(x) - word(from.x));
+            Some(((target - aim) / 0x200, turn))
+        });
+        crate::world_pointer::WorldPointer::new(
+            pointer.is_some(),
+            self.accepts_map_pointer() && self.map_armed,
+            steer.map(|(steps, _)| steps),
+            steer.map_or(0, |(_, turn)| turn),
+        )
+        .with_worm_choice(
+            core.controls
+                .manual_worm_candidate_from_actors(
+                    &core.turn,
+                    core.movement().actors(),
+                    core.configuration.roster.counts,
+                    core.selection_mode(),
+                )
+                .is_ok_and(|candidate| candidate.is_some()),
+        )
+    }
     pub(super) fn map_proposal(
         &mut self,
         response: &ui::Response,

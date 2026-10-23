@@ -19,7 +19,7 @@ use winit::{
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key as NativeKey, NamedKey},
-    window::{Window, WindowId},
+    window::{CursorGrabMode, Window, WindowId},
 };
 pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[derive(Clone, Debug)]
@@ -98,6 +98,27 @@ struct Host {
     file_dialog: file_dialog::FileDialog,
     /// Last pointer role applied to the current window; None forces a reapply.
     cursor: Option<CursorIcon>,
+    /// The app wants the pointer kept inside the window.
+    confine: bool,
+    /// The confinement last applied; the window holds it only while focused.
+    confined: bool,
+    focused: bool,
+}
+/// Confine the pointer to `window` when `want`, else free it. A platform that
+/// refuses keeps the pointer free; that is not retried until `want` changes.
+fn apply_confine(window: Option<&Window>, want: bool, confined: &mut bool) {
+    if want == *confined {
+        return;
+    }
+    if let Some(window) = window {
+        let mode = if want {
+            CursorGrabMode::Confined
+        } else {
+            CursorGrabMode::None
+        };
+        let _ = window.set_cursor_grab(mode);
+    }
+    *confined = want;
 }
 /// Native pointer for a semantic role; None hides the OS pointer.
 fn native_cursor(icon: CursorIcon) -> Option<winit::window::CursorIcon> {
@@ -113,6 +134,9 @@ pub fn run_native(_application_id: &str, options: NativeOptions, creator: AppCre
     let event_loop = EventLoop::<accesskit_winit::Event>::with_user_event().build()?;
     let mut host = Host {
         cursor: None,
+        confine: false,
+        confined: false,
+        focused: true,
         options,
         creator: Some(creator),
         window: None,
@@ -322,8 +346,14 @@ impl Host {
                 ViewportCommand::Fullscreen(value) => window
                     .set_fullscreen(value.then_some(winit::window::Fullscreen::Borderless(None))),
                 ViewportCommand::PickFile(request) => self.file_dialog.open(&window, request),
+                ViewportCommand::ConfineCursor(confine) => self.confine = confine,
             }
         }
+        apply_confine(
+            Some(&window),
+            self.confine && self.focused,
+            &mut self.confined,
+        );
         let render = &frame.render;
         let mut renderer = render.renderer.write();
         renderer.update_textures(
@@ -468,6 +498,12 @@ impl ApplicationHandler<accesskit_winit::Event> for Host {
                 self.resize();
             }
             WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                apply_confine(
+                    self.window.as_deref(),
+                    self.confine && focused,
+                    &mut self.confined,
+                );
                 availability_event(
                     self.app.as_deref_mut(),
                     &self.ctx,

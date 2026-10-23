@@ -259,9 +259,6 @@ impl DesktopShell {
             self.hotseat_menu_ui(ui, hud, false);
             // worms2.exe draws no frame round the battlefield, so world focus
             // stays invisible; the AccessKit label above still names it.
-            let painter = ui.painter();
-            painter.text(rect.right_top() + ui::vec2(-12.0, 10.0), ui::Align2::RIGHT_TOP,
-                "Esc: menu   Ctrl+F10: controls", ui::FontId::proportional(13.0), ui::Color32::WHITE);
             // Comfort captions: sound and match descriptions in play.
             if crate::ui_display::Comfort::current(ui.ctx()).is_some_and(|comfort| comfort.captions)
                 && let Some(active) = &self.hotseat.active

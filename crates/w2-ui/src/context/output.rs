@@ -36,6 +36,9 @@ pub enum ViewportCommand {
     /// Open the platform's native file dialog; the outcome arrives as
     /// `InputState::file_dialog` in a later frame. Ignored while one is open.
     PickFile(FilePickRequest),
+    /// Keep the pointer inside the window while it has focus, or let it go.
+    /// Platforms that cannot confine it (macOS) leave it free.
+    ConfineCursor(bool),
 }
 #[derive(Clone, Debug, Default)]
 pub struct FilePickRequest {

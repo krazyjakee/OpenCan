@@ -15,6 +15,7 @@ pub(crate) enum Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Column {
     Key,
+    AltKey,
     Mouse,
     Pad,
 }
@@ -23,6 +24,7 @@ impl Column {
     fn kind(self) -> CaptureKind {
         match self {
             Self::Key => CaptureKind::Key,
+            Self::AltKey => CaptureKind::AltKey,
             Self::Mouse => CaptureKind::Mouse,
             Self::Pad => CaptureKind::Pad,
         }
@@ -31,6 +33,7 @@ impl Column {
     fn from_kind(kind: CaptureKind) -> Self {
         match kind {
             CaptureKind::Key => Self::Key,
+            CaptureKind::AltKey => Self::AltKey,
             CaptureKind::Mouse => Self::Mouse,
             CaptureKind::Pad => Self::Pad,
         }
@@ -41,6 +44,10 @@ impl GameplayInput {
     /// Wait for one input for `target`; `id` must hold the UI focus while
     /// waiting (losing it, Escape or controller Select cancels).
     pub(crate) fn begin_capture(&mut self, target: Target, column: Column, id: ui::Id) {
+        if matches!((target, column), (Target::Shortcut(_), Column::AltKey)) {
+            self.message = "Shortcuts take one key.".to_owned();
+            return;
+        }
         self.capture = None;
         self.shortcut_capture = None;
         match target {
@@ -74,6 +81,7 @@ impl GameplayInput {
                 let index = control as usize;
                 match column {
                     Column::Key => Some(Binding::Key(draft.keys[index])),
+                    Column::AltKey => draft.alt_keys[index].map(Binding::Key),
                     Column::Mouse => draft.mouse[index].map(Binding::Mouse),
                     Column::Pad => {
                         draft.pad_enabled[index].then_some(Binding::Pad(draft.pads[index]))
@@ -84,6 +92,7 @@ impl GameplayInput {
                 let index = shortcut as usize;
                 match column {
                     Column::Key => draft.shortcuts.keys[index].map(Binding::Key),
+                    Column::AltKey => None,
                     Column::Mouse => draft.shortcuts.mouse[index].map(Binding::Mouse),
                     Column::Pad => draft.shortcuts.pads[index].map(Binding::Pad),
                 }
@@ -101,6 +110,9 @@ impl GameplayInput {
             (Target::Control(_), Column::Key) => {
                 return Err("Every action keeps a keyboard key. Choose another key instead.");
             }
+            (Target::Control(control), Column::AltKey) => {
+                self.draft.alt_keys[control as usize] = None;
+            }
             (Target::Control(control), Column::Mouse) => self.draft.mouse[control as usize] = None,
             (Target::Control(control), Column::Pad) => {
                 self.draft.pad_enabled[control as usize] = false;
@@ -109,6 +121,7 @@ impl GameplayInput {
                 let index = shortcut as usize;
                 match column {
                     Column::Key => self.draft.shortcuts.keys[index] = None,
+                    Column::AltKey => {}
                     Column::Mouse => self.draft.shortcuts.mouse[index] = None,
                     Column::Pad => self.draft.shortcuts.pads[index] = None,
                 }
@@ -123,8 +136,13 @@ impl GameplayInput {
         self.draft = if classic {
             Bindings::classic()
         } else {
-            Bindings::default()
+            Bindings::modern()
         };
+    }
+
+    /// The draft's pointer play switches, edited in place.
+    pub(crate) fn mouse_play(&mut self) -> &mut super::MousePlay {
+        &mut self.draft.mouse_play
     }
 
     /// Whether the draft differs from the controls in use.

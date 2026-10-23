@@ -3,6 +3,8 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaptureKind {
     Key,
+    /// An action's second key.
+    AltKey,
     Mouse,
     Pad,
 }
@@ -41,7 +43,9 @@ impl GameplayInput {
                         && !modifiers.ctrl
                         && !modifiers.command
                         && !modifiers.mac_cmd;
-                    if kind == CaptureKind::Key && (!modifiers.any() || plus) {
+                    if matches!(kind, CaptureKind::Key | CaptureKind::AltKey)
+                        && (!modifiers.any() || plus)
+                    {
                         Some(Binding::Key(if plus { ui::Key::Plus } else { *key }))
                     } else {
                         None
@@ -110,7 +114,12 @@ impl GameplayInput {
             self.message = if multiple {
                 "Use one input at a time. Controls retained.".to_owned()
             } else {
-                match self.draft.bind(control, binding) {
+                match match (kind, binding) {
+                    (CaptureKind::AltKey, Binding::Key(key)) => {
+                        self.draft.bind_alt_key(control, key)
+                    }
+                    _ => self.draft.bind(control, binding),
+                } {
                     Ok(()) => "Binding selected. Apply controls to use it.".to_owned(),
                     Err(error) => error.to_owned(),
                 }
@@ -130,12 +139,27 @@ impl GameplayInput {
         ui.heading("Game controls");
         ui.label("Select a binding, then press one input. Escape / controller Select cancels. Stick: walk and aim.");
         ui.small("Double-tap vertical jump for a backflip.");
-        if ui.button("Classic game controls").clicked() {
-            self.draft = Bindings::classic();
-            self.capture = None;
-            self.shortcut_capture = None;
-            self.message = "Classic preset selected. Apply controls to use it.".into();
-        }
+        ui.horizontal_wrapped(|ui| {
+            for (classic, label) in [
+                (false, "Modern game controls"),
+                (true, "Classic game controls"),
+            ] {
+                if ui.button(label).clicked() {
+                    self.draft = if classic {
+                        Bindings::classic()
+                    } else {
+                        Bindings::modern()
+                    };
+                    self.capture = None;
+                    self.shortcut_capture = None;
+                    self.message = format!("{label} selected. Apply controls to use them.");
+                }
+            }
+        });
+        let play = &mut self.draft.mouse_play;
+        ui.checkbox(&mut play.aim, "Mouse aims the crosshair");
+        ui.checkbox(&mut play.wheel_worm, "Mouse wheel selects a worm");
+        ui.checkbox(&mut play.edge_pan, "Screen edges move the camera");
         let mut apply = false;
         for control in Control::ALL {
             let index = control as usize;
@@ -145,6 +169,13 @@ impl GameplayInput {
                     (
                         CaptureKind::Key,
                         format!("Keyboard: {}", self.draft.keys[index].name()),
+                    ),
+                    (
+                        CaptureKind::AltKey,
+                        format!(
+                            "Second key: {}",
+                            self.draft.alt_keys[index].map_or("Unbound", |key| key.name())
+                        ),
                     ),
                     (
                         CaptureKind::Mouse,
@@ -179,6 +210,10 @@ impl GameplayInput {
                     if response.gained_focus() {
                         response.scroll_to_me(Some(ui::Align::Center));
                     }
+                }
+                if ui.small_button("Clear second key").clicked() {
+                    self.draft.alt_keys[index] = None;
+                    self.capture = None;
                 }
                 if ui.small_button("Clear mouse").clicked() {
                     self.draft.mouse[index] = None;

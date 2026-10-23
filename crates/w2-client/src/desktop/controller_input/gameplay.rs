@@ -7,11 +7,13 @@ mod bindings;
 mod classic_ui;
 // The modern menu's Controls page.
 mod modern;
+#[cfg(test)]
+mod mouse_tests;
 mod settings;
 mod shortcut_settings;
 mod shortcuts;
 mod store;
-pub use bindings::{Binding, Bindings, Control, control_label};
+pub use bindings::{Binding, Bindings, Control, MousePlay, control_label};
 pub(crate) use modern::{Column, Target};
 pub use shortcuts::{Shortcut, ShortcutBindings};
 
@@ -77,6 +79,31 @@ pub(crate) struct GameplayInput {
     in_settings: bool,
     ///Original444270 typed-word buffer, fed beside ordinary controls.
     cheat_typing: w2_sim::cheat_codes::CheatTyping,
+    /// The match canvas's last pointer hint; `None` outside a painted match.
+    pub(in crate::desktop) pointer: Option<crate::world_pointer::WorldPointer>,
+    /// Mouse presses left to the interface (a map target, or off the world);
+    /// their releases go there too.
+    passed_buttons: Vec<ui::PointerButton>,
+    /// The crosshair follows the pointer once it moves over the world, until
+    /// a key or stick aims instead.
+    aim_follow: bool,
+    /// The aim direction the pointer is holding: 1 up, -1 down.
+    mouse_axis: i8,
+    /// The walk the pointer is holding to turn the worm: -1 left, 1 right.
+    mouse_walk: i8,
+    /// Set while the pointer itself presses, so its own presses do not hand
+    /// the aim back to the keys.
+    steering: bool,
+    /// A left click took the worm while another could still be chosen, so
+    /// the pointer may aim (and so commit to it) this turn.
+    worm_taken: bool,
+    /// The left click that took the worm is still down; its release is
+    /// swallowed too.
+    taking: bool,
+    /// The pointer is held inside the window.
+    pub(in crate::desktop) confined: bool,
+    /// Wheel travel towards the next worm, in notches.
+    wheel: f32,
 }
 
 impl GameplayInput {
@@ -124,6 +151,9 @@ impl GameplayInput {
             self.active = [false; 14];
         }
         self.cancel_pending = false;
+        if scope != self.scope {
+            self.worm_taken = false;
+        }
         self.scope = scope;
         self.enabled = enabled;
         self.window_available = available;
@@ -174,7 +204,70 @@ impl GameplayInput {
                     pressed,
                     modifiers,
                     ..
-                } => Some((Binding::Mouse(*button), *pressed, !modifiers.any())),
+                } => {
+                    // While a worm can still be chosen the pointer waits:
+                    // aiming would commit to this worm. The first left click
+                    // takes the worm and starts aiming instead of firing.
+                    if *button == ui::PointerButton::Primary {
+                        if *pressed
+                            && accepts
+                            && self.applied.mouse_play.aim
+                            && !self.worm_taken
+                            && self.mouse_routed(*button)
+                            && self.pointer.is_some_and(|pointer| pointer.worm_choice)
+                        {
+                            self.worm_taken = true;
+                            self.taking = true;
+                            self.aim_follow = true;
+                            return false;
+                        }
+                        if !pressed && std::mem::take(&mut self.taking) {
+                            return false;
+                        }
+                    }
+                    if *pressed && !self.mouse_routed(*button) {
+                        if !self.passed_buttons.contains(button) {
+                            self.passed_buttons.push(*button);
+                        }
+                        return true;
+                    }
+                    if !pressed && self.passed_buttons.contains(button) {
+                        self.passed_buttons.retain(|passed| passed != button);
+                        return true;
+                    }
+                    Some((Binding::Mouse(*button), *pressed, !modifiers.any()))
+                }
+                ui::Event::PointerMoved(_) => {
+                    if self.pointer.is_some_and(|pointer| pointer.over_world) {
+                        self.aim_follow = true;
+                    }
+                    None
+                }
+                ui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } if enabled
+                    && self.applied.mouse_play.wheel_worm
+                    && !modifiers.any()
+                    && self.pointer.is_some_and(|pointer| pointer.over_world) =>
+                {
+                    let notches = match unit {
+                        ui::MouseWheelUnit::Point => delta.y / 50.0,
+                        ui::MouseWheelUnit::Line | ui::MouseWheelUnit::Page => delta.y,
+                    };
+                    // Either direction picks the next worm: the original
+                    // game has no previous-worm command.
+                    self.wheel += notches.abs();
+                    if self.wheel >= 1.0 {
+                        self.wheel = 0.0;
+                        if accepts && !paused {
+                            Self::emit(&mut actions, GameInput::Shortcut(Shortcut::CycleWorm));
+                        }
+                    }
+                    return false;
+                }
                 _ => None,
             };
             if let Some((binding, pressed, fresh)) = edge {
@@ -257,6 +350,7 @@ impl GameplayInput {
                 _ => {}
             }
         }
+        self.steer_pointer(accepts, paused, &mut actions);
         if actions.len() > MAX_EVENTS_PER_POLL {
             actions.clear();
             Self::emit(&mut actions, GameInput::Cancel);
@@ -313,6 +407,12 @@ impl GameplayInput {
             return;
         };
         if pressed {
+            if matches!(
+                control,
+                Control::AimUp | Control::AimDown | Control::WalkLeft | Control::WalkRight
+            ) {
+                self.aim_follow = false;
+            }
             if accepts && !was_held && (!paused || control == Control::Pause) {
                 if !self.active[control as usize] {
                     Self::emit(
@@ -351,12 +451,108 @@ impl GameplayInput {
             .iter()
             .any(|binding| self.applied.lookup(*binding) == Some(control))
             || match control {
-                Control::WalkLeft => self.axes[0] == -1,
-                Control::WalkRight => self.axes[0] == 1,
-                Control::AimUp => self.axes[1] == 1,
-                Control::AimDown => self.axes[1] == -1,
+                Control::WalkLeft => self.axes[0] == -1 || self.mouse_walk == -1,
+                Control::WalkRight => self.axes[0] == 1 || self.mouse_walk == 1,
+                Control::AimUp => self.axes[1] == 1 || self.mouse_axis == 1,
+                Control::AimDown => self.axes[1] == -1 || self.mouse_axis == -1,
                 _ => false,
             }
+    }
+
+    /// Whether a mouse press goes to gameplay. Off the battlefield it stays
+    /// with the interface, as does a left click that picks a map target, and
+    /// every click while the weapon panel is open.
+    fn mouse_routed(&self, button: ui::PointerButton) -> bool {
+        match self.pointer {
+            None => true,
+            Some(pointer) => {
+                pointer.over_world
+                    && !self.classic_ui.weapons
+                    && !(button == ui::PointerButton::Primary && pointer.map_target)
+            }
+        }
+    }
+
+    /// Point the worm at the pointer with ordinary presses, so replays and
+    /// network play see nothing new. A pointer well behind the worm holds a
+    /// walk towards it until the worm turns round; otherwise aim up or down
+    /// is held until the crosshair points at the pointer, starting two steps
+    /// away and stopping one step short, since the hint is a frame old.
+    fn steer_pointer(&mut self, accepts: bool, paused: bool, actions: &mut Vec<GameInput>) {
+        if !self.active[Control::AimUp as usize] && !self.active[Control::AimDown as usize] {
+            self.mouse_axis = 0;
+        }
+        if !self.active[Control::WalkLeft as usize] && !self.active[Control::WalkRight as usize] {
+            self.mouse_walk = 0;
+        }
+        let pointer = self
+            .pointer
+            .filter(|pointer| {
+                self.applied.mouse_play.aim
+                    && self.aim_follow
+                    && pointer.over_world
+                    && (self.worm_taken || !pointer.worm_choice)
+            })
+            .filter(|_| accepts && !paused);
+        let walk = pointer.map_or(0, |pointer| pointer.turn);
+        let aim = match pointer.and_then(|pointer| pointer.aim_steps) {
+            Some(_) if walk != 0 => 0,
+            Some(steps) => {
+                if self.mouse_axis != 0 && steps * i32::from(self.mouse_axis) > 1 {
+                    self.mouse_axis
+                } else if steps >= 2 {
+                    1
+                } else if steps <= -2 {
+                    -1
+                } else {
+                    0
+                }
+            }
+            None => 0,
+        };
+        self.steering = true;
+        let previous = std::mem::replace(&mut self.mouse_walk, walk);
+        self.hold(
+            previous,
+            walk,
+            [Control::WalkLeft, Control::WalkRight],
+            accepts,
+            paused,
+            actions,
+        );
+        let previous = std::mem::replace(&mut self.mouse_axis, aim);
+        self.hold(
+            previous,
+            aim,
+            [Control::AimDown, Control::AimUp],
+            accepts,
+            paused,
+            actions,
+        );
+        self.steering = false;
+    }
+
+    /// Move a pointer-held direction from `previous` to `next`, each -1, 0 or
+    /// 1, pressing `controls[0]` for -1 and `controls[1]` for 1.
+    fn hold(
+        &mut self,
+        previous: i8,
+        next: i8,
+        controls: [Control; 2],
+        accepts: bool,
+        paused: bool,
+        actions: &mut Vec<GameInput>,
+    ) {
+        if previous == next {
+            return;
+        }
+        let control = |direction: i8| controls[usize::from(direction > 0)];
+        if previous != 0 {
+            self.axis_edge(control(previous), false, accepts, paused, actions);
+        }
+        if next != 0 {
+            self.axis_edge(control(next), true, accepts, paused, actions);
+        }
     }
 
     fn axis_edge(
@@ -367,6 +563,10 @@ impl GameplayInput {
         paused: bool,
         actions: &mut Vec<GameInput>,
     ) {
+        if pressed && !self.steering {
+            // The stick walks and aims instead of the pointer.
+            self.aim_follow = false;
+        }
         if pressed && accepts && !paused && !self.active[control as usize] {
             self.active[control as usize] = true;
             Self::emit(actions, GameInput::Press(control));
@@ -481,6 +681,38 @@ impl super::super::DesktopShell {
         } else if !control_focused || context.is_none() {
             self.game_input.world_active = false;
         }
+        self.game_input.pointer = crate::world_pointer::WorldPointer::latest(ctx);
+        // Modern controls keep the pointer in the window during play, so edge
+        // scrolling works and a click never lands outside. Pausing, a menu or
+        // leaving the match lets it go.
+        let confine = self.game_input.applied.mouse_play != MousePlay::default()
+            && self.shell.view() == super::super::View::Match
+            && context.is_some_and(|context| !context.paused)
+            && !menu_open
+            && !self.game_input.settings_open
+            && !self.game_input.controls_open;
+        if confine != self.game_input.confined {
+            self.game_input.confined = confine;
+            ctx.send_viewport_cmd(ui::ViewportCommand::ConfineCursor(confine));
+        }
+        crate::world_pointer::set_show_pointer(
+            ctx,
+            self.game_input.applied.mouse_play != MousePlay::default()
+                && self.shell.view() == super::super::View::Match
+                && !menu_open
+                && !self.game_input.settings_open
+                && !self.game_input.classic_ui.chat
+                && !self.game_input.classic_ui.weapons,
+        );
+        crate::world_pointer::set_edge_pan(
+            ctx,
+            self.game_input.applied.mouse_play.edge_pan
+                && self.shell.view() == super::super::View::Match
+                && !menu_open
+                && !self.game_input.settings_open
+                && !self.game_input.classic_ui.chat
+                && !self.game_input.classic_ui.weapons,
+        );
         let mut world = context.is_some()
             && !self.game_input.settings_open
             && !self.game_input.classic_ui.chat

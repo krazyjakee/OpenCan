@@ -11,9 +11,13 @@ const LIMIT: usize = 4096;
 const NAME: &str = "gameplay-controls.conf";
 
 pub(super) fn encode(bindings: &Bindings) -> Vec<u8> {
+    let play = bindings.mouse_play;
     let mut text = format!(
-        "w2-gameplay-controls\nversion=4\nclassic={}\n",
-        u8::from(bindings.classic)
+        "w2-gameplay-controls\nversion=5\nclassic={}\nmouse_play={},{},{}\n",
+        u8::from(bindings.classic),
+        u8::from(play.aim),
+        u8::from(play.wheel_worm),
+        u8::from(play.edge_pan),
     );
     for index in 0..super::Control::ALL.len() {
         let mouse = bindings.mouse[index].map_or("None".to_owned(), |button| format!("{button:?}"));
@@ -22,8 +26,9 @@ pub(super) fn encode(bindings: &Bindings) -> Vec<u8> {
         } else {
             format!("None:{:?}", bindings.pads[index])
         };
+        let alt = bindings.alt_keys[index].map_or("None", |key| key.name());
         text.push_str(&format!(
-            "{},{},{}\n",
+            "{},{},{},{alt}\n",
             bindings.keys[index].name(),
             mouse,
             pad
@@ -55,14 +60,37 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Bindings, String> {
         Some("version=2") => 2,
         Some("version=3") => 3,
         Some("version=4") => 4,
+        Some("version=5") => 5,
         _ => return Err("Saved controls have an unsupported format/version.".to_owned()),
     };
-    let mut bindings = Bindings::default();
+    //Older records keep exactly what they saved: no second keys or pointer play.
+    let mut bindings = Bindings::legacy();
     if version >= 3 {
         bindings.classic = match lines.next() {
             Some("classic=0") => false,
             Some("classic=1") => true,
             _ => return Err("Saved classic preset marker is invalid.".into()),
+        };
+    }
+    if version >= 5 {
+        let flags: Vec<_> = lines
+            .next()
+            .and_then(|line| line.strip_prefix("mouse_play="))
+            .ok_or("Saved mouse play settings are missing.")?
+            .split(',')
+            .map(|flag| match flag {
+                "0" => Ok(false),
+                "1" => Ok(true),
+                _ => Err("Saved mouse play setting is invalid."),
+            })
+            .collect::<Result<_, _>>()?;
+        let [aim, wheel_worm, edge_pan] = flags[..] else {
+            return Err("Saved mouse play settings are invalid.".into());
+        };
+        bindings.mouse_play = super::MousePlay {
+            aim,
+            wheel_worm,
+            edge_pan,
         };
     }
     //Migration retains all twelve prior bindings exactly, initializes only the
@@ -79,8 +107,18 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Bindings, String> {
             .ok_or("Saved controls are incomplete.")?
             .split(',')
             .collect();
-        if fields.len() != 3 {
+        if fields.len() != if version >= 5 { 4 } else { 3 } {
             return Err("Saved control record is invalid.".to_owned());
+        }
+        if version >= 5 {
+            bindings.alt_keys[index] = match fields[3] {
+                "None" => None,
+                name => Some(
+                    Key::from_name(name)
+                        .filter(|key| key.name() == name)
+                        .ok_or("Saved second key is not canonical.")?,
+                ),
+            };
         }
         bindings.keys[index] = Key::from_name(fields[0]).ok_or("Saved key is unknown.")?;
         if bindings.keys[index].name() != fields[0] {
@@ -203,7 +241,7 @@ pub(super) fn load(directory: &Path) -> Result<Option<Bindings>, String> {
 
 /// Saved controls from a newer build are kept unchanged rather than replaced.
 fn keep_newer_record(path: &Path) -> Result<(), String> {
-    match crate::preview_preferences::newer_text_version(path, "w2-gameplay-controls", 4) {
+    match crate::preview_preferences::newer_text_version(path, "w2-gameplay-controls", 5) {
         Some(_) => Err(
             "Saved controls were written by a newer version and have been kept unchanged."
                 .to_owned(),
