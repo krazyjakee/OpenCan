@@ -275,6 +275,10 @@ pub(super) fn start() -> PreparedHotseatStart {
 }
 
 fn start_from_source(source: Source) -> PreparedHotseatStart {
+    start_with_counts(source, [1, 1, 0, 0, 0, 0])
+}
+
+fn start_with_counts(source: Source, counts: [u8; 6]) -> PreparedHotseatStart {
     let selection = MatchResourceSelection {
         landscape_path: "land".to_owned(),
         sprite_archive_path: "sprites".to_owned(),
@@ -292,7 +296,7 @@ fn start_from_source(source: Source) -> PreparedHotseatStart {
         )
         .unwrap();
     let roster_input = RosterInput {
-        counts: [1, 1, 0, 0, 0, 0],
+        counts,
         health: [[100; 8]; 6],
     };
     let mut random = GameRandomStreams::new(123);
@@ -586,4 +590,49 @@ fn a_worm_whose_last_turn_missed_416_can_change_weapon_next_turn() {
     // its own activation.
     let other = if slot == 0 { 8 } else { 0 };
     assert_eq!(core.movement().actors()[other].unwrap().tools().word_140, 1);
+}
+
+/// #59 again: Tab hands the turn to a worm whose previous turn spent a melee
+/// action. Only the team activation rearmed that state, so the selected worm
+/// refused every weapon change and kept the restored Bazooka.
+#[test]
+fn a_worm_chosen_with_tab_can_change_weapon_after_a_spent_melee_turn() {
+    // A third placement for the second worm of team 1.
+    let mut source = source();
+    source.land[20..24].copy_from_slice(&3_u32.to_le_bytes());
+    source.land.splice(
+        40..40,
+        [740_u32.to_le_bytes(), 150_u32.to_le_bytes()].concat(),
+    );
+    let len = source.land.len() as u32;
+    source.land[4..8].copy_from_slice(&len.to_le_bytes());
+    let mut start = start_with_counts(source, [2, 1, 0, 0, 0, 0]);
+    start.configuration.worm_selection_mode = 2;
+    let mut core = MatchCore::new(start);
+    let mut active = None;
+    for _ in 0..2000 {
+        core.advance(&[]).unwrap();
+        if core.turn.phase == w2_sim::hotseat_match::TurnPhase::Active {
+            active = core.turn.active;
+            break;
+        }
+    }
+    let (team, worm) = active.expect("a turn began");
+    let slot = super::controls::physical_slot((team, worm));
+    let other = super::controls::physical_slot((team, if worm == 1 { 2 } else { 1 }));
+    let mut spent = w2_sim::melee::MeleeAction::default();
+    assert!(spent.begin(1));
+    spent.interrupt();
+    core.controls.melee[other] = spent;
+    assert!(!core.controls.melee[other].can_change_weapon());
+    core.advance_commands(&[MatchCommand {
+        actor_slot: slot,
+        action: MatchAction::CycleWorm,
+    }])
+    .unwrap();
+    assert_eq!(
+        core.turn.active.map(super::controls::physical_slot),
+        Some(other)
+    );
+    assert!(core.controls.melee[other].can_change_weapon());
 }

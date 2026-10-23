@@ -34,7 +34,7 @@ matching version, so mismatched builds refuse each other instead of diverging.
 
 | Version | Value | Meaning |
 | --- | --- | --- |
-| `NORMAL_NETWORK_RULES_VERSION` | 15 | Gameplay and command-admission rules |
+| `NORMAL_NETWORK_RULES_VERSION` | 17 | Gameplay and command-admission rules |
 | `SNAPSHOT_VERSION` | 37 | Canonical state projection schema |
 | `w2_replay::FORMAT_VERSION` | 1 | Replay command codec |
 | `w2_net::PROTOCOL_VERSION` | 9 | Session protocol |

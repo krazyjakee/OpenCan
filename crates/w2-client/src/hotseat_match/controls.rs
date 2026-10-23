@@ -1162,6 +1162,36 @@ impl MatchControls {
         }
     }
 
+    ///Rearm the per-action tool continuations of a newly activated worm,
+    ///after its selection is restored. A prior416/Skip may have retired them;
+    ///both a team activation and a manual41e worm change need this, or the
+    ///worm's spent action refuses every weapon change but the restored
+    ///default (#59). No turn/delay/random state is resampled here.
+    pub(in crate::hotseat_match) fn rearm_turn_actions(
+        &mut self,
+        slot: usize,
+        configuration: &CheckedHotseatSetup,
+        mobility_installed: bool,
+    ) {
+        self.firearms[slot] = w2_sim::firearms::FirearmAction::default();
+        self.firearm_loop[slot] = false;
+        self.melee[slot] = w2_sim::melee::MeleeAction::default();
+        self.terrain_tools[slot] = w2_sim::terrain_tools::TerrainToolAction::default();
+        if mobility_installed {
+            self.mobility[slot].reset_turn();
+            if let Some(index) = self.selected_profile(slot)
+                && configuration.weapons[index].terrain_tool.is_none()
+                && configuration.weapons[index].id.value() != 47
+            {
+                self.animal_actor[slot].selected_168 = if self.ammunition[index][slot / 8] != 0 {
+                    configuration.weapons[index].id.value()
+                } else {
+                    0
+                };
+            }
+        }
+    }
+
     pub(super) fn finish_ammunition(&mut self, slot: usize) {
         if self.ammo_pending[slot] {
             //4095f0 debits TEAM98 even if a later actor selection principal

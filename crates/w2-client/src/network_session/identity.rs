@@ -8,7 +8,7 @@ use w2_net::{
 };
 
 /// Bump for every incompatible deterministic gameplay/command admission change.
-pub const NORMAL_NETWORK_RULES_VERSION: u32 = 16;
+pub const NORMAL_NETWORK_RULES_VERSION: u32 = 17;
 
 pub struct OfferParameters {
     pub session: SessionId,
