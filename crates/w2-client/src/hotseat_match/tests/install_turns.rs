@@ -647,3 +647,153 @@ fn a_petrol_bomb_is_thrown_clear_of_its_thrower() {
     }
     panic!("the Petrol Bomb never burst: {}", state(&runtime));
 }
+
+/// Fire the rope until it catches, then return the attached runtime.
+fn attached_rope_runtime(root: &str) -> (NormalHotseatRuntime, (u8, u8), u64) {
+    use crate::desktop::{Control, GameInput, InputCommand};
+    for aim_ticks in [60, 40, 80, 20, 100, 10] {
+        let mut runtime = runtime(root);
+        let owner = settle_turn(&mut runtime);
+        let slot = crate::hotseat_match::controls::physical_slot(owner);
+        let mut ordinal = 0;
+        let mut input = |runtime: &mut NormalHotseatRuntime, input: GameInput| {
+            ordinal += 1;
+            let context = runtime.input_context();
+            runtime
+                .submit_input(InputCommand {
+                    tick: context.tick,
+                    epoch: context.epoch,
+                    ordinal,
+                    input,
+                })
+                .unwrap();
+        };
+        runtime
+            .action(HotseatAction::SelectWeapon(GameWeaponId::new(29).unwrap()))
+            .unwrap();
+        runtime.advance_test_ticks(20).unwrap();
+        input(&mut runtime, GameInput::Press(Control::AimUp));
+        runtime.advance_test_ticks(aim_ticks).unwrap();
+        input(&mut runtime, GameInput::Release(Control::AimUp));
+        runtime.advance_test_ticks(2).unwrap();
+        input(&mut runtime, GameInput::Press(Control::Fire));
+        runtime.advance_test_ticks(1).unwrap();
+        input(&mut runtime, GameInput::Release(Control::Fire));
+        for _ in 0..200 {
+            runtime.advance_test_ticks(1).unwrap();
+            let entry = runtime.core().movement().actors()[slot]
+                .unwrap()
+                .words()
+                .body
+                .contact
+                .landing
+                .entry;
+            if entry.word_104 != 0 {
+                return (runtime, owner, ordinal);
+            }
+        }
+    }
+    panic!("the rope never caught");
+}
+
+/// The turn timer running out while the worm hangs on the rope drops the
+/// worm (41bc30: actor416 enters 7d) instead of faulting the match.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn timer_expiry_on_the_rope_starts_the_next_turn() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let (mut runtime, owner, _) = attached_rope_runtime(&root);
+    for _ in 0..4000 {
+        runtime
+            .advance_test_ticks(1)
+            .unwrap_or_else(|error| panic!("{error}\n{}", state(&runtime)));
+        if runtime.core().turn.phase == TurnPhase::Active
+            && runtime.core().turn.active != Some(owner)
+        {
+            return;
+        }
+    }
+    panic!("the next turn never began: {}", state(&runtime));
+}
+
+/// Skip while hanging on the rope takes the same actor416 drop.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn skip_on_the_rope_starts_the_next_turn() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let (mut runtime, owner, _) = attached_rope_runtime(&root);
+    runtime.action(HotseatAction::Skip).unwrap();
+    for _ in 0..2000 {
+        runtime
+            .advance_test_ticks(1)
+            .unwrap_or_else(|error| panic!("{error}\n{}", state(&runtime)));
+        if runtime.core().turn.phase == TurnPhase::Active
+            && runtime.core().turn.active != Some(owner)
+        {
+            return;
+        }
+    }
+    panic!("the next turn never began: {}", state(&runtime));
+}
+
+/// After its first attachment the rope's use is spent (419480 clears 168).
+/// Jumping off and landing, the original ignores Fire (4234d8) until the
+/// rope is selected again; then it fires and catches as usual. Modern
+/// controls send that selection in the same tick as the Fire press.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_spent_rope_fires_again_once_selected() {
+    use crate::desktop::{Control, GameInput, InputCommand};
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let (mut runtime, owner, mut ordinal) = attached_rope_runtime(&root);
+    let slot = crate::hotseat_match::controls::physical_slot(owner);
+    let mut input = |runtime: &mut NormalHotseatRuntime, input: GameInput| {
+        ordinal += 1;
+        let context = runtime.input_context();
+        runtime
+            .submit_input(InputCommand {
+                tick: context.tick,
+                epoch: context.epoch,
+                ordinal,
+                input,
+            })
+            .unwrap();
+    };
+    let entry = |runtime: &NormalHotseatRuntime| {
+        runtime.core().movement().actors()[slot]
+            .unwrap()
+            .words()
+            .body
+            .contact
+            .landing
+            .entry
+    };
+    input(&mut runtime, GameInput::Press(Control::Jump));
+    runtime.advance_test_ticks(1).unwrap();
+    input(&mut runtime, GameInput::Release(Control::Jump));
+    runtime.advance_test_ticks(200).unwrap();
+    assert_eq!(entry(&runtime).word_8c, 0x65, "{}", state(&runtime));
+    let rope = GameWeaponId::new(29).unwrap();
+    assert_eq!(runtime.spent_rope(), Some(rope));
+
+    input(&mut runtime, GameInput::Press(Control::Fire));
+    runtime.advance_test_ticks(1).unwrap();
+    input(&mut runtime, GameInput::Release(Control::Fire));
+    for _ in 0..50 {
+        runtime.advance_test_ticks(1).unwrap();
+        assert_eq!(entry(&runtime).word_8c, 0x65, "a spent rope fired");
+    }
+
+    runtime.action(HotseatAction::SelectWeapon(rope)).unwrap();
+    input(&mut runtime, GameInput::Press(Control::Fire));
+    assert_eq!(runtime.spent_rope(), None);
+    runtime.advance_test_ticks(1).unwrap();
+    input(&mut runtime, GameInput::Release(Control::Fire));
+    for _ in 0..200 {
+        runtime.advance_test_ticks(1).unwrap();
+        if entry(&runtime).word_104 != 0 {
+            return;
+        }
+    }
+    panic!("the re-selected rope never caught: {}", state(&runtime));
+}

@@ -441,6 +441,9 @@ impl HotseatRuntime for NormalHotseatRuntime {
     fn manual_worm_selection_available(&self) -> bool {
         NormalHotseatRuntime::manual_worm_selection_available(self)
     }
+    fn spent_rope(&self) -> Option<w2_formats::game_weapon_dispatch::GameWeaponId> {
+        NormalHotseatRuntime::spent_rope(self)
+    }
     fn match_menu_changed(&mut self, open: bool) -> Result<(), String> {
         self.change_match_menu(open)
     }

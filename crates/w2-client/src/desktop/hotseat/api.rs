@@ -318,6 +318,12 @@ pub trait HotseatRuntime {
     fn manual_worm_selection_available(&self) -> bool {
         false
     }
+    /// The selected Ninja Rope when its use is spent: the worm stands in
+    /// control but needs a fresh selection before the rope fires again.
+    /// Modern controls re-select it ahead of an Aim or Fire press.
+    fn spent_rope(&self) -> Option<GameWeaponId> {
+        None
+    }
     fn match_menu_changed(&mut self, _open: bool) -> Result<(), String> {
         Ok(())
     }

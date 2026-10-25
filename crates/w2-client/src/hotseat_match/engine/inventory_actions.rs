@@ -154,6 +154,8 @@ pub(in crate::hotseat_match) struct NormalUtilityContext<'a, 'session> {
     pub(super) configuration: &'a CheckedHotseatSetup,
     pub(super) resources: &'a PreparedMatchResources,
     pub(super) elapsed_ms: u32,
+    ///The caller's current staged collision rows, for actor416's7d recovery.
+    pub(super) collision: Option<&'a [u8]>,
     pub(super) controls: &'a mut MatchControls,
     pub(super) turn: &'a mut TurnState,
     pub(super) journal: &'a mut MatchRequestJournal,
@@ -329,9 +331,23 @@ impl NormalUtilityContext<'_, '_> {
             != 0
         {
             //Cached worm vtable268 binds virtualEC to40a8b0, whose saved
-            //getter reads full104 (E8/40a8a0 reads EC instead). The
-            //supported utility adapter has no independent recovery algorithm.
-            return Err("Actor416 virtualEC recovery requires its actual common7d continuation; the complete retirement is rolled back.".into());
+            //getter reads full104 (E8/40a8a0 reads EC instead).41bc30 then
+            //takes virtual80(7d), the same recovery as actor414: a worm still
+            //on the rope when its turn ends drops from it.
+            let rows = self.collision.ok_or(
+                "Actor416 virtualEC recovery requires the current staged terrain; the complete retirement is rolled back.",
+            )?;
+            let mask = w2_sim::terrain::MonoMask::new(self.resources.terrain.mask().layout(), rows)
+                .string_err()?;
+            let terrain = MovementTerrain::new(
+                mask,
+                self.resources.worm.mask(),
+                self.resources.worm.offset.0,
+                self.resources.worm.offset.1,
+            );
+            self.services
+                .enter_mode(self.slot, terrain, 0x7d)
+                .string_err()?;
         }
         self.services
             .set_match_rope_word(self.slot, w2_sim::ninja_rope::RopeField::Word224, 0)

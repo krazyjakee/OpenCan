@@ -21,6 +21,42 @@ impl NormalHotseatRuntime {
                 .is_ok_and(|candidate| candidate.is_some())
     }
 
+    ///The selected rope after its first attachment's419480 cleared168: the
+    ///worm is back in65..67 and the original ignores Fire until412.
+    pub fn spent_rope(&self) -> Option<w2_formats::game_weapon_dispatch::GameWeaponId> {
+        if self.paused() || self.computer_turn() || self.fault.is_some() {
+            return None;
+        }
+        if self.core.turn.phase != TurnPhase::Active
+            || self.pending.iter().any(|command| {
+                matches!(
+                    command.action,
+                    AcceptedMatchAction::Hud(HotseatAction::SelectWeapon(_))
+                )
+            })
+        {
+            return None;
+        }
+        let slot = physical_slot(self.core.turn.active?);
+        let weapon = self
+            .core
+            .configuration
+            .weapons
+            .get(self.core.controls.selected_profile(slot)?)?;
+        let mode = self.core.movement().actors()[slot]
+            .as_ref()?
+            .words()
+            .body
+            .contact
+            .landing
+            .entry
+            .word_8c;
+        (weapon.rope.is_some()
+            && self.core.controls.animal_actor[slot].selected_168 == 0
+            && matches!(mode, 0x65..=0x67))
+        .then_some(weapon.id)
+    }
+
     pub fn hud(&self) -> HotseatHud {
         let active = self.core.turn.active;
         let slot = active.map(physical_slot);
