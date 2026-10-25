@@ -1,6 +1,7 @@
 //! Every Settings choice, changed through the same calls the Settings screen
 //! makes, comes back in a second launch over the same user directory, loaded
-//! by the startup path `DesktopShell::new` uses.
+//! by the startup path `DesktopShell::new` uses; and the first-run controls
+//! choice is asked only once.
 use super::*;
 use crate::preview_preferences::PreviewPreferencesStore;
 use crate::ui_display::{Comfort, UiSize, WorldZoom};
@@ -95,4 +96,47 @@ fn settings_survive_a_restart() {
     assert_eq!(second.game_input.applied, bindings);
     assert_eq!(second.multiplayer.identity(), ("Tester", 7));
     assert!(!second.menu.enabled, "classic menus");
+}
+
+#[test]
+fn onboarding_asks_once_and_keeps_the_choice() {
+    let user = crate::test_support::TestDirectory::new("w2-onboarding-once");
+    let mut first = launch(&user);
+    assert_eq!(first.menu_after_title(), Screen::Onboarding);
+    first.choose_onboarding_controls(true).unwrap();
+    assert_eq!(
+        first.game_input.applied,
+        controller_input::gameplay::Bindings::classic()
+    );
+    assert_eq!(first.menu_after_title(), Screen::Hub);
+    drop(first);
+
+    let mut second = launch(&user);
+    assert!(second.menu.settings.prefs.onboarded);
+    assert_eq!(
+        second.game_input.applied,
+        controller_input::gameplay::Bindings::classic()
+    );
+    assert_eq!(second.menu_after_title(), Screen::Hub);
+}
+
+#[test]
+fn onboarding_skips_controls_already_chosen() {
+    let user = crate::test_support::TestDirectory::new("w2-onboarding-chosen");
+    let mut first = launch(&user);
+    // An install from before onboarding: a menu record without the flag and
+    // controls changed in Settings.
+    first.save_menu_prefs();
+    first.game_input.choose_preset(true);
+    first.commit_game_controls().unwrap();
+    drop(first);
+
+    let mut second = launch(&user);
+    assert!(!second.menu.settings.prefs.onboarded);
+    assert_eq!(second.menu_after_title(), Screen::Hub);
+    assert!(second.menu.settings.prefs.onboarded);
+    assert_eq!(
+        second.game_input.applied,
+        controller_input::gameplay::Bindings::classic()
+    );
 }

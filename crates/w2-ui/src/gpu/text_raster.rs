@@ -291,7 +291,10 @@ pub(super) fn raster_glyphs_region(
                             placement.pos.y * pixels_per_point - full.min[1] as f32,
                         ),
                     );
-                if let Some(outline) = font.outline_glyph(glyph) {
+                let blank =
+                    crate::font::unmapped_space(&placement.font_id, font, placement.character)
+                        .is_some();
+                if let Some(outline) = font.outline_glyph(glyph).filter(|_| !blank) {
                     let bounds = outline.px_bounds();
                     // In particular, never run the outline rasterizer for the
                     // thousands of offscreen rows in a retained document.

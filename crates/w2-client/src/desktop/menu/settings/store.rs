@@ -49,6 +49,9 @@ pub struct MenuPrefs {
     pub titles: TitleFont,
     /// Look for a newer release at launch.
     pub updates: bool,
+    /// The first-run controls choice has been made (onboarding.rs). Records
+    /// from before it load as not made, so existing installs are asked once.
+    pub onboarded: bool,
 }
 
 impl Default for MenuPrefs {
@@ -62,6 +65,7 @@ impl Default for MenuPrefs {
             classic: false,
             titles: TitleFont::Auto,
             updates: true,
+            onboarded: false,
         }
     }
 }
@@ -105,8 +109,9 @@ fn encode(prefs: MenuPrefs) -> Result<Vec<u8>, String> {
         TitleFont::System => "titles=system\n",
     };
     let updates = if prefs.updates { "" } else { "updates=0\n" };
+    let onboarded = if prefs.onboarded { "onboarded=1\n" } else { "" };
     Ok(format!(
-        "{PREFIX}size={}\nlive={}\nfullscreen={}\ncensor={}\nrumble={}\nclassic={}\n{titles}{updates}",
+        "{PREFIX}size={}\nlive={}\nfullscreen={}\ncensor={}\nrumble={}\nclassic={}\n{titles}{updates}{onboarded}",
         prefs.size,
         flag(prefs.live_background),
         flag(prefs.fullscreen),
@@ -148,6 +153,7 @@ fn decode(bytes: &[u8]) -> Result<MenuPrefs, String> {
         classic: boolean(field("classic")?)?,
         titles: TitleFont::Auto,
         updates: true,
+        onboarded: false,
     };
     let mut next = values.next();
     if let Some(Some(("titles", font))) = next {
@@ -158,9 +164,13 @@ fn decode(bytes: &[u8]) -> Result<MenuPrefs, String> {
         };
         next = values.next();
     }
+    if let Some(Some(("updates", "0"))) = next {
+        prefs.updates = false;
+        next = values.next();
+    }
     match next {
         None => {}
-        Some(Some(("updates", "0"))) => prefs.updates = false,
+        Some(Some(("onboarded", "1"))) => prefs.onboarded = true,
         _ => return Err("Menu preferences hold an unknown choice.".to_owned()),
     }
     // Re-encoding rejects extra fields, whitespace and noncanonical numbers.
@@ -185,7 +195,9 @@ mod tests {
             classic: true,
             titles: TitleFont::System,
             updates: false,
+            onboarded: true,
         };
+        // The longest record still fits the size limit.
         assert_eq!(decode(&encode(prefs).unwrap()).unwrap(), prefs);
         let default = MenuPrefs::default();
         assert_eq!(decode(&encode(default).unwrap()).unwrap(), default);
@@ -209,9 +221,28 @@ mod tests {
             format!("{good}extra=1\n"),
             format!("{good}titles=auto\n"),
             good.replace("classic=0\n", ""),
+            format!("{good}onboarded=0\n"),
+            format!("{good}onboarded=1\nupdates=0\n"),
         ] {
             assert!(decode(bad.as_bytes()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn records_from_before_onboarding_still_load() {
+        let old = "opencan-menu\nversion=1\nsize=110\nlive=1\nfullscreen=0\ncensor=1\nrumble=1\nclassic=0\nupdates=0\n";
+        let prefs = decode(old.as_bytes()).unwrap();
+        assert!(!prefs.onboarded);
+        assert!(!prefs.updates);
+        assert_eq!(prefs.size, 110);
+        let done = MenuPrefs {
+            onboarded: true,
+            ..prefs
+        };
+        assert_eq!(
+            encode(done).unwrap(),
+            format!("{old}onboarded=1\n").into_bytes()
+        );
     }
 
     #[test]

@@ -4,6 +4,8 @@ use w2_sim::TickIndex;
 use w2_ui as ui;
 
 mod bindings;
+#[cfg(test)]
+mod cheat_tests;
 mod classic_ui;
 // The modern menu's Controls page.
 mod modern;
@@ -112,6 +114,41 @@ impl GameplayInput {
             gamepad_to_menu: true,
             ..Self::default()
         }
+    }
+    /// Feed one frame's typed bytes, and Backspace as byte 8, to the `444270`
+    /// buffer, returning the codes Backspace completed. The original binds no
+    /// letters, so typing a word there never moves the worm; here P pauses, R
+    /// replays and the modern layout walks with letters. While a `**` word is
+    /// open, letter presses are dropped before the controls, shortcuts and
+    /// the interface see them. Their releases pass, which keeps held history
+    /// balanced, and Backspace keeps its own binding as in the original.
+    pub(in crate::desktop) fn observe_cheat_typing(
+        &mut self,
+        events: &mut Vec<ui::Event>,
+    ) -> Vec<w2_sim::cheat_codes::CheatCode> {
+        let mut codes = Vec::new();
+        let typing = &mut self.cheat_typing;
+        events.retain(|event| {
+            let bytes: &[u8] = match event {
+                ui::Event::Text(text) => text.as_bytes(),
+                ui::Event::Key {
+                    key: ui::Key::Backspace,
+                    pressed: true,
+                    ..
+                } => b"\x08",
+                // The native layer queues a letter's key press before its
+                // text, so the open word decides before this letter joins it.
+                ui::Event::Key {
+                    key, pressed: true, ..
+                } if (ui::Key::A..=ui::Key::Z).contains(key) => return !typing.word_open(),
+                _ => return true,
+            };
+            for &byte in bytes {
+                codes.extend(typing.push(byte));
+            }
+            true
+        });
+        codes
     }
     pub fn pad_event(&mut self, event: GamepadEvent) {
         if self.pad_events.len() < MAX_EVENTS_PER_POLL {
@@ -779,24 +816,10 @@ impl super::super::DesktopShell {
         if self.game_input.classic_ui.weapons {
             self.game_input.pad_events.clear();
         }
-        //444270 reads queued WM_CHAR bytes beside the ordinary controls and
-        //never consumes them, so observe typed text before routing.
+        //444270 reads queued WM_CHAR bytes beside the ordinary controls, so
+        //observe typed text before routing.
         if world && !capturing && self.hotseat_cheat_codes_enabled() {
-            let mut codes = Vec::new();
-            for event in &input.events {
-                let bytes: &[u8] = match event {
-                    ui::Event::Text(text) => text.as_bytes(),
-                    ui::Event::Key {
-                        key: ui::Key::Backspace,
-                        pressed: true,
-                        ..
-                    } => b"\x08",
-                    _ => continue,
-                };
-                for &byte in bytes {
-                    codes.extend(self.game_input.cheat_typing.push(byte));
-                }
-            }
+            let codes = self.game_input.observe_cheat_typing(&mut input.events);
             for code in codes {
                 self.hotseat_action(super::super::hotseat::HotseatAction::ActivateCheat(
                     code.raw(),

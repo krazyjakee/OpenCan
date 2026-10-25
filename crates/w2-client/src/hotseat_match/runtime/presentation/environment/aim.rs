@@ -28,6 +28,10 @@ const AIM_MODE: u32 = 0x67;
 const CHARGE_MODE: u32 = 0x68;
 /// 420580's entry clears 23c.
 const FIREARM_ENTRY_MODE: u32 = 0x69;
+/// The melee factory replaces 420580's 69 with these actor modes (Fire Punch
+/// 6c, Kamikaze 6d) within the same action, so the shadow sees only the
+/// replacement, after 23c was already cleared (#70).
+const MELEE_ACTOR_MODES: [u32; 2] = [0x6c, 0x6d];
 /// 420060 returns before its resets when entered from this mode.
 const UNRESET_PREVIOUS: u32 = 0x6b;
 
@@ -124,7 +128,7 @@ impl AimShadow {
                                 core.configuration.weapon_discriminators[entry.id.index()];
                             aim_style(class, kind)
                         });
-                } else if mode == FIREARM_ENTRY_MODE {
+                } else if mode == FIREARM_ENTRY_MODE || MELEE_ACTOR_MODES.contains(&mode) {
                     state.style = 0;
                 }
             }

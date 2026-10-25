@@ -115,7 +115,10 @@ original screens.
   either Setup and restores once Setup's own defaults are in place.
 - Unit tests run with the modern menu disabled (`MenuUi::enabled`), so the
   original screens' acceptance journeys are unchanged.
-- `OPENCAN_MENU_SCREEN=hub|play|online|missions|teams|workshop|settings`
+- On first run the title leads to `onboarding.rs`, the one-time Classic or
+  Modern controls choice; `menu-v1.conf` records it as made. Installs whose
+  controls already differ from the built-in default skip it.
+- `OPENCAN_MENU_SCREEN=hub|play|online|missions|teams|workshop|settings|onboarding`
   opens that screen at launch. Use it to render a screen headlessly, for
   example under Xvfb.
 

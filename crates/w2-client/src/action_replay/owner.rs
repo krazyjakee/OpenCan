@@ -754,6 +754,11 @@ impl HotseatRuntime for ActionReplayRuntime {
         }
         self.live.action(action)
     }
+    //Every live match runs inside this wrapper, so without this the trait's
+    //default turned typed cheat words off everywhere (#58).
+    fn cheat_codes_enabled(&self) -> bool {
+        self.viewing.is_none() && self.live.cheat_codes_enabled()
+    }
     fn classic_view(&mut self, shortcut: crate::desktop::Shortcut) -> Result<(), String> {
         if shortcut == crate::desktop::Shortcut::CycleDetail {
             //The original detail word is shared by live and replay drawing.

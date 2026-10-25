@@ -11,6 +11,17 @@
 //! (shared `311c` zero). `0x4455b0` then sends each pending flag as message
 //! `0x3f5` with its code, and `0x428650` sets one shared word per code.
 //! Code 2 has no `0x428650` case and changes nothing beyond its caption.
+//!
+//! The original words, as typed, hash to: `**suicidebomber**` 1,
+//! `**supershopper**` 2, `**sheepheaven**` 3, `**redblood**` 4,
+//! `**highjump**` 5, `**backflip**` 6 and `**godmode**` 7.
+//!
+//! Departure: the original hashes every byte typed since the last reset, so a
+//! lowercase letter pressed as a control just before a word spoils it. The
+//! original binds no letters, but the port's layouts walk, cycle weapons,
+//! skip and pause with them. A `**` that does not continue an open word
+//! therefore restarts the buffer at `**`. A word typed from an empty buffer
+//! hashes exactly as in the original.
 
 /// Buffer capacity checked by `0x444270` before appending (`0x3f`).
 pub const MAX_CHEAT_BYTES: usize = 0x3f;
@@ -136,6 +147,12 @@ impl CheatTyping {
         self.len == 0
     }
 
+    /// Whether the buffer holds a word opened by `**`, which Backspace or any
+    /// byte other than a lowercase letter or `*` will end.
+    pub fn word_open(&self) -> bool {
+        self.bytes[..self.len].starts_with(b"**")
+    }
+
     /// One `WM_CHAR` byte. Returns the code whose hash the buffer matched
     /// when Backspace completes a word; the caller applies the gates.
     pub fn push(&mut self, byte: u8) -> Option<CheatCode> {
@@ -143,6 +160,13 @@ impl CheatTyping {
             let code = CheatCode::from_hash(cheat_hash(&self.bytes[..self.len]));
             self.len = 0;
             return code;
+        }
+        // Port departure (module notes): a fresh `**` drops letters typed as
+        // controls before it.
+        if byte == b'*' && !self.word_open() && self.bytes[..self.len].ends_with(b"*") {
+            self.bytes[..2].copy_from_slice(b"**");
+            self.len = 2;
+            return None;
         }
         if self.len < MAX_CHEAT_BYTES && (byte.is_ascii_lowercase() || byte == b'*') {
             self.bytes[self.len] = byte;
@@ -230,6 +254,58 @@ mod tests {
         }
         assert_eq!(typing.len(), MAX_CHEAT_BYTES);
         typing.push(b'a');
+        assert!(typing.is_empty());
+    }
+
+    /// The original words, typed as `**word**` then Backspace.
+    const WORDS: [(&[u8], CheatCode); 7] = [
+        (b"**suicidebomber**", CheatCode::One),
+        (b"**supershopper**", CheatCode::Two),
+        (b"**sheepheaven**", CheatCode::Three),
+        (b"**redblood**", CheatCode::Four),
+        (b"**highjump**", CheatCode::Five),
+        (b"**backflip**", CheatCode::Six),
+        (b"**godmode**", CheatCode::Seven),
+    ];
+
+    #[test]
+    fn the_original_words_hash_to_the_seven_constants() {
+        for (word, code) in WORDS {
+            assert_eq!(cheat_hash(word), code.hash(), "{}", word.escape_ascii());
+            assert_eq!(typed(word), Some(code), "{}", word.escape_ascii());
+            // Without the stars the hash differs.
+            assert_eq!(
+                CheatCode::from_hash(cheat_hash(&word[2..word.len() - 2])),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_fresh_double_star_drops_letters_typed_as_controls() {
+        let mut typing = CheatTyping::default();
+        // Modern A/D walking and Q/E weapon cycling leave letters behind.
+        for &byte in b"adqe" {
+            typing.push(byte);
+        }
+        assert!(!typing.word_open());
+        typing.push(b'*');
+        assert!(!typing.word_open());
+        typing.push(b'*');
+        assert!(typing.word_open());
+        assert_eq!(typing.len(), 2);
+        for &byte in &b"godmode**"[..] {
+            assert_eq!(typing.push(byte), None);
+            assert!(typing.word_open());
+        }
+        // The closing stars continue the open word instead of restarting it.
+        assert_eq!(typing.len(), b"**godmode**".len());
+        assert_eq!(typing.push(8), Some(CheatCode::Seven));
+        assert!(!typing.word_open());
+        // A space ends an open word.
+        for &byte in b"**god " {
+            typing.push(byte);
+        }
         assert!(typing.is_empty());
     }
 

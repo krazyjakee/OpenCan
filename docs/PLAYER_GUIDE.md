@@ -74,7 +74,8 @@ run. To type a path instead, enter it in the Welcome screen's folder field and
 choose **Inspect** (Classic menus: expand **Type the folder path instead** on
 Home, or use **Settings → Data and controls**, and choose **Inspect folder**).
 Cancelling the dialog keeps the current folder. Once the data loads, the
-title screen follows.
+title screen follows. The first time you pass it, the menu asks which
+controls you want (see [Controls](#controls)).
 
 ## The menu
 
@@ -153,12 +154,15 @@ switch between the last round and the series totals.
 
 ## Controls
 
-The client starts with **Modern controls**: the original Worms 2 keyboard,
+The first time you pass the title screen, the menu asks for **Classic
+controls** or **Modern controls** before Home. **Classic controls**, the
+default and what **Skip** chooses, is exactly the original game's keys,
+shortcuts and mouse. **Modern controls** is the original Worms 2 keyboard,
 WASD beside the arrows, and the mouse for aiming, firing, picking worms and
-moving the camera. **Classic controls** is exactly the original game's keys,
-shortcuts and mouse. Choose either under **Settings → Controls**. Controls you
-saved before Modern controls existed are kept as they were; choose a preset to
-switch.
+moving the camera. Change either any time under **Settings → Controls**.
+Controls you already changed in Settings are kept and the question is not
+asked. Controls you saved before Modern controls existed are kept as they
+were; choose a preset to switch.
 
 | Action | Keyboard | Modern mouse | Controller |
 | --- | --- | --- | --- |
@@ -231,6 +235,12 @@ switch.
   menu takes its style and controls, and Back closes it.
 - **Surrender.** Choose Surrender in the weapon panel or the accessible
   **Surrender team** action. It takes effect immediately.
+- **Cheats.** In a local match that is not a mission, type `**`, a word and
+  `**`, then press Backspace: `backflip`, `suicidebomber`, `godmode`,
+  `sheepheaven`, `supershopper`, `redblood` or `highjump`. `*** OK ***`
+  confirms the word, and the cheat lasts for the rest of the match. While a
+  word is being typed its letters do not move, pause or replay; Backspace
+  still jumps, as in the original. Online matches and missions ignore cheats.
 - **Safety.** Losing window focus, pausing, opening a menu, rebinding or
   disconnecting a controller cancels held controls; a charged shot never
   fires on its own.
@@ -413,7 +423,7 @@ The working directory is never used.
 | `gameplay-controls.conf`, `preview-keys-v1.conf` | Controls |
 | `audio-settings.bin`, `cd-order-v1.bin`, `music-files-v1.txt` | Audio and music order |
 | `display-v1.conf`, `video-detail-v1.conf` | Display |
-| `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus, update checks; accessibility |
+| `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus, update checks, whether the first-run controls choice was made; accessibility |
 | `multiplayer-v1.conf`, `multiplayer-servers-v1.conf` | Online name, nation and servers |
 | `data-folder-v1.conf` | The game-data folder last used |
 | `language.w2lang`, `logic-seed-v1.bin` | Language and seed state |

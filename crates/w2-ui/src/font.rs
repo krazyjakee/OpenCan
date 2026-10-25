@@ -101,6 +101,32 @@ pub(crate) fn glyph_for(id: &FontId, font: &FontArc, character: char) -> GlyphId
     frontend::glyph_for(id, font, character)
 }
 
+/// The advance of whitespace `font` has no glyph for, such as the thin and
+/// hair spaces the menu letter-spaces with: Windows' Arial Rounded MT Bold and
+/// Arial Black map neither, and their missing-glyph box showed between the
+/// logo's letters (#69). Such a space takes its typographic width and draws
+/// nothing; `None` when the face maps the character or it is not a space.
+pub(crate) fn unmapped_space(id: &FontId, font: &FontArc, character: char) -> Option<f32> {
+    if character.is_control() || !character.is_whitespace() || glyph_for(id, font, character).0 != 0
+    {
+        return None;
+    }
+    let scaled = font.as_scaled(id.size);
+    let em = font.units_per_em().unwrap_or(font.height_unscaled()) * scaled.h_scale_factor();
+    let space = || scaled.h_advance(glyph_for(id, font, ' '));
+    Some(match character {
+        '\u{2000}' | '\u{2002}' => em / 2.0,
+        '\u{2001}' | '\u{2003}' | '\u{3000}' => em,
+        '\u{2004}' => em / 3.0,
+        '\u{2005}' => em / 4.0,
+        '\u{2006}' => em / 6.0,
+        '\u{2009}' | '\u{202f}' => em / 5.0,
+        '\u{200a}' => em / 10.0,
+        '\u{205f}' => em * 4.0 / 18.0,
+        _ => space(),
+    })
+}
+
 /// One provider metric governs wrapped rows, empty paragraphs, selection and raster cells.
 pub(crate) fn line_height(id: &FontId, italic: bool) -> f32 {
     if let Some(bitmap) = bitmap_for(id, italic) {
