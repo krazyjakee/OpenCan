@@ -26,8 +26,9 @@ pub struct CrateDropContext {
     pub accepted_counter: u32,
     ///Signed team9448 byte used AFTER the first chance draw.
     pub team_guard: i8,
-    pub override_team: u32,
-    pub override_worm: u32,
+    ///Controller4a4||4a8: sudden death is pending or under way. 43c1fd then
+    ///skips the health bag, so only a chosen weapon crate drops.
+    pub sudden_death: bool,
 }
 
 ///Separate available/dealt lists atf18, never the mine's shared dud deck.
@@ -212,7 +213,7 @@ pub fn drop_turn_crate<H: CrateDropHost>(
             quantity: host.quantity(choice),
         },
     );
-    if context.override_team == 0 && context.override_worm == 0 {
+    if !context.sudden_death {
         let ticket = state.health_bag.draw(host.draw_1138()?);
         if !host.is_special(contents.selector) && (ticket != 0 || assisted) {
             contents = CrateContents {

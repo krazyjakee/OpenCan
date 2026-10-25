@@ -39,6 +39,9 @@ pub enum GameInput {
     ClassicFire(bool),
     /// Stop held movement/aim and abandon charge without firing.
     Cancel,
+    /// Modern pointer aim held up (1), down (-1) or released (0). It aims as
+    /// the aim keys do but does not close the choice of the next worm.
+    PointerAim(i8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +92,7 @@ pub(crate) struct GameplayInput {
     /// The crosshair follows the pointer once it moves over the world, until
     /// a key or stick aims instead.
     aim_follow: bool,
-    /// The aim direction the pointer is holding: 1 up, -1 down.
+    /// The pointer aim last sent to the match: 1 up, -1 down, 0 none.
     mouse_axis: i8,
     /// The walk the pointer is holding to turn the worm: -1 left, 1 right.
     mouse_walk: i8,
@@ -106,6 +109,9 @@ pub(crate) struct GameplayInput {
     pub(in crate::desktop) confined: bool,
     /// Wheel travel towards the next worm, in notches.
     wheel: f32,
+    /// Keys pressed while the worm hung on the rope, with the climb they
+    /// started; each keeps that meaning until it is released.
+    climbing: Vec<(Binding, Control)>,
 }
 
 impl GameplayInput {
@@ -179,6 +185,7 @@ impl GameplayInput {
             // A complete press/release may still be queued at the engine's
             // next tick. Ownership loss must cancel it even with no held key.
             if self.active.iter().any(|active| *active)
+                || self.mouse_axis != 0
                 || (self.enabled && (!enabled || scope != self.scope || (!self.paused && paused)))
                 || (self.cancel_pending && self.scope.is_some())
                 || window_lost
@@ -186,6 +193,7 @@ impl GameplayInput {
                 Self::emit(&mut actions, GameInput::Cancel);
             }
             self.active = [false; 14];
+            self.mouse_axis = 0;
         }
         self.cancel_pending = false;
         if scope != self.scope {
@@ -242,16 +250,19 @@ impl GameplayInput {
                     modifiers,
                     ..
                 } => {
-                    // While a worm can still be chosen the pointer waits:
-                    // aiming would commit to this worm. The first left click
-                    // takes the worm and starts aiming instead of firing.
+                    // While a worm can still be chosen the pointer aims but
+                    // does not walk: walking would commit to this worm. A left
+                    // click with the pointer behind the worm takes the worm,
+                    // so it turns round, instead of firing the other way.
                     if *button == ui::PointerButton::Primary {
                         if *pressed
                             && accepts
                             && self.applied.mouse_play.aim
                             && !self.worm_taken
                             && self.mouse_routed(*button)
-                            && self.pointer.is_some_and(|pointer| pointer.worm_choice)
+                            && self
+                                .pointer
+                                .is_some_and(|pointer| pointer.worm_choice && pointer.turn != 0)
                         {
                             self.worm_taken = true;
                             self.taking = true;
@@ -332,6 +343,7 @@ impl GameplayInput {
                         Self::emit(&mut actions, GameInput::Cancel);
                     }
                     self.active = [false; 14];
+                    self.mouse_axis = 0;
                     self.message = "Controller disconnected. Keyboard/mouse remain available; reconnect or Retry controller input in Settings.".to_owned();
                 }
                 continue;
@@ -392,6 +404,7 @@ impl GameplayInput {
             actions.clear();
             Self::emit(&mut actions, GameInput::Cancel);
             self.active = [false; 14];
+            self.mouse_axis = 0;
             self.message =
                 "Input burst exceeded the command limit. Controls canceled; press again."
                     .to_owned();
@@ -403,6 +416,7 @@ impl GameplayInput {
         for action in actions {
             let Some(ordinal) = self.ordinal.checked_add(1) else {
                 self.active = [false; 14];
+                self.mouse_axis = 0;
                 self.message = "Input command identity is exhausted. Return to setup.".to_owned();
                 break;
             };
@@ -432,7 +446,26 @@ impl GameplayInput {
         } else if !pressed {
             self.held.retain(|held| *held != binding);
         }
-        let Some(control) = self.applied.lookup(binding) else {
+        let climb = self
+            .climbing
+            .iter()
+            .find(|(held, _)| *held == binding)
+            .map(|(_, control)| *control)
+            .or_else(|| {
+                (pressed && !was_held)
+                    .then(|| self.rope_climb(binding))
+                    .flatten()
+            });
+        if let Some(control) = climb {
+            if pressed {
+                if !self.climbing.contains(&(binding, control)) {
+                    self.climbing.push((binding, control));
+                }
+            } else {
+                self.climbing.retain(|(held, _)| *held != binding);
+            }
+        }
+        let Some(control) = climb.or_else(|| self.applied.lookup(binding)) else {
             if pressed
                 && !was_held
                 && accepts
@@ -483,17 +516,35 @@ impl GameplayInput {
         }
     }
 
+    /// Modern controls climb the rope with W and S, as the arrows do, in place
+    /// of their jump and backflip. Enter still lets go of the rope.
+    fn rope_climb(&self, binding: Binding) -> Option<Control> {
+        if self.applied.mouse_play == MousePlay::default()
+            || !self.pointer.is_some_and(|pointer| pointer.on_rope)
+        {
+            return None;
+        }
+        match binding {
+            Binding::Key(ui::Key::W) => Some(Control::AimUp),
+            Binding::Key(ui::Key::S) => Some(Control::AimDown),
+            _ => None,
+        }
+    }
+
     fn control_held(&self, control: Control) -> bool {
-        self.held
-            .iter()
-            .any(|binding| self.applied.lookup(*binding) == Some(control))
-            || match control {
-                Control::WalkLeft => self.axes[0] == -1 || self.mouse_walk == -1,
-                Control::WalkRight => self.axes[0] == 1 || self.mouse_walk == 1,
-                Control::AimUp => self.axes[1] == 1 || self.mouse_axis == 1,
-                Control::AimDown => self.axes[1] == -1 || self.mouse_axis == -1,
-                _ => false,
-            }
+        self.held.iter().any(|binding| {
+            self.climbing
+                .iter()
+                .find(|(held, _)| held == binding)
+                .map_or_else(|| self.applied.lookup(*binding), |(_, climb)| Some(*climb))
+                == Some(control)
+        }) || match control {
+            Control::WalkLeft => self.axes[0] == -1 || self.mouse_walk == -1,
+            Control::WalkRight => self.axes[0] == 1 || self.mouse_walk == 1,
+            Control::AimUp => self.axes[1] == 1,
+            Control::AimDown => self.axes[1] == -1,
+            _ => false,
+        }
     }
 
     /// Whether a mouse press goes to gameplay. Off the battlefield it stays
@@ -510,28 +561,24 @@ impl GameplayInput {
         }
     }
 
-    /// Point the worm at the pointer with ordinary presses, so replays and
-    /// network play see nothing new. A pointer well behind the worm holds a
-    /// walk towards it until the worm turns round; otherwise aim up or down
-    /// is held until the crosshair points at the pointer, starting two steps
-    /// away and stopping one step short, since the hint is a frame old.
+    /// Point the worm at the pointer. A pointer well behind the worm holds an
+    /// ordinary walk towards it until the worm turns round; otherwise pointer
+    /// aim is held up or down until the crosshair points at the pointer,
+    /// starting two steps away and stopping one step short, since the hint is
+    /// a frame old. Pointer aim leaves the next-worm choice open, so it
+    /// starts at once; walking commits to the worm, so it waits for a worm to
+    /// be taken while another could still be chosen.
     fn steer_pointer(&mut self, accepts: bool, paused: bool, actions: &mut Vec<GameInput>) {
-        if !self.active[Control::AimUp as usize] && !self.active[Control::AimDown as usize] {
-            self.mouse_axis = 0;
-        }
         if !self.active[Control::WalkLeft as usize] && !self.active[Control::WalkRight as usize] {
             self.mouse_walk = 0;
         }
         let pointer = self
             .pointer
-            .filter(|pointer| {
-                self.applied.mouse_play.aim
-                    && self.aim_follow
-                    && pointer.over_world
-                    && (self.worm_taken || !pointer.worm_choice)
-            })
+            .filter(|pointer| self.applied.mouse_play.aim && self.aim_follow && pointer.over_world)
             .filter(|_| accepts && !paused);
-        let walk = pointer.map_or(0, |pointer| pointer.turn);
+        let walk = pointer
+            .filter(|pointer| self.worm_taken || !pointer.worm_choice)
+            .map_or(0, |pointer| pointer.turn);
         let aim = match pointer.and_then(|pointer| pointer.aim_steps) {
             Some(_) if walk != 0 => 0,
             Some(steps) => {
@@ -557,16 +604,17 @@ impl GameplayInput {
             paused,
             actions,
         );
-        let previous = std::mem::replace(&mut self.mouse_axis, aim);
-        self.hold(
-            previous,
-            aim,
-            [Control::AimDown, Control::AimUp],
-            accepts,
-            paused,
-            actions,
-        );
         self.steering = false;
+        if std::mem::replace(&mut self.mouse_axis, aim) != aim {
+            Self::emit(
+                actions,
+                if accepts {
+                    GameInput::PointerAim(aim)
+                } else {
+                    GameInput::Cancel
+                },
+            );
+        }
     }
 
     /// Move a pointer-held direction from `previous` to `next`, each -1, 0 or

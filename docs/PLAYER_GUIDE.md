@@ -196,9 +196,11 @@ were; choose a preset to switch.
   Torch and the Baseball Bat. Weapons with set positions or a limited arc
   (Kamikaze, Blow Torch, Bat, Mortar) take the position nearest the pointer. Pressing an
   aim or walk key, or the stick, hands the worm back until the pointer moves
-  again. Aiming or walking commits you to your worm, as in the original,
-  so while you can still choose another worm the crosshair waits: scroll or
-  press Tab to choose, then left click to take the worm. That click does not
+  again. Mouse aim does not commit you to your worm, so the crosshair
+  follows the pointer straight away and you can still scroll or press Tab to
+  choose another worm. Walking or the aim keys commit you, as in the
+  original, so while you can still choose, a pointer behind the worm waits
+  for a left click to take the worm and turn it round; that click does not
   fire. During play the pointer stays inside the window; pausing,
   the match menu, Settings or switching to another program lets it go. macOS
   cannot hold the pointer in a window, so there it stays free. Classic controls show no pointer over the battlefield, as in the

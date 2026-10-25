@@ -104,6 +104,8 @@ pub struct NormalHotseatRuntime {
     pub(super) input_ordinal: Option<u64>,
     pub(super) pending: Vec<AcceptedMatchCommand>,
     pub(super) held: [bool; 12],
+    /// Modern pointer aim held up (1), down (-1) or not at all (0).
+    pub(super) pointer_aim: i8,
     pub(super) requested_pause: bool,
     menu_pause: Option<bool>,
     available: bool,
@@ -174,6 +176,7 @@ impl NormalHotseatRuntime {
             input_ordinal: None,
             pending: Vec::new(),
             held: [false; 12],
+            pointer_aim: 0,
             requested_pause: false,
             menu_pause: None,
             available: true,
@@ -261,6 +264,7 @@ impl NormalHotseatRuntime {
                 GameInput::Cancel
                 | GameInput::Release(_)
                 | GameInput::ClassicFire(false)
+                | GameInput::PointerAim(0)
                 | GameInput::Press(Control::Pause),
             ) => false,
             AcceptedMatchAction::Input(GameInput::Shortcut(shortcut)) => shortcut.gameplay(),
@@ -388,6 +392,7 @@ impl NormalHotseatRuntime {
                 self.presentation.snap_motion();
                 self.pending.clear();
                 self.held.fill(false);
+                self.pointer_aim = 0;
             }
             AcceptedMatchAction::Hud(HotseatAction::RequestSuddenDeath) => {
                 if input_ordinal.is_some() {
@@ -699,6 +704,7 @@ impl NormalHotseatRuntime {
                 && !self.core.configuration.cpu_team((*slot / 8 + 1) as u8)
         });
         let mut held = self.held;
+        let mut pointer_aim = self.pointer_aim;
         let mut commands = Vec::new();
         let mut release_parachutes = false;
         for accepted in &self.pending {
@@ -787,8 +793,10 @@ impl NormalHotseatRuntime {
                     }
                     GameInput::Cancel => {
                         held.fill(false);
+                        pointer_aim = 0;
                         action = Some(MatchAction::Cancel);
                     }
+                    GameInput::PointerAim(direction) => pointer_aim = direction,
                 },
                 AcceptedMatchAction::Hud(hud) => {
                     action = match hud {
@@ -851,6 +859,7 @@ impl NormalHotseatRuntime {
                         action: MatchAction::Cancel,
                     });
                     held.fill(false);
+                    pointer_aim = 0;
                 }
                 commands.push(MatchCommand { actor_slot, action });
                 if attached_release {
@@ -880,6 +889,14 @@ impl NormalHotseatRuntime {
                     action: MatchAction::Aim {
                         up: held[index(Control::AimUp)],
                         down: held[index(Control::AimDown)],
+                    },
+                });
+            } else if pointer_aim != 0 {
+                commands.push(MatchCommand {
+                    actor_slot,
+                    action: MatchAction::PointerAim {
+                        up: pointer_aim > 0,
+                        down: pointer_aim < 0,
                     },
                 });
             }
@@ -964,9 +981,11 @@ impl NormalHotseatRuntime {
         self.commit_replay_checkpoint(replay_checkpoint);
         self.pending.clear();
         self.held = held;
+        self.pointer_aim = pointer_aim;
         if self.core.turn.active != previous_owner {
             self.epoch = next_epoch;
             self.held.fill(false);
+            self.pointer_aim = 0;
         }
         let action_replay_armed = self
             .core

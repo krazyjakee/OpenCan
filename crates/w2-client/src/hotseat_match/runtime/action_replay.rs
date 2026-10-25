@@ -21,6 +21,7 @@ pub(crate) struct ActionReplayAnchor {
     input_ordinal: Option<u64>,
     pending: Vec<AcceptedMatchCommand>,
     held: [bool; 12],
+    pointer_aim: i8,
     requested_pause: bool,
     menu_pause: Option<bool>,
     accepted: super::AcceptedHistory,
@@ -43,6 +44,7 @@ impl ActionReplayAnchor {
             input_ordinal: self.input_ordinal,
             pending: self.pending.clone(),
             held: self.held,
+            pointer_aim: self.pointer_aim,
             requested_pause: self.requested_pause,
             menu_pause: self.menu_pause,
             available: true,
@@ -89,6 +91,7 @@ impl NormalHotseatRuntime {
             input_ordinal: self.input_ordinal,
             pending: self.pending.clone(),
             held: self.held,
+            pointer_aim: self.pointer_aim,
             requested_pause: self.requested_pause,
             menu_pause: self.menu_pause,
             accepted: self.accepted.clone(),
@@ -148,6 +151,7 @@ impl NormalHotseatRuntime {
     pub(crate) fn can_leave_for_action_replay(&self) -> bool {
         self.has_action_replay_return_capacity()
             && !self.held.iter().any(|held| *held)
+            && self.pointer_aim == 0
             && self.core.turn.active.is_none_or(|active| {
                 !matches!(
                     self.core.controls.shooting[physical_slot(active)].phase,

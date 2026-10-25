@@ -333,6 +333,7 @@ pub(in crate::hotseat_match::engine) fn controller_drop(
     journal: &mut request_journal::MatchRequestJournal,
     notices: &mut Vec<WorldDropNotice>,
     next_team: u8,
+    sudden_death: bool,
 ) -> Result<bool, String> {
     if !state.registry.drop_due {
         return Ok(false);
@@ -380,7 +381,7 @@ pub(in crate::hotseat_match::engine) fn controller_drop(
         settings,
         next_team,
         0,
-        [0, 0],
+        sudden_death,
     )?;
     state.registry.drops = drop;
     let attempted = matches!(

@@ -129,7 +129,11 @@ impl NormalHotseatRuntime {
         }
         let input = matches!(
             action,
-            Action::Press(_) | Action::Release(_) | Action::Cancel | Action::Classic(_)
+            Action::Press(_)
+                | Action::Release(_)
+                | Action::Cancel
+                | Action::Classic(_)
+                | Action::PointerAim(_)
         );
         let ordinal = if input {
             Some(

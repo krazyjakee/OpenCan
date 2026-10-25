@@ -37,6 +37,12 @@ pub enum MatchAction {
         up: bool,
         down: bool,
     },
+    ///Modern pointer aim: the same Aim, except it sends no422, so the
+    ///manual next-worm window stays open. Only the human runtime emits it.
+    PointerAim {
+        up: bool,
+        down: bool,
+    },
     CycleFuse,
     SetFuse(u8),
     SetQuantity(u8),
@@ -46,6 +52,16 @@ pub enum MatchAction {
     Cancel,
     Skip,
     Surrender,
+}
+
+impl MatchAction {
+    ///Pointer aim's aiming is exactly the aim keys'; only its422 differs.
+    pub(in crate::hotseat_match) const fn pointer_as_aim(self) -> Self {
+        match self {
+            Self::PointerAim { up, down } => Self::Aim { up, down },
+            action => action,
+        }
+    }
 }
 
 /// Host context captured when a human chooses a world point. Original target
@@ -474,6 +490,10 @@ impl MatchControls {
                 .map(|_| None);
         }
         self.record_manual_selection_input(turn, slot, &actor, command.action);
+        let command = MatchCommand {
+            action: command.action.pointer_as_aim(),
+            ..command
+        };
         if !self.selection_present[slot]
             && !matches!(
                 command.action,
@@ -1162,33 +1182,39 @@ impl MatchControls {
         }
     }
 
-    ///Rearm the per-action tool continuations of a newly activated worm,
-    ///after its selection is restored. A prior416/Skip may have retired them;
-    ///both a team activation and a manual41e worm change need this, or the
-    ///worm's spent action refuses every weapon change but the restored
-    ///default (#59). No turn/delay/random state is resampled here.
+    ///Rearm the per-action tool continuations at the actual team activation,
+    ///after the active worm's selection is restored. A prior416/Skip may have
+    ///retired them. Every worm of the team is rearmed here, so one a later
+    ///manual41e hands the turn to has no spent action from an earlier turn
+    ///(#59); 41e itself rearms nothing, or a CPU that cycles its worms while
+    ///planning would refire a used shotgun forever. No turn/delay/random
+    ///state is resampled here.
     pub(in crate::hotseat_match) fn rearm_turn_actions(
         &mut self,
         slot: usize,
         configuration: &CheckedHotseatSetup,
         mobility_installed: bool,
     ) {
-        self.firearms[slot] = w2_sim::firearms::FirearmAction::default();
-        self.firearm_loop[slot] = false;
-        self.melee[slot] = w2_sim::melee::MeleeAction::default();
-        self.terrain_tools[slot] = w2_sim::terrain_tools::TerrainToolAction::default();
-        if mobility_installed {
-            self.mobility[slot].reset_turn();
-            if let Some(index) = self.selected_profile(slot)
-                && configuration.weapons[index].terrain_tool.is_none()
-                && configuration.weapons[index].id.value() != 47
-            {
-                self.animal_actor[slot].selected_168 = if self.ammunition[index][slot / 8] != 0 {
-                    configuration.weapons[index].id.value()
-                } else {
-                    0
-                };
+        let team = slot / 8 * 8;
+        for worm in team..team + 8 {
+            self.firearms[worm] = w2_sim::firearms::FirearmAction::default();
+            self.firearm_loop[worm] = false;
+            self.melee[worm] = w2_sim::melee::MeleeAction::default();
+            self.terrain_tools[worm] = w2_sim::terrain_tools::TerrainToolAction::default();
+            if mobility_installed {
+                self.mobility[worm].reset_turn();
             }
+        }
+        if mobility_installed
+            && let Some(index) = self.selected_profile(slot)
+            && configuration.weapons[index].terrain_tool.is_none()
+            && configuration.weapons[index].id.value() != 47
+        {
+            self.animal_actor[slot].selected_168 = if self.ammunition[index][slot / 8] != 0 {
+                configuration.weapons[index].id.value()
+            } else {
+                0
+            };
         }
     }
 

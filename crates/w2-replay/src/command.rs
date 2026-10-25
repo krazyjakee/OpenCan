@@ -89,6 +89,9 @@ pub enum Action {
     EnvironmentBase(Option<[i32; 2]>),
     ///A typed cheat word's `0x3f5` code (1..=7); typing itself stays local.
     ActivateCheat(u8),
+    ///Modern pointer aim held up (1), down (-1) or released (0). It aims like
+    ///the aim keys but leaves the next-worm choice open.
+    PointerAim(i8),
 }
 impl Action {
     fn argument_len(self) -> usize {
@@ -98,7 +101,8 @@ impl Action {
             | Self::SetPaused(_)
             | Self::SetBounce(_)
             | Self::Classic(_)
-            | Self::ActivateCheat(_) => 1,
+            | Self::ActivateCheat(_)
+            | Self::PointerAim(_) => 1,
             Self::SelectWeapon(_) | Self::SetStrikeDirection(_) | Self::SetGirderVariant(_) => 4,
             Self::SetTarget { .. } => 16,
             Self::EnvironmentBase(emission) => {
@@ -151,6 +155,7 @@ impl Action {
             Self::CycleWorm => out.push(20),
             Self::Classic(code) => out.extend([21, code]),
             Self::ActivateCheat(code) => out.extend([22, code]),
+            Self::PointerAim(direction) => out.extend([23, direction as u8]),
             Self::EnvironmentBase(emission) => {
                 out.extend([17, u8::from(emission.is_some())]);
                 if let Some(words) = emission {
@@ -193,6 +198,10 @@ impl Action {
                 code @ 1..=7 => Ok(Self::ActivateCheat(code)),
                 code => Err(ReplayError::InvalidTag(code)),
             },
+            23 => match reader.u8()? as i8 {
+                direction @ -1..=1 => Ok(Self::PointerAim(direction)),
+                direction => Err(ReplayError::InvalidTag(direction as u8)),
+            },
             17 => Ok(Self::EnvironmentBase(if reader.boolean()? {
                 Some([reader.u32()? as i32, reader.u32()? as i32])
             } else {
@@ -211,6 +220,8 @@ mod cheat_tests;
 mod environment_tests;
 #[cfg(test)]
 mod match_menu_tests;
+#[cfg(test)]
+mod pointer_aim_tests;
 #[cfg(test)]
 mod surrender_tests;
 

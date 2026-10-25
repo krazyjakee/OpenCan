@@ -116,8 +116,7 @@ fn context() -> CrateDropContext {
         live_crates: 0,
         accepted_counter: 0,
         team_guard: 0,
-        override_team: 0,
-        override_worm: 0,
+        sudden_death: false,
     }
 }
 
@@ -312,7 +311,7 @@ fn secret_cooldown_is_strict_and_success_preserves_special_payload_through_healt
 }
 
 #[test]
-fn empty_candidate_selection_draw_is_retained_and_override_rejects_health_before_ticket() {
+fn empty_candidate_selection_draw_is_retained_and_sudden_death_rejects_health_before_ticket() {
     let mut host = Host::new(&[0, 0, 123, 0]);
     host.ordinary = CrateCandidates::default();
     let result = drop_turn_crate(&mut empty_state(), settings(), context(), &mut host).unwrap();
@@ -334,7 +333,7 @@ fn empty_candidate_selection_draw_is_retained_and_override_rejects_health_before
             &mut empty_state(),
             settings(),
             CrateDropContext {
-                override_team: 1,
+                sudden_death: true,
                 ..context()
             },
             &mut scripted
@@ -429,4 +428,40 @@ fn special_bag_recycles_dealt_order_and_constructor_capacity_is_strictly_less_th
         ]
     );
     assert_eq!(SpecialCrateBag::new(|_| true).available().len(), 15);
+}
+
+/// 43c1fd: during sudden death the health bag is never drawn, so neither a
+/// ticket nor team assistance turns the chosen weapon into a health crate.
+#[test]
+fn sudden_death_keeps_the_weapon_crate_and_skips_the_health_bag() {
+    let mut host = Host::new(&[0, 99, 0]);
+    host.health = [100, 500];
+    let mut state = empty_state();
+    let outcome = drop_turn_crate(
+        &mut state,
+        CrateDropSettings {
+            chance: 50,
+            intelligence_chance: 100,
+            ..settings()
+        },
+        CrateDropContext {
+            sudden_death: true,
+            ..context()
+        },
+        &mut host,
+    )
+    .unwrap();
+    assert!(matches!(
+        outcome,
+        CrateDropOutcome::Attempted {
+            contents: CrateContents {
+                selector: 1,
+                quantity: 3
+            },
+            ..
+        }
+    ));
+    assert_eq!(state.health_bag, empty_state().health_bag);
+    assert_eq!(state.ordinary_count, 1);
+    assert!(host.draws.is_empty());
 }

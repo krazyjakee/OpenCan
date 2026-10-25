@@ -609,6 +609,11 @@ fn a_worm_chosen_with_tab_can_change_weapon_after_a_spent_melee_turn() {
     let mut start = start_with_counts(source, [2, 1, 0, 0, 0, 0]);
     start.configuration.worm_selection_mode = 2;
     let mut core = MatchCore::new(start);
+    // Both team-1 worms used a melee weapon on an earlier turn.
+    let mut spent = w2_sim::melee::MeleeAction::default();
+    assert!(spent.begin(1));
+    spent.interrupt();
+    core.controls.melee[..2].fill(spent);
     let mut active = None;
     for _ in 0..2000 {
         core.advance(&[]).unwrap();
@@ -618,13 +623,9 @@ fn a_worm_chosen_with_tab_can_change_weapon_after_a_spent_melee_turn() {
         }
     }
     let (team, worm) = active.expect("a turn began");
+    assert_eq!(team, 1);
     let slot = super::controls::physical_slot((team, worm));
     let other = super::controls::physical_slot((team, if worm == 1 { 2 } else { 1 }));
-    let mut spent = w2_sim::melee::MeleeAction::default();
-    assert!(spent.begin(1));
-    spent.interrupt();
-    core.controls.melee[other] = spent;
-    assert!(!core.controls.melee[other].can_change_weapon());
     core.advance_commands(&[MatchCommand {
         actor_slot: slot,
         action: MatchAction::CycleWorm,
@@ -635,4 +636,58 @@ fn a_worm_chosen_with_tab_can_change_weapon_after_a_spent_melee_turn() {
         Some(other)
     );
     assert!(core.controls.melee[other].can_change_weapon());
+}
+
+/// Modern pointer aim moves the crosshair like the aim keys, but it sends no
+/// 422, so the next worm can still be chosen; an aim key closes that choice.
+#[test]
+fn pointer_aim_keeps_the_next_worm_choice_open() {
+    use crate::desktop::hotseat::HotseatRuntime;
+    use crate::desktop::{Control, GameInput, InputCommand};
+    let start = || {
+        let mut source = source();
+        source.land[20..24].copy_from_slice(&3_u32.to_le_bytes());
+        source.land.splice(
+            40..40,
+            [740_u32.to_le_bytes(), 150_u32.to_le_bytes()].concat(),
+        );
+        let len = source.land.len() as u32;
+        source.land[4..8].copy_from_slice(&len.to_le_bytes());
+        let mut start = start_with_counts(source, [2, 1, 0, 0, 0, 0]);
+        start.configuration.worm_selection_mode = 2;
+        start
+    };
+    let aim_with = |input: fn(i8) -> GameInput| {
+        let mut runtime = NormalHotseatRuntime::new(start()).unwrap();
+        for _ in 0..2000 {
+            runtime.advance_test_ticks(1).unwrap();
+            if runtime.core().turn.phase == w2_sim::hotseat_match::TurnPhase::Active
+                && runtime.manual_worm_selection_available()
+            {
+                break;
+            }
+        }
+        assert!(runtime.manual_worm_selection_available());
+        let slot = super::controls::physical_slot(runtime.core().turn.active.unwrap());
+        let before = runtime.core().controls.shooting[slot].aim;
+        let context = runtime.input_context();
+        runtime
+            .submit_input(InputCommand {
+                tick: context.tick,
+                epoch: context.epoch,
+                ordinal: 1,
+                input: input(1),
+            })
+            .unwrap();
+        runtime.advance_test_ticks(5).unwrap();
+        (
+            runtime.core().controls.shooting[slot].aim != before,
+            runtime.manual_worm_selection_available(),
+        )
+    };
+    assert_eq!(aim_with(GameInput::PointerAim), (true, true));
+    assert_eq!(
+        aim_with(|_| GameInput::Press(Control::AimUp)),
+        (true, false)
+    );
 }

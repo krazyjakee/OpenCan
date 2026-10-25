@@ -50,8 +50,8 @@ fn surrender_has_its_own_zero_argument_tag_and_preserves_all_previous_command_ta
         34
     );
     assert_eq!(
-        Action::read(&mut Reader::new(&[23])),
-        Err(ReplayError::InvalidTag(23))
+        Action::read(&mut Reader::new(&[24])),
+        Err(ReplayError::InvalidTag(24))
     );
     let mut trailing = Reader::new(&[16, 0]);
     assert_eq!(Action::read(&mut trailing), Ok(Action::Surrender));

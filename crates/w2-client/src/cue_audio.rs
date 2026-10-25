@@ -557,6 +557,30 @@ impl CueAudio {
         Ok((sample, path, input))
     }
 
+    ///Each worm visit (41d5f7..41d663) releases its retained314/318 sound
+    ///once45bfc0 reports it finished. Until then a finished handled buffer
+    ///keeps one of the eight voices, and a full set makes every new sound
+    ///steal the same last slot, cutting off the one before it.
+    fn release_finished_actor_voices<B: AudioBackend>(
+        &mut self,
+        audio: &mut AudioService<B>,
+    ) -> Result<(), String> {
+        let mut index = 0;
+        while index < self.actors.len() {
+            let voice = &self.actors[index];
+            if voice.entity.is_none()
+                && !voice.looping
+                && self.original.finished(audio, voice.handle).string_err()?
+            {
+                let voice = self.actors.remove(index);
+                self.original.release(audio, voice.handle).string_err()?;
+            } else {
+                index += 1;
+            }
+        }
+        Ok(())
+    }
+
     /// Projected after a successful normal-match tick. A failed or retried
     /// tick cannot stop a voice; native handles never enter authoritative state.
     fn retain_effect_loops<B: AudioBackend>(

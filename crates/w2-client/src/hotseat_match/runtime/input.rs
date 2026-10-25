@@ -12,8 +12,13 @@ impl NormalHotseatRuntime {
         {
             return Err("Match input has a stale tick, owner or order.".to_owned());
         }
+        if matches!(command.input, GameInput::PointerAim(direction) if !(-1..=1).contains(&direction))
+        {
+            return Err("Pointer aim is up, down or released.".to_owned());
+        }
         if self.paused()
             && (matches!(command.input, GameInput::Press(control) if control != Control::Pause)
+                || matches!(command.input, GameInput::PointerAim(direction) if direction != 0)
                 || command.input == GameInput::ClassicFire(true))
         {
             return Err("The match is paused.".to_owned());

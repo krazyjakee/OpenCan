@@ -22,7 +22,7 @@ fn classic_codes_preserve_exact_framing_and_reject_unknown_gestures() {
     }
     assert!(Action::read(&mut Reader::new(&[21])).is_err());
     assert_eq!(
-        Action::read(&mut Reader::new(&[23])),
-        Err(ReplayError::InvalidTag(23))
+        Action::read(&mut Reader::new(&[24])),
+        Err(ReplayError::InvalidTag(24))
     );
 }

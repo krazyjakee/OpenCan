@@ -797,3 +797,91 @@ fn a_spent_rope_fires_again_once_selected() {
     }
     panic!("the re-selected rope never caught: {}", state(&runtime));
 }
+
+/// Two CPU teams of two worms with only the Shotgun (GAME weapon 9).
+fn cpu_shotgun_runtime(root: &str) -> NormalHotseatRuntime {
+    let source = OpenLandscape(NativeDirectory::open(root).unwrap());
+    let mut weapons = w2_assets::AssetSource::read(&source, "Weapons/Worms.wep")
+        .unwrap()
+        .bytes;
+    let shotgun_row = 8;
+    for row in (0..38).filter(|row| *row != shotgun_row) {
+        weapons[24 + row * 140..28 + row * 140].copy_from_slice(&0_u32.to_le_bytes());
+    }
+    let files = super::files();
+    let mut teams = files
+        .iter()
+        .find(|(path, _)| *path == "Teams/Local.st1")
+        .unwrap()
+        .1
+        .clone();
+    for team in 0..2 {
+        let cpu = team * w2_formats::team::TEAM_RECORD_BYTES + 0x180;
+        teams[cpu..cpu + 4].copy_from_slice(&3_i32.to_le_bytes());
+    }
+    let mut shell = Shell::default();
+    shell.enter(Destination::Play).unwrap();
+    shell.hotseat().unwrap();
+    shell
+        .import_teams(
+            crate::team_import::TeamImport::from_bytes(&teams).unwrap(),
+            [0, 1, -1, -1, -1, -1],
+        )
+        .unwrap();
+    shell
+        .import_options(SupportedMatchOptions::preview_rules(100).unwrap())
+        .unwrap();
+    shell.import_weapons(&weapons).unwrap();
+    shell.edit_seed("123").unwrap();
+    let setup = crate::network_lobby::NetworkSetup::from_host_with_terrain(
+        &shell,
+        None,
+        SupportedMatchOptions {
+            worms_per_team: [2, 2, 0, 0, 0, 0],
+            first_team: 0,
+            gravity_percent: 100,
+            fuse_seconds: 3,
+        },
+        &MatchResourceSelection {
+            landscape_path: "Data/land.dat".into(),
+            sprite_archive_path: "Data/Gfx/Gfx.dir".into(),
+        },
+        &source,
+        0,
+        None,
+    )
+    .unwrap();
+    NormalHotseatRuntime::new(setup.prepare_start(&source).unwrap()).unwrap()
+}
+
+/// The CPU cycles its worms while it plans. Coming back to the worm that
+/// already fired keeps that turn's first Shotgun shot spent, so the second
+/// shot ends the turn instead of the Shotgun firing until the timer runs out.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_cpu_shotgun_turn_ends_after_its_two_shots() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let mut runtime = cpu_shotgun_runtime(&root);
+    let mut finishing = false;
+    let mut shots = 0;
+    for _ in 0..6000 {
+        runtime.advance_test_ticks(1).unwrap();
+        let core = runtime.core();
+        if core.turn.active.is_some_and(|(team, _)| team != 1) {
+            assert_eq!(shots, 2, "the first CPU turn fired {shots} shots");
+            return;
+        }
+        let firing = core.turn.active.is_some_and(|active| {
+            core.controls.firearms[crate::hotseat_match::controls::physical_slot(active)].phase
+                == w2_sim::firearms::FirearmPhase::Finishing
+        });
+        if firing && !finishing {
+            shots += 1;
+        }
+        finishing = firing;
+    }
+    panic!(
+        "the first CPU turn never ended after {shots} shots: {}",
+        state(&runtime)
+    );
+}

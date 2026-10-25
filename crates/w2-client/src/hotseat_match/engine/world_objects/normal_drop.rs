@@ -138,15 +138,14 @@ pub(in crate::hotseat_match::engine) fn normal_turn_drop(
     settings: CrateDropSettings,
     team: u32,
     team_guard: i8,
-    override_owner: [u32; 2],
+    sudden_death: bool,
 ) -> Result<CrateDropOutcome, String> {
     let inputs = CrateDropContext {
         team,
         live_crates,
         accepted_counter: context.services.accepted_counter(),
         team_guard,
-        override_team: override_owner[0],
-        override_worm: override_owner[1],
+        sudden_death,
     };
     //Borrow only the drop cells. The enclosing world's constructor can still
     //update the SAME registry's live count during this synchronous call.

@@ -923,6 +923,7 @@ impl CommittedCueAudio {
         self.binding = Some(Arc::clone(&commit.binding));
         self.last_serial = Some(commit.serial);
         self.common_results.clear();
+        let released = self.cues.release_finished_actor_voices(audio);
         let mut results: Vec<_> = commit
             .emissions
             .iter()
@@ -1011,6 +1012,9 @@ impl CommittedCueAudio {
             })
             .filter_map(|result| result.transpose())
             .collect();
+        if let Err(error) = released {
+            results.push(Err(error));
+        }
         if let Some(active) = &commit.effect_loops
             && let Err(error) = self.cues.retain_effect_loops(audio, active)
         {
