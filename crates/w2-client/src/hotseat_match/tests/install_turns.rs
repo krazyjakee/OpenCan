@@ -885,3 +885,142 @@ fn a_cpu_shotgun_turn_ends_after_its_two_shots() {
         state(&runtime)
     );
 }
+
+/// The install, with exactly two worm placements `gap` pixels apart.
+struct Neighbours(NativeDirectory, i32);
+impl w2_assets::AssetSource for Neighbours {
+    fn read(&self, path: &str) -> Result<w2_assets::AssetData, w2_assets::AssetError> {
+        let mut data = self.0.read(path)?;
+        if path == "Data/land.dat" {
+            let count = u32::from_le_bytes(data.bytes[20..24].try_into().unwrap()) as usize;
+            let placements = [487_i32, 560, 487 + self.1, 560]
+                .iter()
+                .flat_map(|word| word.to_le_bytes())
+                .collect::<Vec<_>>();
+            data.bytes.splice(24..24 + count * 8, placements);
+            data.bytes[20..24].copy_from_slice(&2_u32.to_le_bytes());
+            let len = data.bytes.len() as u32;
+            data.bytes[4..8].copy_from_slice(&len.to_le_bytes());
+        }
+        Ok(data)
+    }
+}
+
+/// The match-ending kill opens its automatic replay. If the live match has
+/// stopped with an error meanwhile, the replay must close and show it rather
+/// than sit on "Preparing replay…" forever.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_replay_over_a_stopped_match_closes_with_its_error() {
+    use crate::action_replay::ActionReplayRuntime;
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = Neighbours(NativeDirectory::open(&root).unwrap(), -20);
+    let mut live = runtime_with(&source, SupportedMatchOptions::preview_rules(1).unwrap());
+    live.action_history
+        .configure(crate::action_replay::ReplaySettings {
+            enabled: true,
+            kills: 1,
+            damage: 50,
+        });
+    let mut replay = ActionReplayRuntime::new(live);
+    settle_turn_replay(&mut replay);
+    replay
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(13).unwrap()))
+        .unwrap();
+    replay.advance_test_ticks(5).unwrap();
+    replay.action(HotseatAction::BeginCharge).unwrap();
+    replay.advance_test_ticks(1).unwrap();
+    replay.action(HotseatAction::ReleaseFire).unwrap();
+    for _ in 0..2000 {
+        replay.advance_test_ticks(1).unwrap();
+        if replay.action_replay_status().unwrap().viewing {
+            break;
+        }
+    }
+    let status = replay.action_replay_status().unwrap();
+    assert!(
+        status.viewing && status.preparing,
+        "the final kill replay opened"
+    );
+    replay.inject_live_fault("synthetic live failure");
+    let ctx = w2_ui::Context::default();
+    let started = std::time::Instant::now();
+    while replay.action_replay_status().unwrap().viewing {
+        assert!(
+            started.elapsed().as_secs() < 10,
+            "the replay never closed: {:?}",
+            replay.action_replay_status().unwrap()
+        );
+        replay.logic(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let status = replay.action_replay_status().unwrap();
+    assert!(!status.preparing);
+    assert!(
+        status.message.contains("synthetic live failure"),
+        "{}",
+        status.message
+    );
+}
+
+fn settle_turn_replay(replay: &mut crate::action_replay::ActionReplayRuntime) {
+    for _ in 0..2000 {
+        replay.advance_test_ticks(1).unwrap();
+        if replay.live_core().turn.phase == TurnPhase::Active {
+            return;
+        }
+    }
+    panic!("no turn began");
+}
+
+/// The match-ending kill: the automatic replay of that shot prepares, plays,
+/// hands back, and the match then reaches its result.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn the_final_kill_replay_prepares_and_returns() {
+    use crate::action_replay::ActionReplayRuntime;
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = Neighbours(NativeDirectory::open(&root).unwrap(), -20);
+    let mut live = runtime_with(&source, SupportedMatchOptions::preview_rules(1).unwrap());
+    live.action_history
+        .configure(crate::action_replay::ReplaySettings {
+            enabled: true,
+            kills: 1,
+            damage: 50,
+        });
+    let mut replay = ActionReplayRuntime::new(live);
+    settle_turn_replay(&mut replay);
+    replay
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(13).unwrap()))
+        .unwrap();
+    replay.advance_test_ticks(5).unwrap();
+    replay.action(HotseatAction::BeginCharge).unwrap();
+    replay.advance_test_ticks(1).unwrap();
+    replay.action(HotseatAction::ReleaseFire).unwrap();
+    let ctx = w2_ui::Context::default();
+    let started = std::time::Instant::now();
+    let mut replays = 0;
+    while replay.result().is_none() {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "the match never finished: {:?}",
+            replay.action_replay_status().unwrap()
+        );
+        if replay.action_replay_status().unwrap().viewing {
+            replay.logic(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            if !replay.action_replay_status().unwrap().viewing {
+                replays += 1;
+            }
+        } else {
+            replay.advance_test_ticks(1).unwrap();
+        }
+    }
+    let status = replay.action_replay_status().unwrap();
+    assert!(replays >= 1, "no automatic replay of the final kill");
+    assert!(
+        !status.viewing && replay.live_fault().is_none(),
+        "{}",
+        status.message
+    );
+}

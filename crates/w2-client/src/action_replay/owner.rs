@@ -190,6 +190,14 @@ impl ActionReplayRuntime {
     pub(crate) fn live_core(&self) -> &crate::hotseat_match::MatchCore {
         self.live.core()
     }
+    #[cfg(test)]
+    pub(crate) fn live_fault(&self) -> Option<&str> {
+        self.live.fault()
+    }
+    #[cfg(test)]
+    pub(crate) fn inject_live_fault(&mut self, error: &str) {
+        self.live.inject_fault(error);
+    }
     fn status(&self) -> ReplayStatus {
         let view = self.viewing.as_ref();
         let source_error = self
@@ -286,6 +294,9 @@ impl ActionReplayRuntime {
     fn open_replay(&mut self, original_boundary: bool) -> Result<(), String> {
         if self.viewing.is_some() {
             return Err("Action replay is already open.".into());
+        }
+        if let Some(error) = self.live.fault() {
+            return Err(format!("The match stopped with an error: {error}"));
         }
         if original_boundary {
             if !self.live.can_leave_at_action_replay_boundary() {
@@ -386,18 +397,27 @@ impl ActionReplayRuntime {
 
     ///Shared return transaction after the existing host sample, allowing the
     ///same boundary to be exercised with an explicit zero elapsed interval.
-    fn finish_sampled(&mut self, message: String) -> Result<(), String> {
+    fn finish_sampled(&mut self, mut message: String) -> Result<(), String> {
         if self.viewing.is_some() {
             //One existing accepted Cancel abandons stale gestures on return;
             //it never synthesizes ReleaseFire or advances the frozen core.
             //Keep input suppression if a future admission change invalidates
             //the reserved return capacity, rather than resuming stale input.
             if let Err(error) = self.live.finish_action_replay(self.focused) {
-                if let Some(view) = &mut self.viewing {
-                    view.paused = true;
+                if self.live.fault().is_none() {
+                    if let Some(view) = &mut self.viewing {
+                        view.paused = true;
+                        view.preparing = false;
+                    }
+                    self.message = format!("Replay is stopped safely: {error}");
+                    return Err(error);
                 }
-                self.message = format!("Replay is stopped safely: {error}");
-                return Err(error);
+                //A live match that stopped with an error admits nothing,
+                //including this Cancel. Holding the replay open would loop
+                //on "Preparing replay…"; close it so the live owner shows
+                //its own error, and keep no further input.
+                self.live.abandon_action_replay();
+                message = format!("{message} The match stopped with an error: {error}");
             }
             //The same live presentation already owns every host visit. Never
             //overwrite its pending tokens/remainder with a playback snapshot.
@@ -450,6 +470,11 @@ impl ActionReplayRuntime {
             let Some(result) = job.poll() else {
                 return Ok(());
             };
+            //The job has delivered its only result; never poll its closed
+            //channel again (that read as "stopped unexpectedly" every frame).
+            if let Some(job) = view.preparation.take() {
+                self.retired_preparation = Some(job);
+            }
             let mut playback = result?;
             playback.runtime.copy_view_preferences(&self.live);
             self.live.action_replay_preparation_complete();
@@ -457,7 +482,6 @@ impl ActionReplayRuntime {
                 .runtime
                 .mirror_action_replay_presentation(self.live.action_replay_presentation());
             view.playback = PlaybackSlot(Some(playback));
-            view.preparation = None;
             view.preparing = false;
             view.debt = Duration::ZERO;
             return Ok(());
