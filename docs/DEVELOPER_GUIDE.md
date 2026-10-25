@@ -207,8 +207,8 @@ Every release archive contains exactly the client, the root `README.md` and
 `THIRD_PARTY_NOTICES.md`; the [release allowlist](RELEASE_ALLOWLIST.md) defines
 and enforces this. The in-game updater depends on the published names: it
 follows `releases/latest` to the newest `v<version>` tag, then downloads
-`worms2-<version>-<platform>.tar.gz` (Linux) or `.zip` (Windows, macOS) with
-its `.sha256` from that release, or `worms2-<version>-windows-x86_64.msi` for
+`opencan-<version>-<platform>.tar.gz` (Linux) or `.zip` (Windows, macOS) with
+its `.sha256` from that release, or `opencan-<version>-windows-x86_64.msi` for
 an MSI install. Keep those names if the packaging changes.
 Build one with the pipeline:
 

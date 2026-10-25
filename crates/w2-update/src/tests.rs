@@ -92,12 +92,12 @@ fn versions_parse_and_order() {
 #[test]
 fn checksums_name_their_file() {
     let hash = "3107faf8e75076b4d21ca2e5632690fe8864e3998f1237810ca913b9b7351951";
-    let good = format!("{hash}  worms2-0.1.3-linux-x86_64.tar.gz\n");
+    let good = format!("{hash}  opencan-0.1.3-linux-x86_64.tar.gz\n");
     assert_eq!(
-        parse_checksum(good.as_bytes(), "worms2-0.1.3-linux-x86_64.tar.gz").unwrap(),
+        parse_checksum(good.as_bytes(), "opencan-0.1.3-linux-x86_64.tar.gz").unwrap(),
         hash
     );
-    assert!(parse_checksum(good.as_bytes(), "worms2-0.1.3-windows-x86_64.zip").is_err());
+    assert!(parse_checksum(good.as_bytes(), "opencan-0.1.3-windows-x86_64.zip").is_err());
     assert!(parse_checksum(b"nonsense", "x").is_err());
 }
 
@@ -250,7 +250,7 @@ fn serve(routes: Vec<(String, u16, String, Vec<u8>)>) -> String {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn finds_downloads_and_checks_the_latest_release() {
     let archive = tar_gz(&[("w2-client", 0o755, b"new client")]);
-    let asset = "worms2-9.9.9-linux-x86_64.tar.gz";
+    let asset = "opencan-9.9.9-linux-x86_64.tar.gz";
     let download = format!("/o/r/releases/download/v9.9.9/{asset}");
     let checksum = format!("{}  {asset}\n", sha256_hex(&archive));
     let origin = serve(vec![
@@ -368,7 +368,7 @@ fn recognises_the_per_user_msi_folder() {
 #[test]
 fn downloads_and_checks_the_windows_installer() {
     let msi = b"pretend msi".to_vec();
-    let asset = "worms2-9.9.8-windows-x86_64.msi";
+    let asset = "opencan-9.9.8-windows-x86_64.msi";
     let download = format!("/o/r/releases/download/v9.9.8/{asset}");
     let checksum = format!("{}  {asset}\n", sha256_hex(&msi));
     let origin = serve(vec![

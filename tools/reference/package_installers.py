@@ -24,7 +24,9 @@ import release_inspect
 import release_policy
 
 FORMATS = {"deb": "linux", "rpm": "linux", "msi": "windows", "dmg": "macos"}
-PACKAGE = "worms2"
+PACKAGE = "opencan"
+# Releases up to 0.1.5 shipped the Linux packages under this name.
+FORMER_PACKAGE = "worms2"
 TITLE = "OpenCan"
 MAINTAINER = "Jake Cattrall <krazyjakee@gmail.com>"
 SUMMARY = "A modern port of Worms 2 (1997)"
@@ -195,7 +197,8 @@ def deb(stage, version, base, workspace, epoch):
     (control / "control").write_text(
         f"Package: {PACKAGE}\nVersion: {deb_version(version)}\n"
         f"Architecture: amd64\nMaintainer: {MAINTAINER}\nInstalled-Size: {size}\n"
-        f"Depends: {deb_depends(needed, floor)}\nSection: games\nPriority: optional\n"
+        f"Depends: {deb_depends(needed, floor)}\nConflicts: {FORMER_PACKAGE}\nReplaces: {FORMER_PACKAGE}\n"
+        f"Section: games\nPriority: optional\n"
         f"Description: {SUMMARY}\n{description}\n")
     (control / "md5sums").write_text("".join(
         f"{hashlib.md5(payload[name]).hexdigest()}  {name}\n" for name in sorted(payload)))
@@ -231,6 +234,7 @@ Summary: {SUMMARY}
 License: {RPM_LICENSE}
 BuildArch: x86_64
 AutoReqProv: no
+Obsoletes: {FORMER_PACKAGE} <= 0.1.5
 {requires}
 %description
 {DESCRIPTION}

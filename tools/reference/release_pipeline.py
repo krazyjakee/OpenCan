@@ -389,7 +389,7 @@ def check_release_version(version, root):
 def artifact_name(commit, platform, target=None, release_version=None):
     architecture = "aarch64" if target and target.startswith("aarch64-") else "x86_64"
     if release_version:
-        return f"worms2-{release_version}-{platform}-{architecture}"
+        return f"opencan-{release_version}-{platform}-{architecture}"
     return f"w2-client-{commit[:12]}-{platform}-{architecture}"
 
 
@@ -502,7 +502,7 @@ def main():
     parser.add_argument("--linux-sysroot", type=pathlib.Path,
                         help="verified linux_sysroot.py receipt directory for the final link")
     parser.add_argument("--release-version",
-                        help="name artifacts worms2-<version>-<platform>-<arch>; must be the workspace version")
+                        help="name artifacts opencan-<version>-<platform>-<arch>; must be the workspace version")
     args = parser.parse_args()
     try:
         if args.prebuild_dependencies:

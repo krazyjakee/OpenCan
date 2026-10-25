@@ -325,7 +325,7 @@ class EnvironmentTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Release version must be 1.2.3"):
                     release_pipeline.check_release_version(version, root)
         self.assertEqual(release_pipeline.artifact_name("b" * 40, "macos", "aarch64-apple-darwin", "1.2.3"),
-                         "worms2-1.2.3-macos-aarch64")
+                         "opencan-1.2.3-macos-aarch64")
         self.assertEqual(release_pipeline.artifact_name("b" * 40, "windows", "x86_64-pc-windows-gnu"),
                          "w2-client-bbbbbbbbbbbb-windows-x86_64")
 
