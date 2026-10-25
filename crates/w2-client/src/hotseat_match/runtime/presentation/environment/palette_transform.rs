@@ -186,7 +186,7 @@ impl PaletteCache {
             self.readback = std::sync::OnceLock::new();
         }
         if let Some(texture) = texture {
-            texture.set(self.image(size, base), w2_ui::TextureOptions::NEAREST);
+            texture.set(self.image(size, base), w2_ui::TextureOptions::SHARP);
         }
     }
 }

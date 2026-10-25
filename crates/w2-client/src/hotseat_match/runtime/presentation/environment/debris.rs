@@ -227,7 +227,7 @@ impl SceneDebris {
                     ],
                     &sprite.image.rgba,
                 ),
-                ui::TextureOptions::NEAREST,
+                ui::TextureOptions::SHARP,
             )
         });
         let rect = Rect::from_min_size(

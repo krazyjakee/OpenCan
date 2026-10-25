@@ -239,7 +239,7 @@ impl ScenePlain {
                 sprite
                     .palette_cache
                     .image(sprite.size.map(usize::from), &sprite.rgba),
-                ui::TextureOptions::NEAREST,
+                ui::TextureOptions::SHARP,
             )
         });
         let [width, height] = sprite.size.map(f32::from);

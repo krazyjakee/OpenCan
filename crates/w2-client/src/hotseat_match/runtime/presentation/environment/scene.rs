@@ -1164,7 +1164,7 @@ fn paint_gradient(painter: &Painter, frame: Frame, y: i32, gradient: &mut Gradie
             gradient
                 .palette_cache
                 .image([64, usize::from(gradient.height)], &gradient.rgba),
-            ui::TextureOptions::NEAREST,
+            ui::TextureOptions::SHARP,
         )
     });
     let block = 32.min(i32::from(gradient.height)).min(frame.size[1]);

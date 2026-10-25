@@ -169,7 +169,7 @@ fn paint_inner(
                         )
                         .into()
                     }),
-                ui::TextureOptions::NEAREST,
+                ui::TextureOptions::SHARP,
             )
         });
         let (left, right) = (
