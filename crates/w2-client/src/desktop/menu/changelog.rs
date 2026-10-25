@@ -12,6 +12,13 @@ const CHANGELOG: &str = r#"# Changelog
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## Unreleased
+
+- On first run the game asks whether you want Classic or Modern controls. Classic is the default, and Settings → Controls still switches.
+- Cheat words work in local matches outside missions: type `**`, the word and `**`, then press Backspace. Letters typed inside a word no longer pause, replay or move the worm.
+- The OpenCan logo no longer shows boxes between its letters on Windows.
+- Once a Kamikaze or Fire Punch starts, the crosshair disappears.
+
 ## 0.1.4 — 2026-10-23
 
 - Modern controls are the default: aim and fire with the mouse, pick worms with the wheel, and scroll at the window edges. Classic keeps the original keys.

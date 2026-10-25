@@ -173,7 +173,9 @@ impl DesktopShell {
             self.menu.greeted = true;
             self.menu.audio.say(&mut self.audio, audio::Line::Hello);
             kit.cue(Cue::Confirm);
-            self.menu.request(Request::Reset(Screen::Hub));
+            // First run asks for the controls before Home (onboarding.rs).
+            let next = self.menu_after_title();
+            self.menu.request(Request::Reset(next));
         }
     }
 }

@@ -26,6 +26,7 @@ mod hub;
 mod match_menu;
 pub(super) use match_menu::match_menu_wins;
 mod missions;
+mod onboarding;
 mod online;
 mod play;
 mod results;
@@ -52,6 +53,8 @@ pub(super) enum Screen {
     /// No game data yet: find the player's Worms 2 folder (welcome.rs).
     Welcome,
     Title,
+    /// Once, after the first title: Classic or Modern controls (onboarding.rs).
+    Onboarding,
     Hub,
     Play,
     Online,
@@ -68,7 +71,7 @@ pub(super) enum Screen {
 impl Screen {
     fn crumb(self) -> &'static str {
         match self {
-            Self::Welcome | Self::Title => "",
+            Self::Welcome | Self::Title | Self::Onboarding => "",
             Self::Hub => "Home",
             Self::Play => "Play",
             Self::Online => "Online",
@@ -83,7 +86,7 @@ impl Screen {
 
     fn depth(self) -> u8 {
         match self {
-            Self::Welcome | Self::Title | Self::Hub => 0,
+            Self::Welcome | Self::Title | Self::Onboarding | Self::Hub => 0,
             _ => 1,
         }
     }
@@ -93,6 +96,7 @@ impl Screen {
         match self {
             Self::Welcome => &[(Action::Confirm, "Select"), (Action::Back, "Quit")],
             Self::Title => &[(Action::Confirm, "Start")],
+            Self::Onboarding => &[(Action::Confirm, "Choose"), (Action::Back, "Skip")],
             Self::Hub => &[(Action::Confirm, "Select"), (Action::Back, "Quit")],
             Self::Play => &[
                 (Action::Confirm, "Select"),
@@ -223,8 +227,8 @@ pub(super) enum Request {
 
 impl Default for MenuUi {
     fn default() -> Self {
-        // OPENCAN_MENU_SCREEN=hub|missions|teams|workshop|settings opens that
-        // screen at launch (headless render checks).
+        // OPENCAN_MENU_SCREEN=hub|play|online|missions|teams|workshop|settings
+        // |onboarding opens that screen at launch (headless render checks).
         let start = std::env::var("OPENCAN_MENU_SCREEN").ok().and_then(|name| {
             Some(match name.as_str() {
                 "hub" => Screen::Hub,
@@ -234,6 +238,7 @@ impl Default for MenuUi {
                 "teams" => Screen::Teams,
                 "workshop" => Screen::Workshop,
                 "settings" => Screen::Settings,
+                "onboarding" => Screen::Onboarding,
                 _ => return None,
             })
         });
@@ -509,12 +514,13 @@ impl DesktopShell {
             let t = theme::ease_out(self.menu.entrance(span));
             let shift = (1.0 - t) * screen_rect.width() * if backwards { -0.04 } else { 0.06 };
             let area = content_rect(screen_rect, rem).translate(vec2(shift, 0.0));
-            if !matches!(screen, Screen::Welcome | Screen::Title) {
+            if !matches!(screen, Screen::Welcome | Screen::Title | Screen::Onboarding) {
                 self.menu_top_bar(&mut kit, screen_rect);
             }
             match screen {
                 Screen::Welcome => self.menu_welcome(&mut kit, screen_rect),
                 Screen::Title => self.menu_title(&mut kit, screen_rect),
+                Screen::Onboarding => self.menu_onboarding(&mut kit, screen_rect),
                 Screen::Hub => self.menu_hub(&mut kit, area),
                 Screen::Play => self.menu_play(&mut kit, area),
                 Screen::Online => self.menu_online(&mut kit, area),
@@ -529,7 +535,9 @@ impl DesktopShell {
                 self.menu_dialog(&mut kit, screen_rect, dialog);
             }
             // Back that nothing on the screen consumed.
-            if kit.nav.actions.back && !matches!(screen, Screen::Welcome | Screen::Title) {
+            if kit.nav.actions.back
+                && !matches!(screen, Screen::Welcome | Screen::Title | Screen::Onboarding)
+            {
                 kit.nav.actions.back = false;
                 if shell_screen == Some(screen) && self.menu.dialog.is_none() {
                     kit.cue(Cue::Back);

@@ -59,6 +59,11 @@ impl SettingsState {
     pub(super) fn updates_allowed(&self) -> bool {
         self.prefs.updates
     }
+
+    /// The first-run controls choice has been made.
+    pub(super) fn onboarded(&self) -> bool {
+        self.prefs.onboarded
+    }
 }
 
 /// Rows stacked down the panel's viewport, scrolled by the state's offset.
@@ -365,6 +370,12 @@ impl DesktopShell {
             Ok(()) => String::new(),
             Err(error) => format!("Applies for this run; not saved: {error}."),
         };
+    }
+
+    /// Note the first-run controls choice as made, so it is never asked again.
+    pub(super) fn finish_onboarding(&mut self) {
+        self.menu.settings.prefs.onboarded = true;
+        self.save_menu_prefs();
     }
 
     /// Switch between the modern menu and the original screens, and save it.

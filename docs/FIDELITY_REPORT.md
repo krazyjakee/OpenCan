@@ -123,6 +123,12 @@ Other deliberate differences:
   default. There is no mouse-following target cursor: the operating-system
   pointer is hidden over the battlefield and shown over panels, menus and
   replay controls, and a click chooses a map target.
+- **Cheat words.** The original reads typed cheat words only when the scheme
+  enables secret weapons, and accepts `**redblood**` online. The client
+  accepts all seven in every local match outside missions, whatever the
+  scheme, and none online. Letters typed as controls before a word's opening
+  `**` do not spoil it, and a word's letters do not reach the letter-bound
+  controls.
 - **Storage and music.** User data lives in a settings folder outside the game
   data, and music plays from `music/TrackNN.ogg` instead of CD audio.
 - **Networking.** ENet with an optional Noray relay replaces DirectPlay; the

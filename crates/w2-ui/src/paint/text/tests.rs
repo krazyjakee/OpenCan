@@ -219,3 +219,20 @@ fn rgba_upload_preserves_transparency() {
     assert_eq!(image.pixels[0].to_array(), [255, 100, 50, 0]);
     assert_eq!(image.pixels[1].a(), 128);
 }
+#[test]
+fn unmapped_space_lays_out_blank_at_its_typographic_width() {
+    let font_id = FontId::proportional(20.0);
+    let Some(font) = crate::font::font_for(&font_id, false) else {
+        return;
+    };
+    // DejaVu Sans and Arial have no ideographic space, so it stands in for
+    // the thin space Windows' display faces lack (#69).
+    if crate::font::glyph_for(&font_id, font, '\u{3000}').0 != 0 {
+        return;
+    }
+    let scaled = font.as_scaled(font_id.size);
+    let em = font.units_per_em().unwrap() * scaled.h_scale_factor();
+    let galley = Fonts.layout_no_wrap("\u{3000}".to_owned(), font_id, Color32::WHITE);
+    assert!((galley.size().x - em).abs() < 0.001);
+    assert!(!galley.ink_rect.is_positive());
+}

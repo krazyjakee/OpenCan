@@ -649,25 +649,28 @@ fn shape_text(job: LayoutJob) -> Galley {
         font_id.size = valid_font_size(font_id.size);
         let italic = format.is_some_and(|format| format.italics);
         let font = crate::font::font_for(&font_id, italic);
-        let (advance, ascent, glyph_id) =
-            if let Some(bitmap) = crate::font::bitmap_for(&font_id, italic) {
-                (bitmap.advance(character), bitmap.ascent(), GlyphId(0))
-            } else if let Some(font) = font {
-                let scaled = font.as_scaled(font_id.size);
-                let glyph_id = crate::font::glyph_for(&font_id, font, character);
-                let advance = if character == '\t' {
-                    scaled.h_advance(crate::font::glyph_for(&font_id, font, ' ')) * 4.0
-                } else {
-                    scaled.h_advance(glyph_id)
-                };
-                (advance, scaled.ascent(), glyph_id)
+        let (advance, ascent, glyph_id) = if let Some(bitmap) =
+            crate::font::bitmap_for(&font_id, italic)
+        {
+            (bitmap.advance(character), bitmap.ascent(), GlyphId(0))
+        } else if let Some(font) = font {
+            let scaled = font.as_scaled(font_id.size);
+            let glyph_id = crate::font::glyph_for(&font_id, font, character);
+            let advance = if character == '\t' {
+                scaled.h_advance(crate::font::glyph_for(&font_id, font, ' ')) * 4.0
+            } else if let Some(advance) = crate::font::unmapped_space(&font_id, font, character) {
+                advance
             } else {
-                (
-                    font_id.size * if character == '\t' { 2.4 } else { 0.6 },
-                    font_id.size * 0.8,
-                    GlyphId(0),
-                )
+                scaled.h_advance(glyph_id)
             };
+            (advance, scaled.ascent(), glyph_id)
+        } else {
+            (
+                font_id.size * if character == '\t' { 2.4 } else { 0.6 },
+                font_id.size * 0.8,
+                GlyphId(0),
+            )
+        };
         let leading = section
             .filter(|index| job.sections[*index].byte_range.start == byte)
             .map_or(0.0, |index| job.sections[index].leading_space.max(0.0));
@@ -791,6 +794,9 @@ fn text_ink_rect(glyphs: &[PlacedGlyph]) -> Rect {
             continue;
         }
         if let Some(font) = crate::font::font_for(&glyph.font_id, glyph.italic) {
+            if crate::font::unmapped_space(&glyph.font_id, font, glyph.character).is_some() {
+                continue;
+            }
             let id = crate::font::glyph_for(&glyph.font_id, font, glyph.character);
             if let Some(outline) = font.outline_glyph(
                 id.with_scale_and_position(glyph.font_id.size, point(glyph.pos.x, glyph.pos.y)),
