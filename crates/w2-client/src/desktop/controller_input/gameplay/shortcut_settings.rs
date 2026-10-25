@@ -103,7 +103,7 @@ impl GameplayInput {
 
     pub(super) fn shortcut_settings_ui(&mut self, ui: &mut ui::Ui) {
         ui.collapsing("Classic shortcuts", |ui| {
-            for shortcut in Shortcut::ALL {
+            for shortcut in Shortcut::ALL.into_iter().filter(|s| s.remappable()) {
                 let index = shortcut as usize;
                 ui.push_id(("classic-shortcut", index), |ui| {
                     ui.label(shortcut.label());

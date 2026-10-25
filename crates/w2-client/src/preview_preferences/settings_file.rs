@@ -145,7 +145,7 @@ pub(crate) struct TextRecord {
     pub file_name: &'static str,
     pub magic: &'static str,
     pub max_bytes: usize,
-    /// Capitalised message subject, such as `Video-detail`.
+    /// Capitalised message subject, such as `Display`.
     pub label: &'static str,
     /// `preferences` or `settings`.
     pub noun: &'static str,

@@ -761,12 +761,8 @@ impl HotseatRuntime for ActionReplayRuntime {
     }
     fn classic_view(&mut self, shortcut: crate::desktop::Shortcut) -> Result<(), String> {
         if shortcut == crate::desktop::Shortcut::CycleDetail {
-            //The original detail word is shared by live and replay drawing.
-            if let Some(view) = &mut self.viewing {
-                //A minimal-visual replay has no level; the live owner still answers.
-                let _ = view.playback.runtime.classic_view(shortcut);
-            }
-            return self.live.classic_view(shortcut);
+            //Detail is fixed at the maximum for live and replay drawing alike.
+            return Ok(());
         }
         if let Some(view) = &mut self.viewing {
             if view.preparing || !self.live.action_replay_scene_exposed() {

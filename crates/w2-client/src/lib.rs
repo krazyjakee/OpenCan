@@ -37,7 +37,6 @@ pub mod resource_identity;
 pub mod round_series;
 mod scene_atlas;
 mod scene_batch;
-mod scene_detail;
 pub mod scene_placement;
 pub mod scheme_library;
 pub mod scheme_support;

@@ -303,7 +303,8 @@ impl HotseatRuntime for NormalHotseatRuntime {
             crate::desktop::Shortcut::CenterWorm => {
                 self.presentation.center_on_active_worm(&self.core)
             }
-            crate::desktop::Shortcut::CycleDetail => self.presentation.cycle_scene_detail(),
+            // Detail is fixed at the maximum; a saved or replayed press is inert.
+            crate::desktop::Shortcut::CycleDetail => Ok(()),
             _ => Err("This is not a match camera command.".into()),
         }
     }

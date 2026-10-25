@@ -515,21 +515,6 @@ impl EnvironmentScene {
         }
     }
 
-    ///444642 increments shared8fb8 and resets any value outside0..=5 to0.
-    ///It changes rendering only; minimal visuals have no original value to
-    ///advance, so they stay unchanged instead of inventing one.
-    pub(in crate::hotseat_match) fn cycle_detail(&mut self) -> Result<(), String> {
-        let detail = self
-            .detail
-            .as_mut()
-            .ok_or("Minimal visuals have no original detail level to cycle.")?;
-        *detail = match *detail + 1 {
-            next @ 0..=5 => next,
-            _ => 0,
-        };
-        Ok(())
-    }
-
     pub(in crate::hotseat_match) fn exceeds_texture_limit(&self, side: usize) -> bool {
         self.detail.is_some_and(|detail| {
             (detail >= 3
@@ -1147,13 +1132,6 @@ impl EnvironmentScene {
                 }
             })
         })
-    }
-
-    pub(in crate::hotseat_match) fn apply_video_detail(
-        &mut self,
-        choice: crate::scene_detail::Selection,
-    ) {
-        self.detail = Some(i32::from(choice.detail()));
     }
 }
 

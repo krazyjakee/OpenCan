@@ -188,7 +188,7 @@ impl DesktopShell {
             self.binding_row(kit, rows, Target::Control(control), control_label(control));
         }
         rows.kicker(kit, "Classic shortcuts");
-        for shortcut in Shortcut::ALL {
+        for shortcut in Shortcut::ALL.into_iter().filter(|s| s.remappable()) {
             let label = shortcut.label();
             self.binding_row(kit, rows, Target::Shortcut(shortcut), &label);
         }

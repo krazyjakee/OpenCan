@@ -16,7 +16,6 @@ mod navigation;
 mod settings;
 pub(super) use settings::MusicEdit;
 pub(super) use settings::video::display::DisplayStore;
-pub(super) use settings::video::store::VideoDetailStore;
 pub(in crate::desktop) mod setup;
 
 pub(in crate::desktop) const MENU_SIZE: ui::Vec2 = ui::vec2(636.0, 431.0);

@@ -1,4 +1,4 @@
-use super::{Binding, Bindings};
+use super::Bindings;
 use crate::StringErr;
 use crate::preview_preferences::settings_file::{exists, read_bounded, replace_file};
 use std::fs::{self, File};
@@ -207,14 +207,9 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Bindings, String> {
             };
         }
     }
-    if version == 3 && bindings.classic {
-        //Initialize only the new classic choice, and only when Insert is not
-        //already owned by a retained control or shortcut remap.
-        let insert = Binding::Key(Key::Insert);
-        if !bindings.keys.contains(&Key::Insert) && bindings.shortcut(insert).is_none() {
-            bindings.shortcuts.keys[super::Shortcut::CycleDetail as usize] = Some(Key::Insert);
-        }
-    }
+    //Detail is fixed at the maximum: release whatever the retired detail
+    //shortcut still held, so the input is free for another shortcut.
+    bindings.shortcuts.unbind_all(super::Shortcut::CycleDetail);
     if lines.next() != Some("") || lines.next().is_some() {
         return Err("Saved controls have trailing or missing data.".to_owned());
     }

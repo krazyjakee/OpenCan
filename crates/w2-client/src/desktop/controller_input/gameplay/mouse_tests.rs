@@ -313,3 +313,31 @@ fn modern_w_and_s_climb_the_rope() {
         [GameInput::Press(Control::Backflip)]
     );
 }
+
+#[test]
+fn the_retired_detail_shortcut_is_never_bound_and_frees_a_saved_insert() {
+    let classic = Bindings::classic();
+    assert_eq!(classic.shortcuts.bindings(Shortcut::CycleDetail).count(), 0);
+    assert!(!Shortcut::CycleDetail.remappable());
+    // An older classic record still binds Insert to the retired shortcut.
+    let text = String::from_utf8(store::encode(&classic)).unwrap();
+    let (rest, last) = text.trim_end().rsplit_once('\n').unwrap();
+    assert_eq!(
+        last, "None,None,None",
+        "CycleDetail is the last shortcut line"
+    );
+    let old = format!("{rest}\nInsert,None,None\n");
+    let mut loaded = store::decode(old.as_bytes()).unwrap();
+    assert_eq!(loaded, classic);
+    assert_eq!(
+        loaded
+            .shortcuts
+            .bind(Shortcut::CycleDetail, Binding::Key(ui::Key::Insert)),
+        Err("Visual detail is fixed at the maximum.")
+    );
+    // Insert is free for another shortcut.
+    loaded
+        .shortcuts
+        .bind(Shortcut::CenterWorm, Binding::Key(ui::Key::Insert))
+        .unwrap();
+}
