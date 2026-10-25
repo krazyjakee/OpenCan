@@ -362,8 +362,8 @@ During a match, **Replay this action (R)** replays the last action, and
 **Review completed action** shows earlier actions, also from Results
 (**Full report → Rounds → Watch last action** in the modern menu). Pause or
 play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
-with Escape or **Return to live match**. Replays mute sound effects but not
-music, and never change the match.
+with Escape or **Return to live match**. Replays play the action's sound
+effects and speech, except while fast-forwarding, and never change the match.
 
 Replays are kept in memory only; there is no replay file to save or load.
 

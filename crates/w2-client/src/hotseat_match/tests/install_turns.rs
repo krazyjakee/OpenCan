@@ -419,6 +419,65 @@ fn action_replay_preparation_after_long_turns() {
     );
 }
 
+/// A viewed action replay plays the clip's own cues while the live match is
+/// frozen, then hands audio back to the live match.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn action_replay_plays_its_own_sound() {
+    use crate::action_replay::{ActionReplayRuntime, ReplayCommand};
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let mut live = runtime(&root);
+    live.network_bind_source(std::sync::Arc::new(NativeDirectory::open(&root).unwrap()))
+        .unwrap();
+    let mut replay = ActionReplayRuntime::new(live);
+    let sounds = |replay: &mut ActionReplayRuntime| {
+        let mut sounds = 0;
+        replay.drain_audio(&mut |commit| sounds += commit.caption_events().count());
+        sounds
+    };
+    while replay.live_core().turn.phase != TurnPhase::Active {
+        replay.advance_test_ticks(1).unwrap();
+    }
+    replay
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(1).unwrap()))
+        .unwrap();
+    replay.advance_test_ticks(5).unwrap();
+    replay.action(HotseatAction::BeginCharge).unwrap();
+    replay.advance_test_ticks(10).unwrap();
+    replay.action(HotseatAction::ReleaseFire).unwrap();
+    for _ in 0..3000 {
+        replay.advance_test_ticks(1).unwrap();
+        if replay.action_replay_status().unwrap().available {
+            break;
+        }
+    }
+    assert!(replay.action_replay_status().unwrap().available);
+    assert_ne!(sounds(&mut replay), 0, "the live shot was heard");
+    let ctx = w2_ui::Context::default();
+    let opened = std::time::Instant::now();
+    replay.action_replay_command(ReplayCommand::View).unwrap();
+    let mut heard = 0;
+    while replay.action_replay_status().unwrap().viewing {
+        assert!(
+            opened.elapsed().as_secs() < 120,
+            "the replay never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        replay.logic(&ctx);
+        if replay.action_replay_status().unwrap().viewing {
+            assert_eq!(replay.audio_paused(), Some(false), "replay cues are held");
+        }
+        heard += sounds(&mut replay);
+    }
+    assert_ne!(
+        heard,
+        0,
+        "{}",
+        replay.action_replay_status().unwrap().message
+    );
+    assert_eq!(replay.audio_paused(), Some(false));
+}
+
 /// The worm that just played gets its name/health label back during the
 /// next team's turn, however its own turn ended.
 #[test]

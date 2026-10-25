@@ -188,6 +188,12 @@ impl NormalHotseatRuntime {
     pub(crate) fn discard_action_replay_audio(&mut self) {
         self.audio_commits.clear();
     }
+    ///Playback publishes through a copy of the live producer: the same
+    ///session, source and roster banks, so its cues reach the same owner.
+    pub(crate) fn adopt_action_replay_audio(&mut self, live: &Self) {
+        self.audio_projection = live.audio_projection.clone();
+        self.audio_commits.clear();
+    }
     ///Leave replay presentation without the Cancel a stopped match refuses.
     pub(crate) fn abandon_action_replay(&mut self) {
         self.reset_action_replay_clock();

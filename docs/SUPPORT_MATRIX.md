@@ -68,8 +68,7 @@ refuses to compile for any target other than desktop Linux, Windows and macOS.
   the original commands and language filter, and keeps the original 70-byte
   Windows-1252 message limit. Host loss ends the session; there is no host
   migration.
-- **Replays.** There is no replay file to save or load. Action review is
-  muted, so the original replay crowd is not heard.
+- **Replays.** There is no replay file to save or load.
 - **Rules.** Where the printed manual and the original executable disagree,
   the client follows the executable. The
   [fidelity report](FIDELITY_REPORT.md#accepted-differences) lists these

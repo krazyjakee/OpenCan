@@ -97,8 +97,8 @@ pub(crate) fn capture_origin(
     Ok(Arc::new(start.clone()))
 }
 
-/// Original replay reload1/4 gates gameplay at normal/quarter rate. Audio is
-/// explicitly muted by this owner, so no device rate or live clock is changed.
+/// Original replay reload1/4 gates gameplay at normal/quarter rate. Replay
+/// cues play at their own rate, so no device rate or live clock is changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReplaySpeed {
     #[default]
@@ -351,6 +351,7 @@ impl ActionReplayRuntime {
                 .runtime
                 .mirror_action_replay_presentation(self.live.action_replay_presentation());
             playback.runtime.copy_view_preferences(&self.live);
+            playback.runtime.adopt_action_replay_audio(&self.live);
         }
         self.live.action_history.take_automatic_request();
         self.viewing = Some(Viewing {
@@ -368,10 +369,10 @@ impl ActionReplayRuntime {
         self.live.discard_action_replay_audio();
         self.live.reset_action_replay_clock();
         self.message = self.live.action_history.last_completed_metrics.map_or_else(
-            || "Action replay · muted · live match frozen".into(),
+            || "Action replay · live match frozen".into(),
             |metrics| {
                 format!(
-                    "Action replay · {} damage · {} kills · muted · live match frozen",
+                    "Action replay · {} damage · {} kills · live match frozen",
                     metrics.damage, metrics.kills
                 )
             },
@@ -477,6 +478,7 @@ impl ActionReplayRuntime {
             }
             let mut playback = result?;
             playback.runtime.copy_view_preferences(&self.live);
+            playback.runtime.adopt_action_replay_audio(&self.live);
             self.live.action_replay_preparation_complete();
             playback
                 .runtime
@@ -521,6 +523,11 @@ impl ActionReplayRuntime {
         #[cfg(not(test))]
         let wall_budget = Duration::from_millis(3);
         let advanced = view.playback.pump_timed(budget, until, wall_budget)?;
+        //Seeking to the clip start and fast-forward are silent; normal and
+        //quarter-speed playback keep every committed cue.
+        if view.preparing || view.fast_forward || view.held_fast_forward {
+            view.playback.runtime.discard_action_replay_audio();
+        }
         //Viewed423 changes root118; only live20ms host tokens ramp root114.
         self.live
             .adopt_replay_crowd_target(view.playback.runtime.replay_crowd_target());
@@ -578,9 +585,13 @@ impl HotseatRuntime for ActionReplayRuntime {
     fn activated(&mut self, session: SessionId) {
         self.live.activated(session);
     }
+    //While viewing, only the playback's cues are heard; the desktop gives
+    //each side a fresh cue owner as the replay opens and closes.
     fn drain_audio(&mut self, present: &mut dyn FnMut(&MovementAudioCommit)) {
-        if self.viewing.is_none() {
-            self.live.drain_audio(present);
+        match &mut self.viewing {
+            None => self.live.drain_audio(present),
+            Some(view) if view.playback.ready() => view.playback.runtime.drain_audio(present),
+            Some(_) => {}
         }
     }
     fn drain_descriptions(
@@ -601,10 +612,9 @@ impl HotseatRuntime for ActionReplayRuntime {
     }
 
     fn audio_paused(&self) -> Option<bool> {
-        if self.viewing.is_some() {
-            Some(true)
-        } else {
-            self.live.audio_paused()
+        match &self.viewing {
+            Some(view) => Some(view.paused || !self.focused),
+            None => self.live.audio_paused(),
         }
     }
     fn configure_music(&mut self, playlist: crate::cue_audio::music::SourceMusicPlaylist) {

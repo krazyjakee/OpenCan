@@ -126,8 +126,8 @@ pub trait HotseatRuntime {
     /// Drain every accepted tick before another logic call can overwrite its log.
     /// PreparedAudioProducer constructs these immutable source-bound snapshots.
     fn drain_audio(&mut self, _present: &mut dyn FnMut(&MovementAudioCommit)) {}
-    /// Successful live observations remain available while review mutes and
-    /// discards audio. This callback never advances the live or replay owner.
+    /// Successful live observations remain available while a replay plays its
+    /// own audio. This callback never advances the live or replay owner.
     fn drain_descriptions(
         &mut self,
         _present: &mut dyn FnMut(&crate::cue_audio::producer::MatchDescriptionCommit),
