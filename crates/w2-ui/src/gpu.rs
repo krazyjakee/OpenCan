@@ -744,7 +744,7 @@ fn image_bind_group(
     options: TextureOptions,
 ) -> wgpu::BindGroup {
     let filter = |filter| match filter {
-        // Sharp reads texels directly; its sampler is never consulted.
+        // Sharp fetches whole texels through a nearest sampler (for wrapping).
         TextureFilter::Nearest | TextureFilter::Sharp => wgpu::FilterMode::Nearest,
         TextureFilter::Linear => wgpu::FilterMode::Linear,
     };

@@ -38,8 +38,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return to_target(textureSample(image, image_sampler, input.uv) * input.color);
 }
 
-fn premultiplied_texel(position: vec2<i32>, last: vec2<i32>) -> vec4<f32> {
-    let texel = textureLoad(image, clamp(position, vec2<i32>(0), last), 0);
+// One whole texel through the (nearest) sampler, so its wrap mode applies.
+fn premultiplied_texel(position: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let texel = textureSampleLevel(image, image_sampler, (position + 0.5) / size, 0.0);
     return vec4<f32>(texel.rgb * texel.a, texel.a);
 }
 
@@ -48,24 +49,22 @@ fn premultiplied_texel(position: vec2<i32>, last: vec2<i32>) -> vec4<f32> {
 // Blending is premultiplied so transparent (often black) texels add no fringe.
 @fragment
 fn fragment_sharp(input: VertexOutput) -> @location(0) vec4<f32> {
-    let size = textureDimensions(image);
-    let texel = input.uv * vec2<f32>(size);
+    let size = vec2<f32>(textureDimensions(image));
+    let texel = input.uv * size;
     let footprint = max(fwidth(texel), vec2<f32>(1e-6));
     let seam = floor(texel + 0.5);
     let offset = clamp((texel - seam) / footprint, vec2<f32>(-0.5), vec2<f32>(0.5));
     let centre = seam + offset - 0.5;
-    let base = floor(centre);
-    let weight = centre - base;
-    let origin = vec2<i32>(base);
-    let last = vec2<i32>(size) - 1;
+    let origin = floor(centre);
+    let weight = centre - origin;
     let top = mix(
-        premultiplied_texel(origin, last),
-        premultiplied_texel(origin + vec2<i32>(1, 0), last),
+        premultiplied_texel(origin, size),
+        premultiplied_texel(origin + vec2<f32>(1.0, 0.0), size),
         weight.x,
     );
     let bottom = mix(
-        premultiplied_texel(origin + vec2<i32>(0, 1), last),
-        premultiplied_texel(origin + vec2<i32>(1, 1), last),
+        premultiplied_texel(origin + vec2<f32>(0.0, 1.0), size),
+        premultiplied_texel(origin + vec2<f32>(1.0, 1.0), size),
         weight.x,
     );
     let blended = mix(top, bottom, weight.y);

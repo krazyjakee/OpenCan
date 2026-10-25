@@ -609,6 +609,7 @@ impl DesktopShell {
         // Set again below only if the modern menu draws this frame.
         self.menu.last_screen = None;
         self.video_detail.publish(ui.ctx());
+        self.shell.set_video_setting(self.video_detail.detail());
         self.display_preferences.publish(ui.ctx());
         self.publish_comfort(ui.ctx());
         self.maintain_audio_once(ui.ctx());

@@ -208,6 +208,27 @@ fn batches_share_meshes_and_snap_to_the_scale() {
 }
 
 #[test]
+fn drifting_layers_snap_to_physical_pixels_and_anchored_ones_to_logical() {
+    let ctx = ui::Context::default();
+    let tex = Tex::sheet(&ctx, "t", &sheet(4, 10, 10, 0));
+    let a = sheet(4, 10, 10, 0);
+    // Two points per logical pixel at two pixels per point: a quarter-pixel grid.
+    let mut batch = draw::Batch::new(ui::pos2(0.0, 0.0), 2.0).on_physical_grid(2.0);
+    assert_eq!(batch.glide(20.4), 20.5);
+    assert_eq!(batch.glide(20.1), 20.0);
+    batch.gliding_sprite(&a, &tex, 1, (20.4, 30.6), ui::Color32::WHITE);
+    batch.sprite(&a, &tex, 1, (20.4, 30.6), false, ui::Color32::WHITE);
+    let meshes = batch.into_meshes();
+    let quads = &meshes[0].vertices;
+    // Anchor (5, 5): drifting top-left (15.5, 25.5), anchored (15, 26), doubled.
+    assert_eq!(quads[0].pos, ui::pos2(31.0, 51.0));
+    assert_eq!(quads[4].pos, ui::pos2(30.0, 52.0));
+    // Without a physical grid, gliding is the original logical rounding.
+    let batch = draw::Batch::new(ui::pos2(0.0, 0.0), 2.0);
+    assert_eq!(batch.glide(20.4), 20.0);
+}
+
+#[test]
 fn themes_load_in_the_background_and_cross_fade() {
     let Ok(root) = std::env::var("W2_MENU_ART_ROOT") else {
         return;

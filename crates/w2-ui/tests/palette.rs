@@ -493,6 +493,19 @@ fn render_stretched(
     backdrop: Option<ui::Color32>,
     target: [u32; 2],
 ) -> Vec<[u8; 4]> {
+    render_tiled(state, source, source_size, options, backdrop, target, 1.0)
+}
+
+/// As `render_stretched`, with the image repeated `tiles` times across.
+fn render_tiled(
+    state: &gpu::RenderState,
+    source: &[[u8; 4]],
+    source_size: [usize; 2],
+    options: ui::TextureOptions,
+    backdrop: Option<ui::Color32>,
+    target: [u32; 2],
+    tiles: f32,
+) -> Vec<[u8; 4]> {
     let context = ui::Context::default();
     context.set_pixels_per_point(1.0);
     let bytes: Vec<_> = source.iter().flatten().copied().collect();
@@ -517,7 +530,7 @@ fn render_stretched(
             ui.painter().image(
                 texture.id(),
                 rect,
-                ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
+                ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(tiles, 1.0)),
                 ui::Color32::WHITE,
             );
         },
@@ -605,4 +618,23 @@ fn sharp_sampling_keeps_fractional_texels_equal_width_without_transparent_fringe
         [10, 1],
     );
     assert!(row.iter().all(|pixel| *pixel == WHITE), "{row:?}");
+}
+
+#[test]
+#[ignore = "requires an actual offscreen wgpu adapter"]
+fn sharp_sampling_honours_repeat_wrapping() {
+    let state = render_state();
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    let repeat = ui::TextureOptions {
+        wrap_mode: ui::TextureWrapMode::Repeat,
+        ..ui::TextureOptions::SHARP
+    };
+    // Two texels tiled twice at 3x: clamping would smear the last green.
+    let row = render_tiled(&state, &[RED, GREEN], [2, 1], repeat, None, [12, 1], 2.0);
+    let expected: Vec<_> = [RED, GREEN, RED, GREEN]
+        .iter()
+        .flat_map(|colour| [*colour; 3])
+        .collect();
+    assert_eq!(row, expected);
 }

@@ -3,7 +3,7 @@
 //! debris, drawn at the game's own pixel scale (`prototypes/menu/js/diorama.js`).
 //!
 //! Art is decoded from the data folder on a background thread
-//! (`menu_art::sprites`), uploaded once as nearest-sampled textures, and the
+//! (`menu_art::sprites`), uploaded once as sharp-sampled textures, and the
 //! island is a CPU image re-uploaded only when an explosion bites into it.
 
 mod draw;
@@ -58,7 +58,7 @@ impl Tex {
     }
 
     fn sheet(ctx: &ui::Context, name: &str, sheet: &Sheet) -> Self {
-        Self::upload(ctx, name, &sheet.atlas, TextureOptions::NEAREST)
+        Self::upload(ctx, name, &sheet.atlas, TextureOptions::SHARP)
     }
 }
 
@@ -97,13 +97,13 @@ impl ThemeTextures {
             |name: &str, sheet: &Option<Sheet>| sheet.as_ref().map(|s| Tex::sheet(ctx, name, s));
         let repeat = TextureOptions {
             wrap_mode: ui::TextureWrapMode::Repeat,
-            ..TextureOptions::NEAREST
+            ..TextureOptions::SHARP
         };
         Self {
             sky: art
                 .sky
                 .as_ref()
-                .map(|i| Tex::upload(ctx, "diorama sky", i, TextureOptions::NEAREST)),
+                .map(|i| Tex::upload(ctx, "diorama sky", i, TextureOptions::SHARP)),
             back: sheet("diorama background", &art.back),
             debris: sheet("diorama debris", &art.debris),
             waves: sheet("diorama waves", &art.waves),
@@ -480,10 +480,10 @@ impl Diorama {
             let image =
                 ui::ColorImage::from_rgba_unmultiplied([land.width, land.height], &land.pixels);
             match &mut stage.island {
-                Some(island) => island.handle.set(image, TextureOptions::NEAREST),
+                Some(island) => island.handle.set(image, TextureOptions::SHARP),
                 None => {
                     stage.island = Some(Tex {
-                        handle: ctx.load_texture("diorama island", image, TextureOptions::NEAREST),
+                        handle: ctx.load_texture("diorama island", image, TextureOptions::SHARP),
                         size: (land.width as f32, land.height as f32),
                     })
                 }
@@ -493,7 +493,7 @@ impl Diorama {
         let Some(island) = &stage.island else {
             return;
         };
-        let mut batch = draw::Batch::new(rect.min, scale);
+        let mut batch = draw::Batch::new(rect.min, scale).on_physical_grid(ctx.pixels_per_point());
         draw::draw(
             &mut batch,
             &draw::Frame {

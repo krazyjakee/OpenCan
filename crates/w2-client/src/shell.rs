@@ -144,6 +144,8 @@ pub struct Shell {
     option_projection: Option<RetainedOptionProjection>,
     retained_friction_byte: u8,
     imported_scene_detail: Option<u8>,
+    /// The saved Video detail, standing in for the original VideoSetting.
+    video_setting: u8,
     existing_inventories: [[u8; 49]; 6],
     friction_source: FrictionSource,
     teams: Option<TeamImport>,
@@ -166,6 +168,7 @@ impl Default for Shell {
             option_projection: None,
             retained_friction_byte: 96,
             imported_scene_detail: None,
+            video_setting: 3,
             existing_inventories: [[0; 49]; 6],
             friction_source: FrictionSource::FrontendInitialization,
             teams: None,
@@ -194,6 +197,7 @@ impl Shell {
             && self.retained_friction_byte == other.retained_friction_byte
             && self.friction_source == other.friction_source
             && self.imported_scene_detail == other.imported_scene_detail
+            && self.video_setting == other.video_setting
             && self.existing_inventories == other.existing_inventories
     }
 
@@ -208,10 +212,16 @@ impl Shell {
     ///42bb04 calls4deea6("Worms2", "VideoSetting",3); the captured getter
     ///and exact import cells bind RegQueryValueExA/GetPrivateProfileIntA.
     ///Their missing-setting fallback reaches the caller's AL store unchanged.
-    ///The Rust profile has no separate original VideoSetting override: an
-    ///applied checked GAME takes precedence, with no clamping or OPT alias.
+    ///The saved Video detail is that VideoSetting (3 when never saved), so
+    ///debris advances at the same detail it is drawn at. An applied checked
+    ///GAME still takes precedence, with no clamping or OPT alias.
     pub(crate) fn scene_detail_byte(&self) -> u8 {
-        self.imported_scene_detail_byte().unwrap_or(3)
+        self.imported_scene_detail_byte()
+            .unwrap_or(self.video_setting)
+    }
+
+    pub(crate) fn set_video_setting(&mut self, detail: u8) {
+        self.video_setting = detail;
     }
 
     pub fn imported_options(&self) -> Option<&ImportedOptions> {

@@ -96,7 +96,6 @@ pub enum TextureFilter {
     /// Pixel art: nearest inside each source texel, with a one-output-pixel
     /// premultiplied blend across texel seams. Identical to nearest at whole
     /// magnifications; fractional ones keep every texel the same width.
-    /// Edges always clamp; the wrap mode is not consulted.
     Sharp,
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
