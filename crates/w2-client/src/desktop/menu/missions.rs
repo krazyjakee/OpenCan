@@ -90,19 +90,26 @@ fn worms(count: i32) -> String {
     }
 }
 
-/// The briefing's stat rows from a mission descriptor.
-fn briefing_rows(values: Option<&[i32; 16]>) -> [(&'static str, String); 4] {
+/// The briefing's stat rows from a mission descriptor. An Artillery mission
+/// (descriptor word 4) adds a row: its worms cannot walk or jump at all.
+fn briefing_rows(values: Option<&[i32; 16]>) -> Vec<(&'static str, String)> {
     match values {
-        Some(v) => [
-            ("Turn time", format!("{} s", v[1])),
-            ("Round time", format!("{} min", v[0])),
-            ("Your team", format!("{} · {} energy", worms(v[6]), v[8])),
-            (
-                "Computer team",
-                format!("{} · {} energy", worms(v[7]), v[9]),
-            ),
-        ],
-        None => [
+        Some(v) => {
+            let mut rows = vec![
+                ("Turn time", format!("{} s", v[1])),
+                ("Round time", format!("{} min", v[0])),
+                ("Your team", format!("{} · {} energy", worms(v[6]), v[8])),
+                (
+                    "Computer team",
+                    format!("{} · {} energy", worms(v[7]), v[9]),
+                ),
+            ];
+            if v[4] != 0 {
+                rows.push(("Movement", "Artillery · worms can't walk".to_owned()));
+            }
+            rows
+        }
+        None => vec![
             ("Turn time", "—".to_owned()),
             ("Round time", "—".to_owned()),
             ("Your team", "—".to_owned()),
@@ -594,7 +601,16 @@ impl DesktopShell {
                 inner_width,
             )
         });
-        let rows_height = 4.0 * 1.55 * rem;
+        // Stats from the mission's own descriptor.
+        let values = self
+            .menu
+            .missions
+            .descriptors
+            .as_ref()
+            .and_then(|(_, list)| list.get(usize::from(selected) - 1))
+            .and_then(Option::as_ref);
+        let rows = briefing_rows(values);
+        let rows_height = rows.len() as f32 * 1.55 * rem;
         let height = 2.0 * pad.y
             + 1.1 * rem
             + gap
@@ -691,15 +707,7 @@ impl DesktopShell {
         theme::stroke_outline(&painter, &outline, 3.0, theme::INK_SOFT);
         y += art_height + gap;
 
-        // Stats from the mission's own descriptor.
-        let values = self
-            .menu
-            .missions
-            .descriptors
-            .as_ref()
-            .and_then(|(_, list)| list.get(usize::from(selected) - 1))
-            .and_then(Option::as_ref);
-        for (label, value) in briefing_rows(values) {
+        for (label, value) in rows {
             let row = Rect::from_min_size(pos2(inner.left(), y), vec2(inner_width, 1.25 * rem));
             theme::text_in(
                 &painter,
@@ -856,6 +864,13 @@ mod tests {
         assert_eq!(rows[1].1, "15 min");
         assert_eq!(rows[2].1, "8 worms · 100 energy");
         assert_eq!(rows[3].1, "1 worm · 150 energy");
+        assert_eq!(rows.len(), 4);
+        values[4] = 1;
+        let rows = briefing_rows(Some(&values));
+        assert_eq!(
+            rows[4],
+            ("Movement", "Artillery · worms can't walk".to_owned())
+        );
         assert_eq!(briefing_rows(None)[0].1, "—");
     }
 
