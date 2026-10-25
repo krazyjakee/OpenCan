@@ -188,7 +188,7 @@ jobs:
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: worms2-${{ matrix.platform }}-${{ matrix.arch }}
+          name: opencan-${{ matrix.platform }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/release/out/*
           if-no-files-found: error
 
@@ -206,7 +206,7 @@ jobs:
       - run: tools/ci/release-version.sh
       - uses: actions/download-artifact@v4
         with:
-          pattern: worms2-*
+          pattern: opencan-*
           path: artifacts
           merge-multiple: true
       - name: Install GitHub CLI
@@ -238,4 +238,4 @@ jobs:
           prerelease=()
           if [ "$PRERELEASE" = true ]; then prerelease=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --target "$GITHUB_SHA" --title "Worms 2 $VERSION" --notes-file "$notes" "${prerelease[@]}"
+            --target "$GITHUB_SHA" --title "OpenCan $VERSION" --notes-file "$notes" "${prerelease[@]}"

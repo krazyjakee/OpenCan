@@ -72,10 +72,10 @@ class ArchiveTests(unittest.TestCase):
             (self.root / name).write_bytes(data)
             (self.stage / name).write_bytes(data)
         (self.stage / "w2-client").write_bytes(elf())
-        self.archive = self.out / "worms2-0.1.0-linux-x86_64.tar.gz"
+        self.archive = self.out / "opencan-0.1.0-linux-x86_64.tar.gz"
         package_preview.package(self.stage, self.archive, "a" * 40, root=self.root)
         inspected = release_inspect.inspect(self.archive, "client-linux", root=self.root)
-        self.provenance = self.out / "worms2-0.1.0-linux-x86_64.provenance.json"
+        self.provenance = self.out / "opencan-0.1.0-linux-x86_64.provenance.json"
         self.provenance.write_text(json.dumps({
             "source_commit": "a" * 40, "release_version": "0.1.0", "platform": "linux",
             "target": "x86_64-unknown-linux-gnu",
@@ -89,10 +89,10 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual((stage / "w2-client").read_bytes(), elf())
         self.assertEqual((stage / "w2-client").stat().st_mode & 0o777, 0o755)
         payload = package_installers.linux_payload(stage)
-        self.assertEqual(sorted(payload), ["usr/bin/w2-client", "usr/share/applications/worms2.desktop",
-                                           "usr/share/doc/worms2/README.md",
-                                           f"usr/share/doc/worms2/{release_policy.NOTICES_NAME}"])
-        self.assertIn(b"Exec=w2-client\n", payload["usr/share/applications/worms2.desktop"])
+        self.assertEqual(sorted(payload), ["usr/bin/w2-client", "usr/share/applications/opencan.desktop",
+                                           "usr/share/doc/opencan/README.md",
+                                           f"usr/share/doc/opencan/{release_policy.NOTICES_NAME}"])
+        self.assertIn(b"Exec=w2-client\n", payload["usr/share/applications/opencan.desktop"])
 
     def test_load_refuses_a_replaced_archive_or_missing_release_version(self):
         self.archive.write_bytes(self.archive.read_bytes() + b"\0")
@@ -111,13 +111,13 @@ class ArchiveTests(unittest.TestCase):
     def test_verifier_requires_the_exact_release_file_set_and_checksums(self):
         package_installers.write_checksum(self.archive)
         for kind in ("deb", "rpm"):
-            installer = self.out / f"worms2-0.1.0-linux-x86_64.{kind}"
+            installer = self.out / f"opencan-0.1.0-linux-x86_64.{kind}"
             installer.write_bytes(kind.encode())
             package_installers.write_checksum(installer)
         provenance, installers = verify_installation.select(self.out, "linux")
         self.assertEqual(provenance, self.provenance)
         self.assertEqual(sorted(installers), ["deb", "rpm"])
-        (self.out / "worms2-0.1.0-linux-x86_64.rpm").write_bytes(b"replaced")
+        (self.out / "opencan-0.1.0-linux-x86_64.rpm").write_bytes(b"replaced")
         with self.assertRaisesRegex(ValueError, "Checksum file does not match"):
             verify_installation.select(self.out, "linux")
         (self.out / "stray.log").write_text("")

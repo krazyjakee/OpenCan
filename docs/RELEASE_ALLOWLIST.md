@@ -82,14 +82,14 @@ python3 tools/reference/release_pipeline.py <commit> <workdir> --platform linux 
 | `--prebuild-dependencies` | Builds registry dependencies only, before the source is frozen |
 | `--linux-sysroot <dir>` | Links against a verified older sysroot (see the [developer guide](DEVELOPER_GUIDE.md#release-packaging)) |
 | `--target <triple>` | Selects the target, for example `aarch64-apple-darwin` |
-| `--release-version <version>` | Names artifacts `worms2-<version>-…` and records the version in the provenance |
+| `--release-version <version>` | Names artifacts `opencan-<version>-…` and records the version in the provenance |
 
 Windows builds disable PE timestamps and strip random COFF symbol names, so a
 fixed build root reproduces the same executable. This is not a guarantee
 across arbitrary toolchains.
 
 With `--release-version <version>` the artifacts are named
-`worms2-<version>-<platform>-<arch>`; the version must be the workspace version,
+`opencan-<version>-<platform>-<arch>`; the version must be the workspace version,
 optionally with a SemVer pre-release suffix. Every archive gets an adjacent
 `.sha256` in `sha256sum -c` format.
 
@@ -103,7 +103,7 @@ metadata:
 
 | Installer | Contents |
 | --- | --- |
-| `.deb`, `.rpm` | `/usr/bin/w2-client`, `/usr/share/doc/worms2/README.md` and `THIRD_PARTY_NOTICES.md`, and the generated `/usr/share/applications/worms2.desktop`. Dependencies come from the client's `DT_NEEDED` entries and GLIBC floor; an unreviewed library fails packaging. File times are the commit time. |
+| `.deb`, `.rpm` | `/usr/bin/w2-client`, `/usr/share/doc/opencan/README.md` and `THIRD_PARTY_NOTICES.md`, and the generated `/usr/share/applications/opencan.desktop`. Dependencies come from the client's `DT_NEEDED` entries and GLIBC floor; an unreviewed library fails packaging. File times are the commit time. |
 | `.msi` | A per-user install of `w2-client.exe`, `README.md` and `THIRD_PARTY_NOTICES.md` in `%LOCALAPPDATA%\Programs\Worms2` and one Start menu shortcut. Built with msitools' `wixl` (WiX 3 also works); not signed. |
 | `.dmg` | The checked `Worms2.app`, an `/Applications` link, `README.md` and `THIRD_PARTY_NOTICES.md`. Built with `hdiutil` on macOS, or off macOS as an ISO 9660 image that macOS opens as a disk image. Unsigned (Apple Silicon clients carry the linker's ad-hoc signature) and not notarised. |
 

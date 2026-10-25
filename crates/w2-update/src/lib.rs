@@ -143,7 +143,7 @@ impl Releases {
         };
         let bytes = self.fetch(
             version,
-            &format!("worms2-{version}-{name}.{extension}"),
+            &format!("opencan-{version}-{name}.{extension}"),
             progress,
         )?;
         match format {
@@ -163,7 +163,7 @@ impl Releases {
     ) -> Result<PathBuf, String> {
         let bytes = self.fetch(
             version,
-            &format!("worms2-{version}-windows-x86_64.msi"),
+            &format!("opencan-{version}-windows-x86_64.msi"),
             progress,
         )?;
         let path = std::env::temp_dir().join(format!("{INSTALLER_PREFIX}{version}.msi"));
