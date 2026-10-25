@@ -3,12 +3,13 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
-## Unreleased
+## 0.1.5 — 2026-10-25
 
 - On first run the game asks whether you want Classic or Modern controls. Classic is the default, and Settings → Controls still switches.
 - Cheat words work in local matches outside missions: type `**`, the word and `**`, then press Backspace. Letters typed inside a word no longer pause, replay or move the worm.
 - The OpenCan logo no longer shows boxes between its letters on Windows.
 - Once a Kamikaze or Fire Punch starts, the crosshair disappears.
+- A worm picked with Tab can change weapon even after a melee or tool turn.
 
 ## 0.1.4 — 2026-10-23
 
