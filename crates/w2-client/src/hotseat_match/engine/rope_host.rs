@@ -517,10 +517,14 @@ impl RopeFamilies<'_> {
                             .find_map(|weapon| weapon.rope)
                     })
                     .ok_or("The current rope mode has no checked original rope profile.")?;
+                //4234d8/422d30: once the first attachment's419480 cleared168,
+                //Fire is ignored until a412 selection retains the rope again.
+                //Only the airborne72 repeat keeps its own224/228 gate.
+                let cells = ctx.controls.animal_actor[slot];
+                if mode != 0x72 && (cells.selected_168 == 0 || cells.input_260 == 0) {
+                    return Ok(true);
+                }
                 if mode == 0x72 || ctx.controls.ammunition[selected][slot / 8] != 0 {
-                    if mode != 0x72 {
-                        ctx.controls.animal_actor[slot].selected_168 = weapon.id.value();
-                    }
                     let aim = ctx.controls.shooting[slot].aim;
                     let _ = ninja_rope::normal_fire(ctx, slot, aim, settings)?;
                 }

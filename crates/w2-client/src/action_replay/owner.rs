@@ -829,6 +829,12 @@ impl HotseatRuntime for ActionReplayRuntime {
     fn manual_worm_selection_available(&self) -> bool {
         self.viewing.is_none() && self.live.manual_worm_selection_available()
     }
+    fn spent_rope(&self) -> Option<w2_formats::game_weapon_dispatch::GameWeaponId> {
+        self.viewing
+            .is_none()
+            .then(|| self.live.spent_rope())
+            .flatten()
+    }
     fn match_menu_changed(&mut self, open: bool) -> Result<(), String> {
         if self.viewing.is_some() {
             return Err("Match menu actions are suppressed during action replay.".into());

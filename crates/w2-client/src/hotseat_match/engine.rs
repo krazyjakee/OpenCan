@@ -1207,7 +1207,7 @@ impl MatchCore {
                                 let mut selection_journal=journal.borrow_mut();
                                 let mut finished=false;
                                 inventory_actions::NormalUtilityContext {services,configuration,resources,
-                                    elapsed_ms:active_elapsed_ms,controls:&mut selection_controls,turn:&mut selection_turn,
+                                    elapsed_ms:active_elapsed_ms,collision:Some(&physical_stage.borrow().collision),controls:&mut selection_controls,turn:&mut selection_turn,
                                     journal:&mut selection_journal,slot:command.actor_slot,finished:&mut finished}
                                     .release_actor_416().map_err(|error| {
                                         *action_error.borrow_mut()=Some(error);
@@ -1285,7 +1285,7 @@ impl MatchCore {
                         if command.action==MatchAction::Skip && owner_admitted && !selected_utility
                             && inventory_actions::retained_owner_slot(&controls.borrow(),&turn.borrow())==Some(command.actor_slot) {
                             let mut finished=false;
-                            inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,
+                            inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,collision:Some(&physical_stage.borrow().collision),
                                 controls:&mut controls.borrow_mut(),turn:&mut turn.borrow_mut(),journal:&mut journal.borrow_mut(),
                                 slot:command.actor_slot,finished:&mut finished}.release_team_416()
                                 .map_err(|error|{*action_error.borrow_mut()=Some(error);
@@ -1413,7 +1413,7 @@ impl MatchCore {
                             && command.action==MatchAction::Skip {
                             if owner_admitted {
                                 let mut finished=false;
-                                inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,
+                                inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,collision:Some(&physical_stage.borrow().collision),
                                     controls:&mut controls.borrow_mut(),turn:&mut turn.borrow_mut(),
                                     journal:&mut journal.borrow_mut(),slot:command.actor_slot,finished:&mut finished}
                                     .release_owner().map_err(|error|{*action_error.borrow_mut()=Some(error);
@@ -1427,7 +1427,7 @@ impl MatchCore {
                             if owner_admitted && turn.borrow().phase==w2_sim::hotseat_match::TurnPhase::Active
                                 && controls.borrow().ammunition[selected][command.actor_slot/8]!=0 {
                                 let mut finished=false;
-                                inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,
+                                inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,collision:Some(&physical_stage.borrow().collision),
                                     controls:&mut controls.borrow_mut(),turn:&mut turn.borrow_mut(),
                                     journal:&mut journal.borrow_mut(),slot:command.actor_slot,finished:&mut finished}
                                     .begin().map_err(|error|{*action_error.borrow_mut()=Some(error);
@@ -2189,7 +2189,7 @@ impl MatchCore {
                     }
                     let weapon = controls.borrow().selected_weapons[slot];
                     if super::controls::inventory::utility_action::UtilityAction::from_physical(configuration.weapons[weapon].id.value()).is_some() {
-                        inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,
+                        inventory_actions::NormalUtilityContext {services,configuration,resources,elapsed_ms:active_elapsed_ms,collision:Some(actor_collision),
                             controls:&mut controls.borrow_mut(),turn:&mut turn.borrow_mut(),
                             journal:&mut journal.borrow_mut(),slot,finished:&mut shot_finished}
                             .control().map_err(|error|{*action_error.borrow_mut()=Some(error);
@@ -3035,6 +3035,7 @@ impl MatchCore {
                         configuration,
                         resources,
                         elapsed_ms: active_elapsed_ms,
+                        collision: Some(&final_terrain.collision),
                         controls: &mut controls.borrow_mut(),
                         turn: &mut turn,
                         journal: &mut journal.borrow_mut(),
@@ -3082,6 +3083,7 @@ impl MatchCore {
                         configuration,
                         resources,
                         elapsed_ms: active_elapsed_ms,
+                        collision: Some(&final_terrain.collision),
                         controls: &mut controls.borrow_mut(),
                         turn: &mut turn,
                         journal: &mut journal.borrow_mut(),
@@ -3115,6 +3117,7 @@ impl MatchCore {
                     configuration,
                     resources,
                     elapsed_ms: active_elapsed_ms,
+                    collision: Some(&final_terrain.collision),
                     controls: &mut controls.borrow_mut(),
                     turn: &mut turn,
                     journal: &mut journal.borrow_mut(),
@@ -3435,6 +3438,7 @@ impl MatchCore {
                     configuration,
                     resources,
                     elapsed_ms: active_elapsed_ms,
+                    collision: Some(&final_terrain.collision),
                     controls: &mut controls,
                     turn: &mut turn,
                     journal: &mut journal.borrow_mut(),
@@ -3609,6 +3613,7 @@ impl MatchCore {
                         configuration,
                         resources,
                         elapsed_ms: active_elapsed_ms,
+                        collision: Some(&final_terrain.collision),
                         controls: &mut controls,
                         turn: &mut turn,
                         journal: &mut journal.borrow_mut(),
@@ -3710,6 +3715,7 @@ impl MatchCore {
                         configuration,
                         resources,
                         elapsed_ms: active_elapsed_ms,
+                        collision: Some(&final_terrain.collision),
                         controls: &mut controls,
                         turn: &mut turn,
                         journal: &mut journal.borrow_mut(),

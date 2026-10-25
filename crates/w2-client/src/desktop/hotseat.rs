@@ -656,6 +656,20 @@ impl DesktopShell {
         })
     }
 
+    /// Modern controls only: select a spent Ninja Rope again, as the player
+    /// would from the weapon menu, so the next Aim or Fire press uses it.
+    pub(super) fn reselect_spent_rope(&mut self) {
+        if self.shell.view() != View::Match {
+            return;
+        }
+        if let Some(active) = &mut self.hotseat.active
+            && !active.faulted
+            && let Some(rope) = active.runtime.spent_rope()
+        {
+            let _ = active.runtime.action(HotseatAction::SelectWeapon(rope));
+        }
+    }
+
     pub(super) fn hotseat_action(&mut self, action: HotseatAction) {
         let Some(active) = &mut self.hotseat.active else {
             return;

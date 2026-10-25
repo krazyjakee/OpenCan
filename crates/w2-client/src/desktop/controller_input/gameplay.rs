@@ -861,6 +861,14 @@ impl super::super::DesktopShell {
                 self.cancel_game_controls();
                 break;
             }
+            if self.game_input.applied.mouse_play != MousePlay::default()
+                && matches!(
+                    command.input,
+                    GameInput::Press(Control::Fire | Control::AimUp | Control::AimDown)
+                )
+            {
+                self.reselect_spent_rope();
+            }
             if !self.submit_hotseat_input(command) {
                 if let Some(id) = self.game_input.focus {
                     ctx.memory_mut(|memory| memory.surrender_focus(id));

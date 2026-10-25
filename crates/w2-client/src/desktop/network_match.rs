@@ -600,6 +600,11 @@ impl HotseatRuntime for NetworkHotseatRuntime {
     fn manual_worm_selection_available(&self) -> bool {
         self.local_turn() && HotseatRuntime::manual_worm_selection_available(self.runtime())
     }
+    fn spent_rope(&self) -> Option<w2_formats::game_weapon_dispatch::GameWeaponId> {
+        self.local_turn()
+            .then(|| HotseatRuntime::spent_rope(self.runtime()))
+            .flatten()
+    }
     fn match_menu_changed(&mut self, open: bool) -> Result<(), String> {
         // Opening the menu cancels the local player's held controls through
         // the session; the shared match keeps running.
