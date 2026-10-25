@@ -20,7 +20,7 @@ fn confirmed_match_menu_actions_have_distinct_zero_argument_tags() {
         assert!(trailing.end().is_err());
     }
     assert_eq!(
-        Action::read(&mut Reader::new(&[23])),
-        Err(ReplayError::InvalidTag(23))
+        Action::read(&mut Reader::new(&[24])),
+        Err(ReplayError::InvalidTag(24))
     );
 }

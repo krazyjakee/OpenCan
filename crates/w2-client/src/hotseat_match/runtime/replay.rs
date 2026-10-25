@@ -64,6 +64,7 @@ pub(crate) fn wire_action(action: AcceptedMatchAction) -> Action {
             GameInput::Press(control) => Action::Press(control),
             GameInput::Release(control) => Action::Release(control),
             GameInput::Cancel => Action::Cancel,
+            GameInput::PointerAim(direction) => Action::PointerAim(direction),
         },
         AcceptedMatchAction::Hud(action) => match action {
             HotseatAction::SelectWeapon(id) => Action::SelectWeapon(id.index() as u32),
@@ -202,6 +203,7 @@ impl NormalHotseatRuntime {
         for (n, held) in self.held.iter().enumerate() {
             out.flag_lazy(|| format!("runtime.held[{n}]"), *held);
         }
+        out.wide("runtime.pointer_aim", self.pointer_aim as u64);
         out.wide("runtime.pending.count", self.pending.len() as u64);
         // Reuse the canonical command codec for the pending queue, rather than
         // inventing a second action encoding. Field names retain queue indices.
@@ -281,6 +283,7 @@ impl NormalHotseatRuntime {
             Action::Press(control) => Some(GameInput::Press(control)),
             Action::Release(control) => Some(GameInput::Release(control)),
             Action::Cancel => Some(GameInput::Cancel),
+            Action::PointerAim(direction) => Some(GameInput::PointerAim(direction)),
             _ => None,
         };
         if let Some(input) = input {
@@ -336,7 +339,11 @@ impl NormalHotseatRuntime {
             Action::RequestSuddenDeath => HotseatAction::RequestSuddenDeath,
             Action::CycleWorm => HotseatAction::CycleWorm,
             Action::ActivateCheat(code) => HotseatAction::ActivateCheat(code),
-            Action::Press(_) | Action::Release(_) | Action::Cancel | Action::Classic(_) => {
+            Action::Press(_)
+            | Action::Release(_)
+            | Action::Cancel
+            | Action::Classic(_)
+            | Action::PointerAim(_) => {
                 unreachable!()
             }
             Action::EnvironmentBase(_) => {

@@ -46,6 +46,8 @@ fn input_locks(action: MatchAction, input_260: u32, controlled_13c: u32) -> bool
         }
         MatchAction::CpuTarget(_) => controlled_13c != 0,
         MatchAction::Aim { up, down } => (up || down) && input_260 != 0,
+        //Modern pointer aim leaves the next-worm choice open.
+        MatchAction::PointerAim { .. } => false,
         MatchAction::BeginCharge | MatchAction::ReleaseFire => true,
         MatchAction::CycleFuse
         | MatchAction::SetFuse(_)

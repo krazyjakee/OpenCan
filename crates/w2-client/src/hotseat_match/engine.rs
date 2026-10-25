@@ -1114,6 +1114,13 @@ impl MatchCore {
                         }
                     }
                     for (command_index, command) in commands.iter().enumerate() {
+                        //Modern pointer aim is an ordinary Aim here. Only the two
+                        //422 lock points see it, and they leave the next worm open.
+                        let lock_command = *command;
+                        let command = &MatchCommand {
+                            action: command.action.pointer_as_aim(),
+                            ..*command
+                        };
                         let cpu_input = command_index < generated_count;
                         let actor=*services.actor(command.actor_slot)?;
                         let owner=actor.words().body.contact.landing.entry.word_134;
@@ -1232,9 +1239,6 @@ impl MatchCore {
                                     [0x52,8,0x10000,0x10000,0])?;
                                 selection_controls.restore_inventory_selection(next,&mut selection_turn,
                                     services,terrain,resources,configuration)?;
-                                //The team activation's rearm, for the worm Tab hands the turn
-                                //to: its last turn's spent melee/firearm/tool action (#59).
-                                selection_controls.rearm_turn_actions(next,configuration,mobility_installed);
                                 if selection_controls.selection_present[next] {
                                     selection_controls.homing_announced_9c[next/8] = 0;
                                 }
@@ -1242,7 +1246,7 @@ impl MatchCore {
                             }
                             continue;
                         }
-                        if controls.borrow_mut().record_manual_selection_input(&turn.borrow(),command.actor_slot,&actor,command.action) {
+                        if controls.borrow_mut().record_manual_selection_input(&turn.borrow(),command.actor_slot,&actor,lock_command.action) {
                             selection_pause::input_422(&mut turn.borrow_mut(),
                                 &mut journal.borrow_mut(),command.actor_slot)?;
                             //The actual controller422 receiver also calls427d00.
@@ -1638,7 +1642,7 @@ impl MatchCore {
                                     else {super::controls::inventory::selection::SelectionEntry::Human})?
                         } else {
                         let status = controls.borrow_mut().apply_status_from(
-                            (*command, if cpu_input {super::controls::inventory::selection::SelectionEntry::Cpu}
+                            (lock_command, if cpu_input {super::controls::inventory::selection::SelectionEntry::Cpu}
                                 else {super::controls::inventory::selection::SelectionEntry::Human}),
                             &mut turn.borrow_mut(),
                             services,
@@ -3590,6 +3594,7 @@ impl MatchCore {
                         .find(|team| controller_team_health[*team - 1] > 0)
                         .ok_or("The settled crate caller has no living registered team.")?
                         as u8,
+                    sudden_death.transition_delay != 0 || sudden_death.active,
                 )?;
                 Ok::<_, String>(())
             })?;

@@ -23,6 +23,8 @@ pub struct WorldPointer {
     /// The player may still choose another worm this turn. Aiming or walking
     /// would commit to this one, so the pointer waits to be told to take it.
     pub worm_choice: bool,
+    /// The turn's worm hangs on the Ninja Rope, where aim climbs instead.
+    pub on_rope: bool,
 }
 
 impl WorldPointer {
@@ -34,11 +36,17 @@ impl WorldPointer {
             aim_steps,
             turn,
             worm_choice: false,
+            on_rope: false,
         }
     }
 
     pub fn with_worm_choice(mut self, worm_choice: bool) -> Self {
         self.worm_choice = worm_choice;
+        self
+    }
+
+    pub fn with_on_rope(mut self, on_rope: bool) -> Self {
+        self.on_rope = on_rope;
         self
     }
 

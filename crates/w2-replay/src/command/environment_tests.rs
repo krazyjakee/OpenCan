@@ -29,8 +29,8 @@ fn explicit_environment_base_tag_retains_all_prior_family_codes_and_exact_framin
     };
     assert_eq!(command.payload_len(), 27);
     assert_eq!(
-        Action::read(&mut Reader::new(&[23])),
-        Err(ReplayError::InvalidTag(23))
+        Action::read(&mut Reader::new(&[24])),
+        Err(ReplayError::InvalidTag(24))
     );
     let mut reader = Reader::new(&[17, 0, 0]);
     assert_eq!(Action::read(&mut reader), Ok(Action::EnvironmentBase(None)));

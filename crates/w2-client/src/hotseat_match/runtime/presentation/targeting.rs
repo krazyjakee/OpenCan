@@ -358,6 +358,13 @@ impl TargetUi {
                 )
                 .is_ok_and(|candidate| candidate.is_some()),
         )
+        .with_on_rope(
+            core.turn
+                .active
+                .map(crate::hotseat_match::controls::physical_slot)
+                .and_then(|slot| core.movement().actors()[slot].as_ref())
+                .is_some_and(|actor| actor.words().body.contact.landing.entry.word_8c == 0x78),
+        )
     }
     pub(super) fn map_proposal(
         &mut self,

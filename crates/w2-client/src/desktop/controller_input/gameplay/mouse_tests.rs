@@ -107,26 +107,17 @@ fn saved_controls_round_trip_and_older_records_keep_their_layout() {
 }
 
 #[test]
-fn the_pointer_steers_the_crosshair_with_aim_presses() {
+fn the_pointer_steers_the_crosshair_with_pointer_aim() {
     let mut input = modern(WorldPointer::new(true, false, Some(5), 0));
     // The crosshair follows only once the pointer moves over the world.
     assert_eq!(route(&mut input, Vec::new()).0, []);
     let moved = vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))];
-    assert_eq!(
-        route(&mut input, moved).0,
-        [GameInput::Press(Control::AimUp)]
-    );
+    assert_eq!(route(&mut input, moved).0, [GameInput::PointerAim(1)]);
     assert_eq!(route(&mut input, Vec::new()).0, []);
     input.pointer = Some(WorldPointer::new(true, false, Some(1), 0));
-    assert_eq!(
-        route(&mut input, Vec::new()).0,
-        [GameInput::Release(Control::AimUp)]
-    );
+    assert_eq!(route(&mut input, Vec::new()).0, [GameInput::PointerAim(0)]);
     input.pointer = Some(WorldPointer::new(true, false, Some(-3), 0));
-    assert_eq!(
-        route(&mut input, Vec::new()).0,
-        [GameInput::Press(Control::AimDown)]
-    );
+    assert_eq!(route(&mut input, Vec::new()).0, [GameInput::PointerAim(-1)]);
     // A key takes the aim back until the pointer moves again.
     let key = ui::Event::Key {
         key: ui::Key::ArrowUp,
@@ -137,10 +128,7 @@ fn the_pointer_steers_the_crosshair_with_aim_presses() {
     };
     assert_eq!(
         route(&mut input, vec![key]).0,
-        [
-            GameInput::Press(Control::AimUp),
-            GameInput::Release(Control::AimDown)
-        ]
+        [GameInput::Press(Control::AimUp), GameInput::PointerAim(0)]
     );
 
     let mut classic = modern(WorldPointer::new(true, false, Some(5), 0));
@@ -163,7 +151,7 @@ fn a_pointer_behind_the_worm_walks_it_round() {
         route(&mut input, Vec::new()).0,
         [
             GameInput::Release(Control::WalkLeft),
-            GameInput::Press(Control::AimUp)
+            GameInput::PointerAim(1)
         ]
     );
     // A walk key hands the worm back to the keyboard.
@@ -179,7 +167,7 @@ fn a_pointer_behind_the_worm_walks_it_round() {
         route(&mut input, vec![key(true)]).0,
         [
             GameInput::Press(Control::WalkRight),
-            GameInput::Release(Control::AimUp)
+            GameInput::PointerAim(0)
         ]
     );
     assert_eq!(
@@ -189,21 +177,39 @@ fn a_pointer_behind_the_worm_walks_it_round() {
 }
 
 #[test]
-fn while_a_worm_can_be_chosen_the_pointer_waits_for_a_click() {
+fn while_a_worm_can_be_chosen_the_pointer_aims_but_does_not_walk() {
     let choosing = WorldPointer::new(true, false, Some(30), -1).with_worm_choice(true);
     let mut input = modern(choosing);
     let moved = vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))];
-    // Aiming or walking now would commit to this worm, so nothing is sent.
-    assert_eq!(route(&mut input, moved).0, []);
-    // The first left click takes the worm: no fire, and its release is kept
-    // from the interface too.
+    // Pointer aim keeps the next worm open; walking would commit to this one.
+    assert_eq!(route(&mut input, moved).0, [GameInput::PointerAim(1)]);
+    // With the pointer behind the worm, the first left click takes the worm
+    // so it turns round: no fire, and its release is kept from the interface.
     let (commands, events) = route(&mut input, vec![click(true)]);
-    assert_eq!(commands, [GameInput::Press(Control::WalkLeft)]);
+    assert_eq!(
+        commands,
+        [
+            GameInput::Press(Control::WalkLeft),
+            GameInput::PointerAim(0)
+        ]
+    );
     assert!(events.is_empty());
     let (commands, events) = route(&mut input, vec![click(false)]);
     assert_eq!(commands, []);
     assert!(events.is_empty());
     // The next click fires as usual.
+    assert_eq!(
+        route(&mut input, vec![click(true)]).0,
+        [GameInput::ClassicFire(true)]
+    );
+
+    // With the pointer ahead, the first click fires straight away.
+    let ahead = WorldPointer::new(true, false, Some(30), 0).with_worm_choice(true);
+    let mut input = modern(ahead);
+    route(
+        &mut input,
+        vec![ui::Event::PointerMoved(ui::pos2(5.0, 5.0))],
+    );
     assert_eq!(
         route(&mut input, vec![click(true)]).0,
         [GameInput::ClassicFire(true)]
@@ -253,4 +259,57 @@ fn the_wheel_selects_the_next_worm_over_the_world() {
     let mut classic = modern(WorldPointer::new(true, false, None, 0));
     classic.applied = Bindings::classic();
     assert_eq!(route(&mut classic, vec![wheel(1.0)]).0, []);
+}
+
+#[test]
+fn modern_w_and_s_climb_the_rope() {
+    let key = |key, pressed| ui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: ui::Modifiers::NONE,
+    };
+    let rope = WorldPointer::new(true, false, None, 0).with_on_rope(true);
+    let mut input = modern(rope);
+    for (pressed_key, control) in [(ui::Key::W, Control::AimUp), (ui::Key::S, Control::AimDown)] {
+        assert_eq!(
+            route(&mut input, vec![key(pressed_key, true)]).0,
+            [GameInput::Press(control)]
+        );
+        assert_eq!(
+            route(&mut input, vec![key(pressed_key, false)]).0,
+            [GameInput::Release(control)]
+        );
+    }
+
+    // Leaving the rope mid-climb still releases the climb, not a jump.
+    route(&mut input, vec![key(ui::Key::W, true)]);
+    input.pointer = Some(WorldPointer::new(true, false, None, 0));
+    assert_eq!(
+        route(&mut input, vec![key(ui::Key::W, false)]).0,
+        [GameInput::Release(Control::AimUp)]
+    );
+
+    // Off the rope W and S keep their jump and backflip.
+    let off_rope = |pressed_key| {
+        let mut input = modern(WorldPointer::new(true, false, None, 0));
+        let mut roped = modern(rope);
+        roped.applied = Bindings::classic();
+        (
+            route(&mut input, vec![key(pressed_key, true)]).0,
+            route(&mut roped, vec![key(pressed_key, true)]).0,
+        )
+    };
+    assert_eq!(
+        off_rope(ui::Key::W),
+        (
+            vec![GameInput::Shortcut(Shortcut::AttachedWeapon)],
+            vec![GameInput::Shortcut(Shortcut::AttachedWeapon)]
+        )
+    );
+    assert_eq!(
+        off_rope(ui::Key::S).0,
+        [GameInput::Press(Control::Backflip)]
+    );
 }
