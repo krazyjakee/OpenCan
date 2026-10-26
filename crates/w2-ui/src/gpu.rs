@@ -132,6 +132,8 @@ pub struct Renderer {
     image_work: ImageWork,
     indexed_pipeline: Option<indexed::Pipeline>,
     pipeline: wgpu::RenderPipeline,
+    /// Same layout and blending; `TextureFilter::Sharp` images only.
+    sharp_pipeline: wgpu::RenderPipeline,
     texture_layout: wgpu::BindGroupLayout,
     images: BTreeMap<ImageKey, GpuImage>,
     vertex_buffer: Option<wgpu::Buffer>,
@@ -210,45 +212,48 @@ impl Renderer {
                 shader_location: 2,
             },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("native straight-alpha drawing"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attributes,
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = |label, fragment| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vertex_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: VERTEX_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &attributes,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
         let mut renderer = Self {
             image_work: ImageWork::default(),
             // Compile once with the ordinary renderer, before frontend input.
             // The first match recipient must not pay lazy shader creation.
             indexed_pipeline: Some(indexed::Pipeline::new(device)),
-            pipeline,
+            pipeline: pipeline("native straight-alpha drawing", "fragment_main"),
+            sharp_pipeline: pipeline("native sharp pixel-art drawing", "fragment_sharp"),
             texture_layout,
             images: BTreeMap::new(),
             vertex_buffer: None,
@@ -556,10 +561,19 @@ impl Renderer {
         if self.geometry.draws.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, buffer.slice(..));
+        let mut sharp = None;
         for draw in &self.geometry.draws {
             if let Some(image) = self.images.get(&draw.image) {
+                let wants_sharp = image.options.is_sharp();
+                if sharp != Some(wants_sharp) {
+                    pass.set_pipeline(if wants_sharp {
+                        &self.sharp_pipeline
+                    } else {
+                        &self.pipeline
+                    });
+                    sharp = Some(wants_sharp);
+                }
                 pass.set_scissor_rect(draw.clip[0], draw.clip[1], draw.clip[2], draw.clip[3]);
                 pass.set_bind_group(0, &image.bind_group, &[]);
                 pass.draw(draw.vertices.clone(), 0..1);
@@ -730,7 +744,8 @@ fn image_bind_group(
     options: TextureOptions,
 ) -> wgpu::BindGroup {
     let filter = |filter| match filter {
-        TextureFilter::Nearest => wgpu::FilterMode::Nearest,
+        // Sharp fetches whole texels through a nearest sampler (for wrapping).
+        TextureFilter::Nearest | TextureFilter::Sharp => wgpu::FilterMode::Nearest,
         TextureFilter::Linear => wgpu::FilterMode::Linear,
     };
     let address = match options.wrap_mode {

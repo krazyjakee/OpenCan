@@ -685,7 +685,8 @@ pub mod presentation {
 
     pub fn texture_options(camera: &ViewerCamera) -> TextureOptions {
         match camera.sampling() {
-            Sampling::Nearest => TextureOptions::NEAREST,
+            // Sharp equals nearest at whole scales and keeps texels even otherwise.
+            Sampling::Nearest => TextureOptions::SHARP,
             Sampling::Linear => TextureOptions::LINEAR,
         }
     }

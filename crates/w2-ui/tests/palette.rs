@@ -482,3 +482,159 @@ fn selected_unicode_rich_text_is_white_on_navy_and_preserves_outside_colors_on_t
         "clearing selection must restore the exact original pixels using the same renderer cache"
     );
 }
+
+/// One source image stretched over the whole target, optionally over a solid
+/// backdrop, through the normal renderer.
+fn render_stretched(
+    state: &gpu::RenderState,
+    source: &[[u8; 4]],
+    source_size: [usize; 2],
+    options: ui::TextureOptions,
+    backdrop: Option<ui::Color32>,
+    target: [u32; 2],
+) -> Vec<[u8; 4]> {
+    render_tiled(state, source, source_size, options, backdrop, target, 1.0)
+}
+
+/// As `render_stretched`, with the image repeated `tiles` times across.
+fn render_tiled(
+    state: &gpu::RenderState,
+    source: &[[u8; 4]],
+    source_size: [usize; 2],
+    options: ui::TextureOptions,
+    backdrop: Option<ui::Color32>,
+    target: [u32; 2],
+    tiles: f32,
+) -> Vec<[u8; 4]> {
+    let context = ui::Context::default();
+    context.set_pixels_per_point(1.0);
+    let bytes: Vec<_> = source.iter().flatten().copied().collect();
+    let texture = context.load_texture(
+        "synthetic-stretched",
+        ui::ColorImage::from_rgba_unmultiplied(source_size, &bytes),
+        options,
+    );
+    let rect =
+        ui::Rect::from_min_size(ui::Pos2::ZERO, ui::vec2(target[0] as f32, target[1] as f32));
+    let output = context.run_ui(
+        ui::RawInput {
+            time: Some(0.0),
+            screen_rect: Some(rect),
+            max_texture_side: Some(state.device.limits().max_texture_dimension_2d as usize),
+            ..Default::default()
+        },
+        |ui| {
+            if let Some(colour) = backdrop {
+                ui.painter().rect_filled(rect, 0.0, colour);
+            }
+            ui.painter().image(
+                texture.id(),
+                rect,
+                ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(tiles, 1.0)),
+                ui::Color32::WHITE,
+            );
+        },
+    );
+    render_pixels(state, output, target)
+}
+
+#[test]
+#[ignore = "requires an actual offscreen wgpu adapter"]
+fn sharp_sampling_is_exactly_nearest_at_whole_magnifications() {
+    let state = render_state();
+    let source: Vec<[u8; 4]> = (0..12u8)
+        .map(|index| match index {
+            5 => [0, 0, 0, 0],
+            6 => [200, 40, 90, 128],
+            _ => [index * 20, 255 - index * 20, index * 7, 255],
+        })
+        .collect();
+    for factor in [1, 2, 3, 5] {
+        let target = [4 * factor, 3 * factor];
+        let nearest = render_stretched(
+            &state,
+            &source,
+            [4, 3],
+            ui::TextureOptions::NEAREST,
+            Some(ui::Color32::from_rgb(10, 20, 30)),
+            target,
+        );
+        let sharp = render_stretched(
+            &state,
+            &source,
+            [4, 3],
+            ui::TextureOptions::SHARP,
+            Some(ui::Color32::from_rgb(10, 20, 30)),
+            target,
+        );
+        assert_eq!(sharp, nearest, "{factor}x");
+    }
+}
+
+#[test]
+#[ignore = "requires an actual offscreen wgpu adapter"]
+fn sharp_sampling_keeps_fractional_texels_equal_width_without_transparent_fringes() {
+    let state = render_state();
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    // 2.5x: nearest alternates 3- and 2-pixel texels; sharp gives each texel
+    // two exact pixels and shares one blended pixel at every other seam.
+    let source = [RED, GREEN, RED, GREEN, RED, GREEN, RED, GREEN];
+    let row = render_stretched(
+        &state,
+        &source,
+        [8, 1],
+        ui::TextureOptions::SHARP,
+        None,
+        [20, 1],
+    );
+    for (texel, colour) in source.iter().enumerate() {
+        let exact = row.iter().enumerate().filter(|(x, pixel)| {
+            (*x as f32 + 0.5) / 2.5 >= texel as f32
+                && (*x as f32 + 0.5) / 2.5 < texel as f32 + 1.0
+                && *pixel == colour
+        });
+        assert_eq!(exact.count(), 2, "texel {texel}: {row:?}");
+    }
+    for blended in row
+        .iter()
+        .filter(|pixel| **pixel != RED && **pixel != GREEN)
+    {
+        assert!(
+            blended[0].abs_diff(blended[1]) <= 2 && blended[3] == 255,
+            "{row:?}"
+        );
+    }
+    // Transparent texels are conventionally black. A straight-alpha blend
+    // would darken the seam; premultiplied sampling leaves the white intact.
+    const WHITE: [u8; 4] = [255; 4];
+    let source = [WHITE, [0, 0, 0, 0], WHITE, [0, 0, 0, 0]];
+    let row = render_stretched(
+        &state,
+        &source,
+        [4, 1],
+        ui::TextureOptions::SHARP,
+        Some(ui::Color32::WHITE),
+        [10, 1],
+    );
+    assert!(row.iter().all(|pixel| *pixel == WHITE), "{row:?}");
+}
+
+#[test]
+#[ignore = "requires an actual offscreen wgpu adapter"]
+fn sharp_sampling_honours_repeat_wrapping() {
+    let state = render_state();
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    let repeat = ui::TextureOptions {
+        wrap_mode: ui::TextureWrapMode::Repeat,
+        ..ui::TextureOptions::SHARP
+    };
+    // Two texels tiled twice at 3x: clamping would smear the last green.
+    let row = render_tiled(&state, &[RED, GREEN], [2, 1], repeat, None, [12, 1], 2.0);
+    let expected: Vec<_> = [RED, GREEN, RED, GREEN]
+        .iter()
+        .flat_map(|colour| [*colour; 3])
+        .collect();
+    assert_eq!(row, expected);
+}

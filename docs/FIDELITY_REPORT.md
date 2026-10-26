@@ -134,7 +134,6 @@ Other deliberate differences:
 - **Networking.** ENet with an optional Noray relay replaces DirectPlay; the
   client cannot connect to the original executable. IPX is disabled and there
   is no service-wide lobby chat.
-- **Action review** is muted, so the original replay crowd is not heard.
 - **Unowned animal weapons.** In the original, an animal weapon with no owning
   worm reads an uninitialised stack value, a state that normal play does not
   reach. The client does not emulate that undefined value.

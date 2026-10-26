@@ -424,32 +424,13 @@ impl DesktopShell {
         controls::status(ui, &self.audio_message);
     }
 
-    pub(in crate::desktop) fn original_video_detail(&self) -> u8 {
-        self.menu_panel.settings.video.detail
-    }
-
-    /// Restore a checked portable preference; the host owns persistence and
-    /// applying the same value to installed/replaced normal runtimes.
-    pub(in crate::desktop) fn restore_original_video_detail(
-        &mut self,
-        detail: u8,
-    ) -> Result<(), String> {
-        if detail > 5 {
-            return Err("Original video detail must be between 0 and 5.".to_owned());
-        }
-        self.menu_panel.settings.video.detail = detail;
-        self.menu_panel.settings.video.message = video::SELECTION_SCOPE.to_owned();
-        Ok(())
-    }
-
     fn original_video_settings(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) {
         let layout =
             dialog_geometry::Layout::new(&self.menu_panel, 195, origin + ui::vec2(3.0, 25.0));
         layout.apply_font(ui);
-        // 487c82 supplies the missing-profile fallback3; the six captured
-        // command handlers synchronously select0..5. The host bridge applies
-        // this presentation setting without changing core/GAME state.
-        let mut selected = self.original_video_detail();
+        // The six captured levels stay on show, but matches always use the
+        // highest, so the radios are fixed on it and cannot be changed.
+        let mut selected = crate::shell::SCENE_DETAIL;
         for (index, fallback) in video::LEVELS.into_iter().enumerate() {
             let label = self
                 .menu_panel
@@ -461,11 +442,15 @@ impl DesktopShell {
                 2002 + index as u32,
                 [24, 33 + 26 * index as i32, 158, 10],
                 |ui| {
-                    let response = ui.radio_value(
-                        &mut selected,
-                        u8::try_from(index).expect("six video choices"),
-                        label,
-                    );
+                    let response = ui
+                        .add_enabled_ui(false, |ui| {
+                            ui.radio_value(
+                                &mut selected,
+                                u8::try_from(index).expect("six video choices"),
+                                label,
+                            )
+                        })
+                        .inner;
                     if self.menu_panel.settings.video_restore_focus
                         && usize::from(selected) == index
                         && response.enabled()
@@ -482,15 +467,6 @@ impl DesktopShell {
                     response.on_hover_text(video::SELECTION_SCOPE);
                 },
             );
-        }
-        if selected != self.original_video_detail() {
-            match self.apply_original_video_detail(selected) {
-                Ok(()) => {
-                    self.restore_original_video_detail(selected)
-                        .expect("selected original video level is bounded");
-                }
-                Err(message) => self.menu_panel.settings.video.message = message,
-            }
         }
         // Static frame1259 and owner-draw button1258. 487b10 maps the level
         // through 487f3e to one bitmap and loads it into all four button
@@ -513,7 +489,7 @@ impl DesktopShell {
         controls::control_hint(ui, &preview, &self.menu_panel, 1258);
         if let Some(texture) = self
             .menu_panel
-            .original_video_preview(self.original_video_detail())
+            .original_video_preview(crate::shell::SCENE_DETAIL)
         {
             let uv = ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0));
             ui.painter()

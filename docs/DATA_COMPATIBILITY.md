@@ -32,7 +32,7 @@ target, so a failed or interrupted save keeps the previous file.
 | Sound-bank library | `W2BANKS` v1 | — | load rejected; save refused, file kept |
 | Saved terrain | `W2TERR` v3 + SHA-256 | v1–2 read | load rejected; save refused, file kept |
 | Mission progress, competition credit | versioned magic + SHA-256 | — | compare-and-commit: a save never replaces a record it did not load |
-| Audio, walk keys, video detail, display, comfort | `W2AS` v1 / `version=1` | — | load rejected; save refused, file kept |
+| Audio, walk keys, display, comfort | `W2AS` v1 / `version=1` | — | load rejected; save refused, file kept |
 | Controller bindings | `version=` 1–4 | earlier versions migrate in memory | v5 and later: load rejected; save refused, file kept |
 | Language and menu caches | versioned magic | — | regenerated from original data |
 | CD order, music file pattern | `W2CDORD` v1 / none | — | not guarded |

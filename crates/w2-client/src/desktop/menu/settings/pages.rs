@@ -187,28 +187,6 @@ impl DesktopShell {
             },
         );
 
-        let id = Id::new("menu-settings-detail");
-        let rect = rows.row(kit, ROW);
-        let detail = self.original_video_detail();
-        let step = kit.stepper(id, rect, "Detail level", &format!("{}", detail + 1), true);
-        if step != 0 {
-            match stepped(usize::from(detail), step, 6) {
-                Some(next) => {
-                    let next = next as u8;
-                    self.menu.settings.message = match self.choose_video_detail(next) {
-                        Ok(()) => String::new(),
-                        Err(error) => format!("Detail level not changed: {error}"),
-                    };
-                }
-                None => kit.cue(Cue::Denied),
-            }
-        }
-        let caption = format!(
-            "{} The original's six levels for battles, from plain to full parallax.",
-            self.video_detail_caption(self.original_video_detail())
-        );
-        rows.track(kit, id, rect, &caption);
-
         let id = Id::new("menu-settings-censor");
         let rect = rows.row(kit, ROW);
         if kit.toggle(id, rect, "Censor chat", &mut prefs.censor_chat, true) {

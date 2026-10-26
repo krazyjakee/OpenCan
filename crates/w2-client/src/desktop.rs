@@ -93,8 +93,6 @@ pub struct DesktopShell {
     audio_progress_updates: usize,
     audio_draft: AudioSettings,
     audio_preferences: Option<AudioSettingsStore>,
-    video_preferences: Option<frontend_ui::VideoDetailStore>,
-    video_detail: crate::scene_detail::Selection,
     display_preferences: crate::ui_display::Selection,
     display_store: Option<frontend_ui::DisplayStore>,
     /// Comfort and accessibility choices (#101) and their store.
@@ -393,10 +391,6 @@ impl DesktopShell {
                 .map_err(|error| error.to_string())
         }));
         self.configure_original_cd_preferences(directory.clone());
-        self.configure_original_video_preferences(stores(
-            &directory,
-            frontend_ui::VideoDetailStore::new,
-        ));
         self.configure_display_preferences(stores(&directory, frontend_ui::DisplayStore::new));
         self.configure_comfort(stores(&directory, comfort::ComfortStore::new));
         // The modern menu's own choices (menu size, live background, …).
@@ -448,8 +442,6 @@ impl DesktopShell {
             audio_progress_updates: 0,
             audio_draft: AudioSettings::default(),
             audio_preferences: None,
-            video_preferences: None,
-            video_detail: crate::scene_detail::Selection::default(),
             display_preferences: crate::ui_display::Selection::default(),
             display_store: None,
             comfort: crate::ui_display::Comfort::default(),
@@ -608,7 +600,6 @@ impl DesktopShell {
     fn show_root_ui_contents(&mut self, ui: &mut ui::Ui) {
         // Set again below only if the modern menu draws this frame.
         self.menu.last_screen = None;
-        self.video_detail.publish(ui.ctx());
         self.display_preferences.publish(ui.ctx());
         self.publish_comfort(ui.ctx());
         self.maintain_audio_once(ui.ctx());

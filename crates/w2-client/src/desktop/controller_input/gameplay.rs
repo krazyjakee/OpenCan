@@ -531,6 +531,17 @@ impl GameplayInput {
         }
     }
 
+    /// A walk key or the stick, not the pointer's own held walk.
+    fn player_walking(&self) -> bool {
+        self.axes[0] != 0
+            || self.held.iter().any(|binding| {
+                matches!(
+                    self.applied.lookup(*binding),
+                    Some(Control::WalkLeft | Control::WalkRight)
+                )
+            })
+    }
+
     fn control_held(&self, control: Control) -> bool {
         self.held.iter().any(|binding| {
             self.climbing
@@ -572,10 +583,13 @@ impl GameplayInput {
         if !self.active[Control::WalkLeft as usize] && !self.active[Control::WalkRight as usize] {
             self.mouse_walk = 0;
         }
+        //A walk the player holds always wins. Held aim stops a walking worm,
+        //and turning towards a pointer behind it presses the opposite walk,
+        //so the pointer neither aims nor turns until the walk is let go.
         let pointer = self
             .pointer
             .filter(|pointer| self.applied.mouse_play.aim && self.aim_follow && pointer.over_world)
-            .filter(|_| accepts && !paused);
+            .filter(|_| accepts && !paused && !self.player_walking());
         let walk = pointer
             .filter(|pointer| self.worm_taken || !pointer.worm_choice)
             .map_or(0, |pointer| pointer.turn);

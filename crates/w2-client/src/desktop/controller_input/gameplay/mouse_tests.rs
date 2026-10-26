@@ -313,3 +313,64 @@ fn modern_w_and_s_climb_the_rope() {
         [GameInput::Press(Control::Backflip)]
     );
 }
+
+#[test]
+fn the_retired_detail_shortcut_is_never_bound_and_frees_a_saved_insert() {
+    let classic = Bindings::classic();
+    assert_eq!(classic.shortcuts.bindings(Shortcut::CycleDetail).count(), 0);
+    assert!(!Shortcut::CycleDetail.remappable());
+    // An older classic record still binds Insert to the retired shortcut.
+    let text = String::from_utf8(store::encode(&classic)).unwrap();
+    let (rest, last) = text.trim_end().rsplit_once('\n').unwrap();
+    assert_eq!(
+        last, "None,None,None",
+        "CycleDetail is the last shortcut line"
+    );
+    let old = format!("{rest}\nInsert,None,None\n");
+    let mut loaded = store::decode(old.as_bytes()).unwrap();
+    assert_eq!(loaded, classic);
+    assert_eq!(
+        loaded
+            .shortcuts
+            .bind(Shortcut::CycleDetail, Binding::Key(ui::Key::Insert)),
+        Err("Visual detail is fixed at the maximum.")
+    );
+    // Insert is free for another shortcut.
+    loaded
+        .shortcuts
+        .bind(Shortcut::CenterWorm, Binding::Key(ui::Key::Insert))
+        .unwrap();
+}
+
+/// A held walk key beats the pointer. Held pointer aim stops a walking worm,
+/// and a pointer behind it would press the opposite walk, so once the mouse
+/// moves while walking, the pointer must neither aim nor turn the worm.
+#[test]
+fn a_held_walk_key_beats_pointer_aim_and_turning() {
+    let mut input = modern(WorldPointer::new(true, false, Some(0), 0));
+    let key = |pressed| ui::Event::Key {
+        key: ui::Key::ArrowLeft,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: ui::Modifiers::NONE,
+    };
+    assert_eq!(
+        route(&mut input, vec![key(true)]).0,
+        [GameInput::Press(Control::WalkLeft)]
+    );
+    // The crosshair is off the pointer, which now lies behind the worm, and
+    // the mouse moves.
+    input.pointer = Some(WorldPointer::new(true, false, Some(30), 1));
+    let moved = vec![ui::Event::PointerMoved(ui::pos2(6.0, 5.0))];
+    assert_eq!(route(&mut input, moved).0, []);
+    assert_eq!(route(&mut input, Vec::new()).0, []);
+    // Once the key is let go, the pointer turns the worm round again.
+    assert_eq!(
+        route(&mut input, vec![key(false)]).0,
+        [
+            GameInput::Release(Control::WalkLeft),
+            GameInput::Press(Control::WalkRight)
+        ]
+    );
+}

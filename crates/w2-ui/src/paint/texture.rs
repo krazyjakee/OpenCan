@@ -93,6 +93,10 @@ impl Default for TextureId {
 pub enum TextureFilter {
     Nearest,
     Linear,
+    /// Pixel art: nearest inside each source texel, with a one-output-pixel
+    /// premultiplied blend across texel seams. Identical to nearest at whole
+    /// magnifications; fractional ones keep every texel the same width.
+    Sharp,
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TextureWrapMode {
@@ -118,6 +122,14 @@ impl TextureOptions {
         minification: TextureFilter::Linear,
         wrap_mode: TextureWrapMode::ClampToEdge,
     };
+    pub const SHARP: Self = Self {
+        magnification: TextureFilter::Sharp,
+        minification: TextureFilter::Sharp,
+        wrap_mode: TextureWrapMode::ClampToEdge,
+    };
+    pub(crate) fn is_sharp(self) -> bool {
+        self.magnification == TextureFilter::Sharp
+    }
 }
 impl Default for TextureOptions {
     fn default() -> Self {

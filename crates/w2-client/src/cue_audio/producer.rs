@@ -314,6 +314,7 @@ impl MovementAudioCommit {
 
 /// Source/roster projection attached to the sole authoritative host owner.
 /// It retains no duplicate simulation, RNG or pose.
+#[derive(Clone)]
 pub struct MovementAudioProjection {
     binding: Arc<Binding>,
     /// Admission records raw identities by physical slot. A match retains its

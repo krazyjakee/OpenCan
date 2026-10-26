@@ -33,6 +33,7 @@ pub enum Shortcut {
     CycleNames,
     Chat,
     ///Appended so recorded and saved shortcut codes keep their identities.
+    ///Retired: detail is fixed at the maximum, so it is never bound or shown.
     CycleDetail,
 }
 
@@ -68,6 +69,11 @@ impl Shortcut {
 
     pub fn from_code(code: u8) -> Option<Self> {
         Self::ALL.get(usize::from(code)).copied()
+    }
+
+    /// Shown in the controls settings and bindable.
+    pub const fn remappable(self) -> bool {
+        !matches!(self, Self::CycleDetail)
     }
 
     pub const fn gameplay(self) -> bool {
@@ -152,7 +158,6 @@ impl ShortcutBindings {
         bindings.keys[Shortcut::CenterWorm as usize] = Some(Key::Home);
         bindings.keys[Shortcut::CycleNames as usize] = Some(Key::Delete);
         bindings.keys[Shortcut::Chat as usize] = Some(Key::Backtick);
-        bindings.keys[Shortcut::CycleDetail as usize] = Some(Key::Insert);
         bindings
     }
 
@@ -168,6 +173,9 @@ impl ShortcutBindings {
     }
 
     pub fn bind(&mut self, shortcut: Shortcut, binding: Binding) -> Result<(), &'static str> {
+        if !shortcut.remappable() {
+            return Err("Visual detail is fixed at the maximum.");
+        }
         match binding {
             Binding::Key(Key::Escape) | Binding::Pad(GameButton::Select) => {
                 return Err("Escape and controller Select remain navigation/cancel controls.");
@@ -190,6 +198,13 @@ impl ShortcutBindings {
             Binding::Pad(button) => self.pads[index] = Some(button),
         }
         Ok(())
+    }
+
+    pub fn unbind_all(&mut self, shortcut: Shortcut) {
+        let index = shortcut as usize;
+        self.keys[index] = None;
+        self.mouse[index] = None;
+        self.pads[index] = None;
     }
 
     pub fn bindings(&self, shortcut: Shortcut) -> impl Iterator<Item = Binding> + '_ {

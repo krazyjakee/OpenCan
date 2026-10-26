@@ -16,6 +16,8 @@ const GRADIENT_OUTER: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x1a);
 pub(super) struct Batch {
     origin: Pos2,
     scale: f32,
+    /// Physical pixels per logical pixel; drifting layers snap to this grid.
+    grid: f64,
     meshes: Vec<Mesh>,
 }
 
@@ -24,8 +26,24 @@ impl Batch {
         Self {
             origin,
             scale,
+            grid: 1.0,
             meshes: Vec::new(),
         }
+    }
+
+    /// Let drifting layers move by whole physical pixels rather than whole
+    /// logical ones, so they glide while each texel stays crisp.
+    pub(super) fn on_physical_grid(mut self, pixels_per_point: f32) -> Self {
+        let grid = f64::from(self.scale * pixels_per_point);
+        if grid.is_finite() && grid >= 1.0 {
+            self.grid = grid;
+        }
+        self
+    }
+
+    /// Round a drifting position to the physical pixel grid.
+    pub(super) fn glide(&self, value: f64) -> f64 {
+        js_round(value * self.grid) / self.grid
     }
 
     pub(super) fn quad(
@@ -96,6 +114,21 @@ impl Batch {
         self.cell(sheet, tex, frame, (left, js_round(y) - ay), flip, color);
     }
 
+    /// A drifting sprite (cloud, debris): anchored like `sprite`, unmirrored,
+    /// but placed on the physical grid.
+    pub(super) fn gliding_sprite(
+        &mut self,
+        sheet: &Sheet,
+        tex: &Tex,
+        frame: usize,
+        (x, y): (f64, f64),
+        color: Color32,
+    ) {
+        let (ax, ay) = (f64::from(sheet.anchor.0), f64::from(sheet.anchor.1));
+        let at = (self.glide(x - ax), self.glide(y - ay));
+        self.cell(sheet, tex, frame, at, false, color);
+    }
+
     #[cfg(test)]
     pub(super) fn into_meshes(self) -> Vec<Mesh> {
         self.meshes
@@ -149,16 +182,16 @@ pub(super) fn draw(batch: &mut Batch, frame: &Frame<'_>) {
                 - 150.0;
             let f = cloud.frame_at(ticks / 4 + i * 5, true);
             let y = h * (0.12 + 0.07 * (i % 3) as f64);
-            batch.sprite(cloud, tex, f, (x, y), false, Color32::WHITE);
+            batch.gliding_sprite(cloud, tex, f, (x, y), Color32::WHITE);
         }
     }
     // Distant background scenery, repeated, slow parallax.
     if let (Some(back), Some(tex)) = (&frame.theme.back, &frame.theme_tex.back) {
         let (bw, bh) = (f64::from(back.cell.0), f64::from(back.cell.1));
-        let by = js_round(scene.water_y - bh + 18.0 - look_y * 2.0);
+        let by = batch.glide(scene.water_y - bh + 18.0 - look_y * 2.0);
         let mut x = -((look_x * 3.0) % bw) - bw;
         while x < w {
-            batch.cell(back, tex, 0, (js_round(x), by), false, Color32::WHITE);
+            batch.cell(back, tex, 0, (batch.glide(x), by), false, Color32::WHITE);
             x += bw;
         }
     }
@@ -201,14 +234,7 @@ pub(super) fn draw(batch: &mut Batch, frame: &Frame<'_>) {
             let alpha = ((0.5 + d.depth * 0.5) * 255.0).round() as u8;
             let f = (d.frame as usize + (ticks / 2) as usize) % count;
             let tint = Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
-            batch.sprite(
-                sheet,
-                tex,
-                f,
-                (d.x - look_x * 8.0 * d.depth, d.y),
-                false,
-                tint,
-            );
+            batch.gliding_sprite(sheet, tex, f, (d.x - look_x * 8.0 * d.depth, d.y), tint);
         }
     }
     waves(batch, frame, 2, 5);
@@ -276,7 +302,7 @@ fn waves(batch: &mut Batch, frame: &Frame<'_>, from: i64, to: i64) {
                 sheet,
                 tex,
                 f,
-                (js_round(x), js_round(y)),
+                (batch.glide(x), batch.glide(y)),
                 false,
                 Color32::WHITE,
             );
@@ -286,7 +312,7 @@ fn waves(batch: &mut Batch, frame: &Frame<'_>, from: i64, to: i64) {
             && let Some(fill) = &frame.theme_tex.fill
         {
             // A repeating tile, aligned to the view's origin like a canvas pattern.
-            let top = js_round(y + wh - 4.0);
+            let top = batch.glide(y + wh - 4.0);
             let (fw, fh) = (f64::from(fill.size.0), f64::from(fill.size.1));
             let uv = Rect::from_min_max(
                 pos2(0.0, (top / fh) as f32),

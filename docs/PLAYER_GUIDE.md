@@ -183,7 +183,6 @@ were; choose a preset to switch.
 | Move the camera | | Rest the pointer at a screen edge | |
 | Centre on the active worm | Home | | |
 | Name and health labels | Delete (cycles both, health only, none) | | |
-| Visual detail level | Insert | | |
 | Action replay | R | | |
 | Chat | Backtick (the key left of `1`) | | |
 | Match menu | Escape | | |
@@ -363,8 +362,8 @@ During a match, **Replay this action (R)** replays the last action, and
 **Review completed action** shows earlier actions, also from Results
 (**Full report → Rounds → Watch last action** in the modern menu). Pause or
 play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
-with Escape or **Return to live match**. Replays mute sound effects but not
-music, and never change the match.
+with Escape or **Return to live match**. Replays play the action's sound
+effects and speech, except while fast-forwarding, and never change the match.
 
 Replays are kept in memory only; there is no replay file to save or load.
 
@@ -424,7 +423,7 @@ The working directory is never used.
 | `missions-v1.w2progress` | Mission progress |
 | `gameplay-controls.conf`, `preview-keys-v1.conf` | Controls |
 | `audio-settings.bin`, `cd-order-v1.bin`, `music-files-v1.txt` | Audio and music order |
-| `display-v1.conf`, `video-detail-v1.conf` | Display |
+| `display-v1.conf` | Display |
 | `menu-v1.conf`, `comfort-v1.conf` | Menu size, background, fullscreen, censoring, classic menus, update checks, whether the first-run controls choice was made; accessibility |
 | `multiplayer-v1.conf`, `multiplayer-servers-v1.conf` | Online name, nation and servers |
 | `data-folder-v1.conf` | The game-data folder last used |

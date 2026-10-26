@@ -27,6 +27,8 @@ struct ActiveMatch {
     result: Option<HotseatResult>,
     faulted: bool,
     cues: CommittedCueAudio,
+    /// Whether `cues` currently presents an action replay's playback.
+    replay_cues: bool,
     captions: super::match_ui::CaptionLog,
     audio_pause: MatchAudioPause,
     music: Option<SourceMusicPlaylist>,
@@ -468,6 +470,7 @@ impl DesktopShell {
             result: None,
             faulted: false,
             cues: CommittedCueAudio::default(),
+            replay_cues: false,
             captions: super::match_ui::CaptionLog::new(session.id()),
             audio_pause: MatchAudioPause::default(),
             music: None,
@@ -708,6 +711,17 @@ impl DesktopShell {
         let Some(active) = &mut self.hotseat.active else {
             return;
         };
+        //Live and replay cues share the one original voice pool, so each side
+        //starts from a silent owner. Crowd and envelope loops re-synchronize
+        //from their next snapshot. Stopping resets the bank resolver too.
+        let replay_cues = active
+            .runtime
+            .action_replay_status()
+            .is_some_and(|status| status.viewing);
+        if replay_cues != active.replay_cues {
+            active.replay_cues = replay_cues;
+            active.cues.stop(&mut self.audio);
+        }
         active.cues.set_bank_resolver(bank_resolver);
         active
             .audio_pause

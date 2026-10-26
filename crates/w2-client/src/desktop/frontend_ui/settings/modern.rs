@@ -7,21 +7,6 @@ impl DesktopShell {
         self.menu_panel.settings.video.censor = censor;
     }
 
-    /// Choose original video detail 0..=5 and save it, as the Video page does.
-    pub(in crate::desktop) fn choose_video_detail(&mut self, detail: u8) -> Result<(), String> {
-        self.apply_original_video_detail(detail)?;
-        self.restore_original_video_detail(detail)
-    }
-
-    /// The original caption for video detail `detail` (strings 2002..2007).
-    pub(in crate::desktop) fn video_detail_caption(&self, detail: u8) -> String {
-        let index = usize::from(detail.min(5));
-        self.menu_panel
-            .original_string(2002 + u16::from(detail.min(5)))
-            .unwrap_or(video::LEVELS[index])
-            .to_owned()
-    }
-
     /// The original menu artwork's import status.
     pub(in crate::desktop) fn artwork_status(&self) -> &str {
         if self.menu_panel.message.is_empty() {

@@ -37,7 +37,6 @@ fn settings_survive_a_restart() {
     first.menu.settings.prefs.live_background = false;
     first.menu.settings.prefs.fullscreen = true;
     first.save_menu_prefs();
-    first.choose_video_detail(2).unwrap();
     first
         .apply_display_preferences(UiSize::Integer(2), WorldZoom::Wide)
         .unwrap();
@@ -79,7 +78,6 @@ fn settings_survive_a_restart() {
     assert!(!second.menu.live_background);
     assert!(second.menu.settings.prefs.fullscreen);
     assert!(second.menu.settings.fullscreen_pending);
-    assert_eq!(second.original_video_detail(), 2);
     assert_eq!(second.display_preferences.ui_size(), UiSize::Integer(2));
     assert_eq!(second.display_preferences.world_zoom(), WorldZoom::Wide);
     assert!(!second.censor_chat());

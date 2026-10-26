@@ -79,7 +79,6 @@ pub(super) struct MatchPresentation {
     replay_overlay: crate::desktop::match_ui::ReplayOverlay,
     clock_motion: crate::desktop::match_ui::ClockMotion,
     environment_scene: crate::hotseat_match::runtime::presentation::environment::EnvironmentScene,
-    video_detail: Option<crate::scene_detail::Selection>,
 }
 
 #[derive(Clone)]
@@ -264,11 +263,6 @@ impl MatchPresentation {
         });
     }
 
-    ///Classic Insert: 444642 advances the shared scene detail only.
-    pub(super) fn cycle_scene_detail(&mut self) -> Result<(), String> {
-        self.environment_scene.cycle_detail()
-    }
-
     pub(super) fn center_on_active_worm(&mut self, core: &MatchCore) -> Result<(), String> {
         let source = PixelSize::new(
             u32::from(self.terrain.width),
@@ -395,18 +389,8 @@ impl MatchPresentation {
                 crate::hotseat_match::runtime::presentation::environment::EnvironmentScene::new(
                     core,
                 ),
-            video_detail: None,
         })
     }
-    fn apply_video_detail(&mut self, ctx: &ui::Context) {
-        if let Some(choice) = crate::scene_detail::Selection::current(ctx)
-            && self.video_detail != Some(choice)
-        {
-            self.environment_scene.apply_video_detail(choice);
-            self.video_detail = Some(choice);
-        }
-    }
-
     pub(super) fn terrain_changed(&mut self) {
         self.dirty = true;
     }
@@ -783,7 +767,6 @@ impl MatchPresentation {
         clock: crate::desktop::match_ui::ClockState,
         replay: bool,
     ) -> Result<Option<w2_sim::ground_step::GroundPosition>, String> {
-        self.apply_video_detail(ui.ctx());
         self.apply_comfort(ui.ctx());
         let immersive = replay
             || ui.ctx().data(|data| {

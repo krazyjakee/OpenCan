@@ -75,6 +75,13 @@ impl ActionReplayAnchor {
 }
 
 impl NormalHotseatRuntime {
+    pub(crate) fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+    #[cfg(test)]
+    pub(crate) fn inject_fault(&mut self, error: &str) {
+        self.fault = Some(error.to_owned());
+    }
     pub(crate) fn capture_action_replay_anchor(&self) -> Result<ActionReplayAnchor, String> {
         // Keep the existing decoded-resource bound. Core collections already
         // retain their normal actor/command/capacity guards; no new registry,
@@ -180,6 +187,17 @@ impl NormalHotseatRuntime {
     }
     pub(crate) fn discard_action_replay_audio(&mut self) {
         self.audio_commits.clear();
+    }
+    ///Playback publishes through a copy of the live producer: the same
+    ///session, source and roster banks, so its cues reach the same owner.
+    pub(crate) fn adopt_action_replay_audio(&mut self, live: &Self) {
+        self.audio_projection = live.audio_projection.clone();
+        self.audio_commits.clear();
+    }
+    ///Leave replay presentation without the Cancel a stopped match refuses.
+    pub(crate) fn abandon_action_replay(&mut self) {
+        self.reset_action_replay_clock();
+        self.presentation.finish_replay_presentation();
     }
     pub(crate) fn finish_action_replay(&mut self, focused: bool) -> Result<(), String> {
         self.accept(AcceptedMatchAction::Input(GameInput::Cancel), None)?;

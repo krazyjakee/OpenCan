@@ -132,6 +132,9 @@ impl RetainedWeaponConfiguration {
 }
 
 /// UI draft text is retained in memory; only valid seed edits enter AppState.
+/// The original's highest video detail, "Full, including parallax background".
+pub(crate) const SCENE_DETAIL: u8 = 5;
+
 #[derive(Clone)]
 pub struct Shell {
     app: AppState,
@@ -143,7 +146,6 @@ pub struct Shell {
     options: Option<ImportedOptions>,
     option_projection: Option<RetainedOptionProjection>,
     retained_friction_byte: u8,
-    imported_scene_detail: Option<u8>,
     existing_inventories: [[u8; 49]; 6],
     friction_source: FrictionSource,
     teams: Option<TeamImport>,
@@ -165,7 +167,6 @@ impl Default for Shell {
             options: None,
             option_projection: None,
             retained_friction_byte: 96,
-            imported_scene_detail: None,
             existing_inventories: [[0; 49]; 6],
             friction_source: FrictionSource::FrontendInitialization,
             teams: None,
@@ -193,25 +194,14 @@ impl Shell {
             && self.team_selectors == other.team_selectors
             && self.retained_friction_byte == other.retained_friction_byte
             && self.friction_source == other.friction_source
-            && self.imported_scene_detail == other.imported_scene_detail
             && self.existing_inventories == other.existing_inventories
     }
 
-    ///Supplied checked GAMEccf, copied by4403e0 to live9db7/shared8fb8.
-    ///This preserves import provenance separately from the proved fresh
-    ///frontend fallback. Failed GAME reconciliation cannot replace it.
-    pub(crate) fn imported_scene_detail_byte(&self) -> Option<u8> {
-        self.imported_scene_detail
-    }
-
-    ///Actual normal frontend source when no applied GAME supplies its byte.
-    ///42bb04 calls4deea6("Worms2", "VideoSetting",3); the captured getter
-    ///and exact import cells bind RegQueryValueExA/GetPrivateProfileIntA.
-    ///Their missing-setting fallback reaches the caller's AL store unchanged.
-    ///The Rust profile has no separate original VideoSetting override: an
-    ///applied checked GAME takes precedence, with no clamping or OPT alias.
+    ///Scene detail (the original GAMEccf / VideoSetting byte) is always the
+    ///maximum, full parallax: imported GAME bytes and saved choices are not
+    ///consulted, so every new match draws and advances all ambient detail.
     pub(crate) fn scene_detail_byte(&self) -> u8 {
-        self.imported_scene_detail_byte().unwrap_or(3)
+        SCENE_DETAIL
     }
 
     pub fn imported_options(&self) -> Option<&ImportedOptions> {
@@ -568,7 +558,6 @@ impl Shell {
         let record = w2_formats::game_config::GameConfigRecord::parse(game).string_err()?;
         let seed = record.seed_word();
         let retained_friction_byte = record.raw_bytes()[0xa9c];
-        let imported_scene_detail = record.raw_bytes()[0xccf];
         let mut existing_inventories = [[0; 49]; 6];
         for (slot, inventory) in existing_inventories.iter_mut().enumerate() {
             let start = 0x47b + slot * 0x108;
@@ -613,7 +602,6 @@ impl Shell {
         }
         self.next_content_id = next;
         self.retained_friction_byte = retained_friction_byte;
-        self.imported_scene_detail = Some(imported_scene_detail);
         self.existing_inventories = existing_inventories;
         self.friction_source = FrictionSource::ImportedSetup;
         self.option_projection = projection;

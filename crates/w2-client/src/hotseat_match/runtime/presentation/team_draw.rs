@@ -323,7 +323,7 @@ pub(super) fn paint_girder(
         let texture = painter.ctx().load_texture(
             "normal-original-girder-preview",
             ui::ColorImage::from_rgba_unmultiplied(size, &rgba),
-            ui::TextureOptions::NEAREST,
+            ui::TextureOptions::SHARP,
         );
         let cached = GirderTexture {
             source,

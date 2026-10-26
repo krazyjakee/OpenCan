@@ -60,7 +60,6 @@ Settings and edits live in your settings folder
 | "Preview keys not saved: user storage is unavailable. Applied keys work for this run." | The settings folder cannot be written. |
 | "Control storage unavailable; applied for this run." | Controls cannot be saved. |
 | "Audio settings not saved or applied: … Current settings retained." | Audio settings cannot be saved. |
-| "Video-detail storage has no free temporary slot; saved value was retained." | Leftover temporary files block the save. |
 | "User content storage must be outside original game data." | The settings folder points inside the game data. |
 
 When a save fails, applied values work for the current run and the previous
