@@ -184,19 +184,7 @@ impl NetworkHotseatRuntime {
 
     /// Whether the active team belongs to this peer's player.
     fn local_turn(&self) -> bool {
-        if !self.driver.running() {
-            return false;
-        }
-        let session = self.session();
-        let local = session.coordinator().local_peer();
-        session.owner().is_some_and(|owner| {
-            session
-                .coordinator()
-                .config()
-                .teams
-                .get(usize::from(owner.team).saturating_sub(1))
-                == Some(&Controller::Human(local))
-        })
+        self.driver.running() && self.session().holds_turn()
     }
 
     fn queue(&mut self, action: Action) -> Result<(), String> {
@@ -308,7 +296,13 @@ impl NetworkHotseatRuntime {
             match self.driver.step(&self.pending) {
                 Ok(true) => self.pending.clear(),
                 Ok(false) => {}
-                Err(error) => self.message = error.to_string(),
+                // Input that failed to frame never frames later; retrying it
+                // every step would keep this player from framing any tick,
+                // stalling the match for everyone (#83).
+                Err(error) => {
+                    self.pending.clear();
+                    self.message = error.to_string();
+                }
             }
         }
         // Do not build unbounded debt while waiting for a slow peer.
@@ -433,7 +427,15 @@ impl HotseatRuntime for NetworkHotseatRuntime {
     fn capture_input(&mut self, _: &ui::Context, _: &mut ui::RawInput) {}
     fn logic(&mut self, ctx: &ui::Context) {
         self.pump();
-        ctx.request_repaint_after(STEP_INTERVAL);
+        // Pump at the display's pace, as local play redraws (#81). Waking 20
+        // ms after each frame's logic made every frame longer than a tick
+        // (30 Hz where vsync rounds it up), so received ticks and this
+        // player's frames waited longer and ticks were stepped in pairs.
+        ctx.request_repaint_after(
+            self.runtime()
+                .presentation_redraw_interval()
+                .min(STEP_INTERVAL),
+        );
     }
     fn draw_status(&mut self, ui: &mut ui::Ui) {
         self.session_mut().draw_status(ui);
@@ -470,11 +472,15 @@ impl HotseatRuntime for NetworkHotseatRuntime {
         }
         let rows = self.network_status_rows();
         let diagnostics = self.driver.diagnostics();
+        let detail = ui.ctx().data(|data| {
+            data.get_temp::<bool>(ui::Id::new("classic129-chat-open"))
+                .unwrap_or(false)
+        });
         paint_network_status(
             ui,
             area,
             &rows,
-            &diagnostics,
+            detail.then_some(diagnostics.as_str()),
             &self.runtime().core().resources.match_ui_art,
         );
         let fade = self.driver.terminal_fade();
@@ -743,14 +749,17 @@ fn paint_network_status(
     ui: &mut ui::Ui,
     area: ui::Rect,
     rows: &[NetworkStatusRow],
-    diagnostics: &str,
+    // Tick diagnostics are debug detail: shown only while the F-keys address
+    // this panel (chat open), never during normal play.
+    diagnostics: Option<&str>,
     art: &super::match_ui::MatchUiArt,
 ) -> ui::Rect {
     let scale = (area.width() / 640.0)
         .min(area.height() / 480.0)
         .clamp(1.0, 2.0);
     let width = (300.0 * scale).min(area.width());
-    let height = ((rows.len() as f32 * 12.0 + 18.0) * scale).min(area.height());
+    let footer = if diagnostics.is_some() { 18.0 } else { 4.0 };
+    let height = ((rows.len() as f32 * 12.0 + footer) * scale).min(area.height());
     let top = (area.top() + 30.0 * scale).min(area.bottom() - height);
     let panel =
         ui::Rect::from_min_size(ui::pos2(area.right() - width, top), ui::vec2(width, height));
@@ -820,6 +829,9 @@ fn paint_network_status(
             node.set_label(row.label());
         });
     }
+    let Some(diagnostics) = diagnostics else {
+        return panel;
+    };
     let response = ui.interact(
         panel,
         ui::Id::new("network-diagnostics"),

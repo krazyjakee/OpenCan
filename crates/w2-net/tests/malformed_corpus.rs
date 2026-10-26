@@ -88,9 +88,11 @@ fn seeds() -> Vec<Vec<u8>> {
         Message::Tick(TickBatch {
             session: SESSION,
             revision: 1,
+            // The wire leaves out the frames a batch delivers; peers
+            // restore them, so a decoded batch never carries any.
             work: TickCommand {
                 tick: TickIndex(10),
-                command: vec![frame(10, 10), frame(20, 10)],
+                command: vec![],
             },
             future: vec![frame(10, 12)],
         }),

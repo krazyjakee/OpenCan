@@ -63,6 +63,19 @@ impl Writer {
         self.wide(f.observed_tick.0);
         self.wide(f.tick.0);
         self.wide(f.sequence);
+        self.frame_input(f);
+    }
+    /// A lockstep frame inside a message that already names its session:
+    /// the sequence is always tick + 1 and the observed tick is the tick less
+    /// the input delay, so only the delay byte is sent (#80).
+    fn compact_frame(&mut self, f: &PeerFrame, delay: u8) {
+        self.word(f.peer.0);
+        self.wide(f.tick.0);
+        self.byte(delay);
+        self.frame_input(f);
+    }
+    /// What the player put into a frame: the turn it saw and its actions.
+    fn frame_input(&mut self, f: &PeerFrame) {
         self.byte(u8::from(f.owner.is_some()));
         if let Some(o) = f.owner {
             self.byte(o.team);
@@ -144,6 +157,28 @@ impl<'a> Reader<'a> {
         let observed_tick = TickIndex(self.wide()?);
         let tick = TickIndex(self.wide()?);
         let sequence = self.wide()?;
+        let (owner, actions) = self.frame_input()?;
+        let f = PeerFrame {
+            session,
+            revision,
+            peer,
+            observed_tick,
+            tick,
+            sequence,
+            owner,
+            actions,
+        };
+        wire_frame(&f)?;
+        Ok(f)
+    }
+    fn compact_frame(&mut self, session: SessionId, revision: u64) -> Result<PeerFrame, Error> {
+        let peer = PeerId(self.word()?);
+        let tick = self.wide()?;
+        let delay = self.byte()?;
+        let (owner, actions) = self.frame_input()?;
+        rebuilt_frame(session, revision, peer, tick, delay, owner, actions)
+    }
+    fn frame_input(&mut self) -> Result<(Option<Owner>, Vec<Vec<u8>>), Error> {
         let owner = if self.boolean()? {
             Some(Owner {
                 team: self.byte()?,
@@ -162,19 +197,63 @@ impl<'a> Reader<'a> {
             }
             actions.push(self.take(n)?.to_vec());
         }
-        let f = PeerFrame {
-            session,
-            revision,
-            peer,
-            observed_tick,
-            tick,
-            sequence,
-            owner,
-            actions,
-        };
-        wire_frame(&f)?;
-        Ok(f)
+        Ok((owner, actions))
     }
+}
+/// A compactly sent frame with its implied fields restored.
+fn rebuilt_frame(
+    session: SessionId,
+    revision: u64,
+    peer: PeerId,
+    tick: u64,
+    delay: u8,
+    owner: Option<Owner>,
+    actions: Vec<Vec<u8>>,
+) -> Result<PeerFrame, Error> {
+    if delay > MAX_INPUT_DELAY {
+        return Err(Error::Bounds);
+    }
+    let f = PeerFrame {
+        session,
+        revision,
+        peer,
+        observed_tick: TickIndex(tick.checked_sub(u64::from(delay)).ok_or(Error::Bounds)?),
+        tick: TickIndex(tick),
+        sequence: tick.checked_add(1).ok_or(Error::Bounds)?,
+        owner,
+        actions,
+    };
+    wire_frame(&f)?;
+    Ok(f)
+}
+/// The input delay a frame was made with, if the compact form can carry it.
+fn frame_delay(f: &PeerFrame) -> Result<u8, Error> {
+    f.tick
+        .0
+        .checked_sub(f.observed_tick.0)
+        .and_then(|delay| u8::try_from(delay).ok())
+        .filter(|delay| *delay <= MAX_INPUT_DELAY && f.tick.0.checked_add(1) == Some(f.sequence))
+        .ok_or(Error::Sequence)
+}
+/// A tick batch sends only its newly agreed future frames, all observed at
+/// the batch's tick: the frames it delivers were sent in an earlier batch (or,
+/// without input delay, are these same frames), and every receiver already
+/// holds them (see [`Coordinator::restore_work`]). Returns the common delay.
+fn batch_delay(t: &TickBatch) -> Result<u8, Error> {
+    let Some(first) = t.future.first() else {
+        return Ok(0);
+    };
+    let delay = frame_delay(first)?;
+    for f in &t.future {
+        if f.session != t.session
+            || f.revision != t.revision
+            || f.observed_tick != t.work.tick
+            || frame_delay(f)? != delay
+        {
+            return Err(Error::Sequence);
+        }
+    }
+    Ok(delay)
 }
 fn config_into(w: &mut Writer, c: &SessionConfig) {
     w.identity(c.session, c.revision);
@@ -339,6 +418,11 @@ impl Message {
             }
             _ => {}
         }
+        let delay = match self {
+            Self::Frame(f) => frame_delay(f)?,
+            Self::Tick(t) => batch_delay(t)?,
+            _ => 0,
+        };
         let mut w = Writer(Vec::new());
         w.bytes(b"W2NS");
         w.short(PROTOCOL_VERSION);
@@ -360,19 +444,18 @@ impl Message {
             }
             Self::Frame(f) => {
                 w.byte(3);
-                w.frame(f);
+                w.identity(f.session, f.revision);
+                w.compact_frame(f, delay);
             }
             Self::Tick(t) => {
                 w.byte(4);
                 w.identity(t.session, t.revision);
                 w.wide(t.work.tick.0);
-                w.byte(t.work.command.len() as u8);
-                for f in &t.work.command {
-                    w.frame(f);
-                }
+                w.byte(delay);
                 w.byte(t.future.len() as u8);
                 for f in &t.future {
-                    w.frame(f);
+                    w.word(f.peer.0);
+                    w.frame_input(f);
                 }
             }
             Self::Control(c) => {
@@ -495,24 +578,41 @@ impl Message {
                     fingerprint: r.array()?,
                 })
             }
-            3 => Self::Frame(r.frame()?),
+            3 => {
+                let (session, revision) = r.identity()?;
+                Self::Frame(r.compact_frame(session, revision)?)
+            }
             4 => {
                 let (session, revision) = r.identity()?;
                 let tick = TickIndex(r.wide()?);
-                let n = r.count(MAX_PEERS)?;
-                let mut command = Vec::with_capacity(n);
-                for _ in 0..n {
-                    command.push(r.frame()?);
+                let delay = r.byte()?;
+                if delay > MAX_INPUT_DELAY {
+                    return Err(Error::Bounds);
                 }
+                let future_tick = tick.0.checked_add(u64::from(delay)).ok_or(Error::Bounds)?;
                 let n = r.count(MAX_PEERS)?;
                 let mut future = Vec::with_capacity(n);
                 for _ in 0..n {
-                    future.push(r.frame()?);
+                    let peer = PeerId(r.word()?);
+                    let (owner, actions) = r.frame_input()?;
+                    future.push(rebuilt_frame(
+                        session,
+                        revision,
+                        peer,
+                        future_tick,
+                        delay,
+                        owner,
+                        actions,
+                    )?);
                 }
+                // The delivered frames are restored by the receiver.
                 Self::Tick(TickBatch {
                     session,
                     revision,
-                    work: TickCommand { tick, command },
+                    work: TickCommand {
+                        tick,
+                        command: Vec::new(),
+                    },
                     future,
                 })
             }

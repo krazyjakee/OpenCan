@@ -1083,8 +1083,9 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
     /// One local fixed step: submit this peer's frames for every open tick
     /// it has not framed yet, up to its lead (see [`lead_ticks`]), and, on
     /// the host, order every tick whose frames are complete. The actions ride
-    /// the first new frame. Returns whether any frame was accepted; `false`
-    /// means keep the same input for the next step.
+    /// the first new frame. Returns whether the input was consumed: a frame
+    /// carried it, or it was stale (see below); `false` means keep the same
+    /// input for the next step.
     pub fn step(&mut self, actions: &[w2_replay::Action]) -> Result<bool, DriverError> {
         let local = self.local;
         if self.assembler.is_some() {
@@ -1097,6 +1098,15 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
         if session.desynchronized().is_some() && local != HOST_PEER {
             return Ok(false);
         }
+        // Input queued while this player held the turn can reach the step
+        // after the tick that ended it: the turn timer running out, retreat
+        // time expiring or the turn moving on (#83). It names no turn this
+        // player owns, so no frame could carry it; framing it anyway failed
+        // the step every time and the match stalled on every peer, waiting
+        // for this player's frames. It is dropped, like a delivered frame
+        // whose turn ended, and this player keeps framing ticks.
+        let stale = !actions.is_empty() && !session.holds_turn();
+        let actions: &[w2_replay::Action] = if stale { &[] } else { actions };
         let coordinator = session.coordinator();
         let player = coordinator.config().players().any(|p| p == local);
         let lead = match local == HOST_PEER {
@@ -1142,7 +1152,7 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
             self.frame_forfeited()?;
             self.order_ticks()?;
         }
-        Ok(submitted)
+        Ok(submitted || stale)
     }
 
     /// Host: order and broadcast every tick whose frames are complete, then
@@ -1192,3 +1202,6 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
 }
 
 impl std::error::Error for DriverError {}
+
+#[cfg(test)]
+mod tests;

@@ -110,6 +110,15 @@ impl NetworkMatch {
             turn_revision: turn.revision,
         })
     }
+    /// Whether this participant's player controls the team whose turn it is.
+    pub fn holds_turn(&self) -> bool {
+        let coordinator = &self.coordinator;
+        self.owner().is_some_and(|owner| {
+            coordinator
+                .config()
+                .controls(coordinator.local_peer(), owner.team)
+        })
+    }
     pub fn ready(&self) -> Result<w2_net::Ready, NetworkError> {
         Ok(self.coordinator.ready_message(
             self.identity.rules,
@@ -242,6 +251,8 @@ impl NetworkMatch {
         if self.integrity.desynchronized.is_some() {
             return Err(w2_net::Error::Desynchronized.into());
         }
+        let restored = self.coordinator.restore_work(batch);
+        let batch = restored.as_ref().unwrap_or(batch);
         self.coordinator.validate_tick(authenticated, batch)?;
         if self.runtime.input_context().tick != batch.work.tick {
             self.coordinator.stop_local(EndReason::SimulationFault);

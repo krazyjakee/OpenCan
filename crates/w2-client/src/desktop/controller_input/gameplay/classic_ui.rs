@@ -243,6 +243,11 @@ impl DesktopShell {
         self.classic_hotseat_overlay(
             self.game_input.classic_ui.weapons || self.game_input.classic_ui.chat,
         );
+        //The network F-key panel shows its tick diagnostics only while the
+        //chat composer, where F-keys address its rows, is open.
+        let chat = self.game_input.classic_ui.chat;
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(ui::Id::new("classic129-chat-open"), chat));
         self.classic_palette_changed(self.game_input.classic_ui.weapons);
         let fraction =
             self.classic_palette_fraction()

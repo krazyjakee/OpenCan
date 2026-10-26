@@ -144,6 +144,9 @@ impl<T: SessionTransport> LobbyHost<T> {
                 },
             })
             .collect();
+        // A joiner who enters its own teams gives up the seat it was given
+        // on admission once those teams reach its Teams Per Player.
+        self.release_extra_claims();
         if !self
             .slots
             .iter()
@@ -225,32 +228,7 @@ impl<T: SessionTransport> LobbyHost<T> {
                 self.events.push(LobbyEvent::TeamsOffered(*peer));
             }
         }
-        // A player's entered teams count first; extra claimed teams go.
-        let mut held: Vec<(PeerId, u8)> = Vec::new();
-        for peer in self.entered.iter().flatten() {
-            match held.iter_mut().find(|(holder, _)| holder == peer) {
-                Some((_, count)) => *count += 1,
-                None => held.push((*peer, 1)),
-            }
-        }
-        for (index, slot) in self.slots.iter_mut().enumerate() {
-            if self.entered.get(index).copied().flatten().is_some() {
-                continue;
-            }
-            if let SlotOwner::Peer(peer) = slot.owner {
-                let count = match held.iter_mut().find(|(holder, _)| *holder == peer) {
-                    Some((_, count)) => count,
-                    None => {
-                        held.push((peer, 0));
-                        &mut held.last_mut().expect("just pushed").1
-                    }
-                };
-                *count += 1;
-                if *count > teams {
-                    slot.owner = SlotOwner::Open;
-                }
-            }
-        }
+        self.release_extra_claims();
         self.changed()
     }
 
@@ -299,6 +277,71 @@ impl<T: SessionTransport> LobbyHost<T> {
             .iter()
             .filter(|slot| slot.owner == SlotOwner::Peer(peer))
             .count() as u8
+    }
+
+    /// Keep every player within Teams Per Player: a player's entered teams
+    /// count first, and claimed teams past the limit reopen.
+    fn release_extra_claims(&mut self) {
+        let teams = self.policy.teams_per_player;
+        let mut held: Vec<(PeerId, u8)> = Vec::new();
+        for peer in self.entered.iter().flatten() {
+            match held.iter_mut().find(|(holder, _)| holder == peer) {
+                Some((_, count)) => *count += 1,
+                None => held.push((*peer, 1)),
+            }
+        }
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if self.entered.get(index).copied().flatten().is_some() {
+                continue;
+            }
+            if let SlotOwner::Peer(peer) = slot.owner {
+                let count = match held.iter_mut().find(|(holder, _)| *holder == peer) {
+                    Some((_, count)) => count,
+                    None => {
+                        held.push((peer, 0));
+                        &mut held.last_mut().expect("just pushed").1
+                    }
+                };
+                *count += 1;
+                if *count > teams {
+                    slot.owner = SlotOwner::Open;
+                }
+            }
+        }
+    }
+
+    /// Seat `peer` in `slot`. At its Teams Per Player limit the player moves
+    /// from a team it claimed instead, so choosing another open team
+    /// switches to it. Entered teams are never claimable.
+    fn claim_for(&mut self, peer: PeerId, slot: usize) -> bool {
+        if self.entered_by(slot).is_some()
+            || self.slots.get(slot).map(|target| target.owner) != Some(SlotOwner::Open)
+        {
+            return false;
+        }
+        if self.holds(peer) >= self.policy.teams_per_player {
+            let Some(from) = (0..self.slots.len()).find(|index| {
+                self.slots[*index].owner == SlotOwner::Peer(peer)
+                    && self.entered_by(*index).is_none()
+            }) else {
+                return false;
+            };
+            self.slots[from].owner = SlotOwner::Open;
+        }
+        self.slots[slot].owner = SlotOwner::Peer(peer);
+        true
+    }
+
+    /// Admission seats a new player in the first open team, so joining
+    /// needs no extra choice; with none open it watches as a spectator.
+    fn seat(&mut self, peer: PeerId) {
+        if self.holds(peer) == 0
+            && let Some(slot) = (0..self.slots.len()).find(|index| {
+                self.slots[*index].owner == SlotOwner::Open && self.entered_by(*index).is_none()
+            })
+        {
+            self.slots[slot].owner = SlotOwner::Peer(peer);
+        }
     }
 
     pub(super) fn roster(&self) -> Roster {
@@ -518,6 +561,7 @@ impl<T: SessionTransport> LobbyHost<T> {
                     &LobbyMessage::Starting { session, revision },
                 );
             }
+            self.seat(peer);
             self.changed()?;
             self.send_room_games(peer)?;
             return self.send_setup(peer);
@@ -527,13 +571,7 @@ impl<T: SessionTransport> LobbyHost<T> {
         }
         match message {
             LobbyMessage::Claim { slot } => {
-                let allowed = self.holds(peer) < self.policy.teams_per_player
-                    && self.entered_by(usize::from(slot)).is_none();
-                if allowed
-                    && let Some(target) = self.slots.get_mut(usize::from(slot))
-                    && target.owner == SlotOwner::Open
-                {
-                    target.owner = SlotOwner::Peer(peer);
+                if self.claim_for(peer, usize::from(slot)) {
                     self.changed()?;
                 }
             }
@@ -629,25 +667,22 @@ impl<T: SessionTransport> LobbyHost<T> {
     }
 
     pub fn claim(&mut self, slot: usize) -> Result<(), LobbyError> {
-        if self.holds(HOST_PEER) >= self.policy.teams_per_player {
-            return Err(LobbyError::Unavailable(
-                "You already play as many teams as the game allows.".into(),
-            ));
-        }
         if self.entered_by(slot).is_some() {
             return Err(LobbyError::Unavailable(
                 "That team belongs to the player who entered it.".into(),
             ));
         }
-        match self.slots.get_mut(slot) {
-            Some(target) if target.owner == SlotOwner::Open => {
-                target.owner = SlotOwner::Peer(HOST_PEER);
-                self.changed()
-            }
-            _ => Err(LobbyError::Unavailable(
+        if self.slots.get(slot).map(|target| target.owner) != Some(SlotOwner::Open) {
+            return Err(LobbyError::Unavailable(
                 "That team is not available.".into(),
-            )),
+            ));
         }
+        if !self.claim_for(HOST_PEER, slot) {
+            return Err(LobbyError::Unavailable(
+                "You already play as many teams as the game allows.".into(),
+            ));
+        }
+        self.changed()
     }
 
     pub fn release(&mut self, slot: usize) -> Result<(), LobbyError> {

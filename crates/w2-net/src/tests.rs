@@ -310,6 +310,7 @@ fn wire_roundtrips_every_packet_and_rejects_every_truncation_trailing_version_an
     peers[0].queue_frame(PeerId(10), frame.clone()).unwrap();
     let other = peers[1].make_frame(None, vec![]).unwrap();
     peers[0].queue_frame(PeerId(20), other).unwrap();
+    let batch = peers[0].prepare_tick().unwrap();
     let messages = [
         Message::Offer(c.clone()),
         Message::Ready(Ready {
@@ -324,7 +325,7 @@ fn wire_roundtrips_every_packet_and_rejects_every_truncation_trailing_version_an
             fingerprint: c.fingerprint().unwrap(),
         }),
         Message::Frame(frame),
-        Message::Tick(peers[0].prepare_tick().unwrap()),
+        Message::Tick(batch.clone()),
         Message::Control(
             peers[0]
                 .control_message(SessionControl::Pause(true))
@@ -335,7 +336,14 @@ fn wire_roundtrips_every_packet_and_rejects_every_truncation_trailing_version_an
         let bytes = message.encode().unwrap();
         assert_eq!(&bytes[..4], b"W2NS");
         assert_eq!(bytes[4..6], PROTOCOL_VERSION.to_le_bytes());
-        assert_eq!(Message::decode(&bytes).unwrap(), message);
+        match (Message::decode(&bytes).unwrap(), &message) {
+            // A batch's delivered frames stay off the wire; peers restore them.
+            (Message::Tick(received), Message::Tick(sent)) => {
+                assert!(received.work.command.is_empty());
+                assert_eq!(peers[1].restore_work(&received).as_ref(), Some(sent));
+            }
+            (decoded, _) => assert_eq!(decoded, message),
+        }
         for end in 0..bytes.len() {
             assert!(Message::decode(&bytes[..end]).is_err());
         }
@@ -502,4 +510,46 @@ fn the_offer_carries_a_checked_victories_target_in_its_fingerprint() {
         assert_eq!(offer.validate(), Err(Error::InvalidConfig));
         assert!(Message::Offer(offer).encode().is_err());
     }
+}
+
+#[test]
+fn idle_lockstep_traffic_is_compact_and_batches_omit_the_frames_peers_hold() {
+    let mut peers = started(2);
+    let mut sizes = Vec::new();
+    for _ in 0..4 {
+        for (index, peer) in [(0, PeerId(10)), (1, PeerId(20))] {
+            let frame = peers[index].make_frame(None, vec![]).unwrap();
+            let bytes = Message::Frame(frame.clone()).encode().unwrap();
+            sizes.push(("frame", bytes.len()));
+            assert_eq!(Message::decode(&bytes).unwrap(), Message::Frame(frame));
+            let Message::Frame(frame) = Message::decode(&bytes).unwrap() else {
+                unreachable!()
+            };
+            peers[0].queue_frame(peer, frame).unwrap();
+        }
+        let batch = peers[0].prepare_tick().unwrap();
+        let bytes = Message::Tick(batch.clone()).encode().unwrap();
+        sizes.push(("tick", bytes.len()));
+        let Message::Tick(received) = Message::decode(&bytes).unwrap() else {
+            unreachable!()
+        };
+        for peer in &mut peers[1..] {
+            // Before the delay elapses a batch delivers nothing to restore.
+            let complete = peer
+                .restore_work(&received)
+                .unwrap_or_else(|| received.clone());
+            assert_eq!(complete, batch);
+            peer.acknowledge_tick(PeerId(10), &complete).unwrap();
+        }
+        peers[0].acknowledge_tick(PeerId(10), &batch).unwrap();
+        assert_eq!(peers[0].checkpoint_digest(), peers[1].checkpoint_digest());
+    }
+    // An empty frame is 46 bytes (61 in version 9) and a two-player idle
+    // batch 53 (257 in version 9, which repeated every delivered frame).
+    assert!(sizes.contains(&("frame", 46)) && sizes.contains(&("tick", 53)));
+    assert!(sizes.iter().all(|(_, size)| *size <= 53), "{sizes:?}");
+    // A frame whose implied sequence disagrees has no compact form.
+    let mut frame = peers[0].make_frame(None, vec![]).unwrap();
+    frame.sequence += 1;
+    assert_eq!(Message::Frame(frame).encode(), Err(Error::Sequence));
 }

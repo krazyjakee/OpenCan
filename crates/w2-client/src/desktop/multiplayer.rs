@@ -24,8 +24,10 @@ use w2_net::{PeerId, SessionId};
 
 /// Default ENet port, shared with the transport.
 pub(crate) const DEFAULT_PORT: u16 = network_transport::enet::DEFAULT_PORT;
-/// Lockstep input delay in ticks for interactive play.
-pub(crate) const INPUT_DELAY: u8 = 3;
+/// Lockstep input delay in ticks for interactive play. None: a joiner's
+/// frames already lead by its round trip, so a delay only postponed every
+/// input, the host's included, by its ticks (#81).
+pub(crate) const INPUT_DELAY: u8 = 0;
 
 /// Bounded wait for a Noray introduction when joining.
 const CONNECTING: &str = "Connecting to the host…";

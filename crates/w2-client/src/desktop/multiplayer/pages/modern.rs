@@ -489,6 +489,7 @@ impl DesktopShell {
             view.blocker.clone()
         } else {
             self.joiner_setup_status(view.setup.as_ref())
+                .or_else(|| self.joiner_seat_note())
         };
         let can_ready = view.host
             || self

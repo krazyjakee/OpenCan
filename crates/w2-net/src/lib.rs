@@ -24,8 +24,12 @@ pub use w2_sim::{TickCommand, TickIndex};
 /// adds players' Nation and the waiting-for-players list (#182); version 8
 /// lets players send frames ahead of the first open tick; version 9 adds the
 /// Victories Required series target to the lobby policy and the session
-/// offer, and the lobby's series-continues flag (#33).
-pub const PROTOCOL_VERSION: u16 = 9;
+/// offer, and the lobby's series-continues flag (#33); version 10 sends
+/// lockstep frames compactly and tick batches without the frames they
+/// deliver, which every peer already holds (#80).
+pub const PROTOCOL_VERSION: u16 = 10;
+/// The most ticks of input delay a session may configure.
+pub const MAX_INPUT_DELAY: u8 = 8;
 pub const MAX_PEERS: usize = 8;
 pub const MAX_TEAMS: usize = 6;
 pub const MAX_ASSETS: usize = 32;
