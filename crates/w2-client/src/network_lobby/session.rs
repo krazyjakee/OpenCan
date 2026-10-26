@@ -45,27 +45,64 @@ impl From<TransportError> for DriverError {
     }
 }
 
-/// Lockstep conditions that mean "not yet", not failure.
-/// A joiner keeps its frames this many ticks beyond one measured round trip
-/// ahead of the first open tick, covering both ends' poll and step cadence.
+/// A joiner starts with its frames this many ticks beyond one measured round
+/// trip ahead of the first open tick, covering both ends' poll and step
+/// cadence, until the host's pacing reports size its lead (#85).
 const LEAD_MARGIN: u64 = 3;
 /// The lead (ticks) while the transport has no round-trip estimate.
 const UNKNOWN_RTT_LEAD: u64 = 8;
+/// The fewest ticks a joiner's frames should reach the host ahead of the
+/// tick it orders: one absorbs a step's jitter at either end.
+const TARGET_SLACK: i8 = 1;
 
 /// How far past the first open tick a joiner sends frames. Without a lead
 /// every tick would wait a full round trip for the joiner's next frame, so
 /// the match ran at a fraction of real time. The host paces the match; its
-/// own frames need no lead.
-fn lead_ticks(rtt: Option<std::time::Duration>, input_delay: u8) -> u64 {
-    let lead = rtt.map_or(UNKNOWN_RTT_LEAD, |rtt| {
-        let step = crate::fixed_step::STEP_INTERVAL.as_millis();
-        u64::try_from(rtt.as_millis().div_ceil(step))
-            .unwrap_or(u64::MAX)
-            .saturating_add(LEAD_MARGIN)
-    });
-    lead.min(w2_net::FUTURE_TICKS - 1 - u64::from(input_delay))
+/// own frames need no lead. The lead is one measured round trip plus a
+/// margin, offset by `adjust`, which the host's pacing reports move (see
+/// [`paced`]): ENet's round trip includes each end's service interval, so a
+/// fixed margin kept LAN frames ticks earlier than needed. `adjust` is kept
+/// to what the lead can use: at least one tick, within the window.
+fn lead_ticks(rtt: Option<std::time::Duration>, adjust: &mut i64, input_delay: u8) -> u64 {
+    let base = rtt
+        .map_or(UNKNOWN_RTT_LEAD, |rtt| {
+            let step = crate::fixed_step::STEP_INTERVAL.as_millis();
+            u64::try_from(rtt.as_millis().div_ceil(step))
+                .unwrap_or(u64::MAX)
+                .saturating_add(LEAD_MARGIN)
+        })
+        .min(w2_net::FUTURE_TICKS) as i64;
+    let most = (w2_net::FUTURE_TICKS - 1 - u64::from(input_delay)) as i64;
+    *adjust = (*adjust).clamp(1 - base, most - base);
+    (base + *adjust) as u64
 }
 
+/// A joiner's lead adjustment after the host's pacing report of `slack`:
+/// it grows quickly when the host waited (two ticks) or had no slack (one),
+/// and shrinks one tick per report, at most one per hash window, while its
+/// frames arrive earlier than needed.
+fn paced(adjust: i64, slack: i8) -> i64 {
+    let step = match slack {
+        i8::MIN..=-1 => 2,
+        0 => 1,
+        TARGET_SLACK => 0,
+        _ => -1,
+    };
+    let bound = w2_net::FUTURE_TICKS as i64;
+    (adjust + step).clamp(-bound, bound)
+}
+
+/// Host: how early one joiner's frames reached it over the current hash
+/// window (#85).
+struct Slack {
+    peer: PeerId,
+    /// The fewest ticks its frames ran past a tick the host ordered.
+    least: u64,
+    /// The host waited for its frames and has told it so.
+    waited: bool,
+}
+
+/// Lockstep conditions that mean "not yet", not failure.
 fn waiting(error: &NetworkError) -> bool {
     matches!(
         error,
@@ -255,6 +292,17 @@ pub struct NetworkSessionDriver<T: SessionTransport> {
     /// Messages dropped because they could not be decoded.
     malformed: u64,
     finish: FinishPresentation,
+    /// Joiner: the host's pacing reports' offset to its lead (#85).
+    lead_adjust: i64,
+    /// Joiner: its next tick when it last sent input. One input per tick
+    /// it sees ordered keeps its input within the host's window.
+    input_at: Option<TickIndex>,
+    /// Host: each joiner's slack over the current hash window.
+    pacing: Vec<Slack>,
+    /// Host: the joiner it is waiting for now, already told so.
+    stalled: Option<PeerId>,
+    /// Host: steps that ended waiting for a joiner's frame.
+    stalls: u64,
 }
 
 fn encode(message: &Message) -> Result<Vec<u8>, DriverError> {
@@ -303,6 +351,11 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
             chat,
             malformed: 0,
             finish: FinishPresentation::default(),
+            lead_adjust: 0,
+            input_at: None,
+            pacing: Vec::new(),
+            stalled: None,
+            stalls: 0,
         })
     }
 
@@ -412,6 +465,11 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
             chat,
             malformed: 0,
             finish: FinishPresentation::default(),
+            lead_adjust: 0,
+            input_at: None,
+            pacing: Vec::new(),
+            stalled: None,
+            stalls: 0,
         })
     }
 
@@ -523,6 +581,10 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
     }
     pub fn peer_departed(&self, peer: PeerId) -> bool {
         self.finish.departed.contains(&peer) || self.has_forfeited(peer)
+    }
+    /// Host: steps that ended waiting for a joiner's frame (#85).
+    pub fn host_stalls(&self) -> u64 {
+        self.stalls
     }
     /// Presentation diagnostics replace the old DirectPlay block/queue console;
     /// these counts are actual protocol observations, never simulated queue IDs.
@@ -940,6 +1002,7 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
                 let confirm = recovered.recovery_confirm()?;
                 self.phase = Phase::Running(recovered);
                 self.framed = None;
+                self.input_at = None;
                 // The host awaits a player's confirmation, not a spectator's.
                 if !self.observer {
                     self.send(Some(HOST_PEER), &Message::RecoveryConfirm(confirm))?;
@@ -1021,7 +1084,14 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
                 if session.coordinator().forfeited().any(|p| p == peer) {
                     return Ok(());
                 }
-                match session.queue_frame(peer, frame) {
+                // A joiner's frames ahead are empty; its input comes on its
+                // own and takes the earliest tick not yet ordered (#85).
+                let queued = if frame.actions.is_empty() {
+                    session.queue_frame(peer, frame)
+                } else {
+                    session.place_input(peer, frame).map(drop)
+                };
+                match queued {
                     Ok(()) => {}
                     // A recovering or paused peer's stale frame is not fatal.
                     Err(error) if waiting(&error) || self.recovering.contains(&peer) => {}
@@ -1057,6 +1127,22 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
                     self.end(EndReason::MatchComplete);
                 }
             }
+            (
+                Phase::Running(_),
+                Message::Pace {
+                    session,
+                    revision,
+                    slack,
+                },
+            ) if !host && peer == HOST_PEER => {
+                if self
+                    .config
+                    .as_ref()
+                    .is_some_and(|config| config.session == session && config.revision == revision)
+                {
+                    self.lead_adjust = paced(self.lead_adjust, slack);
+                }
+            }
             (Phase::Running(session) | Phase::Barrier(session), Message::Control(control)) => {
                 if host {
                     return Ok(());
@@ -1082,8 +1168,12 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
 
     /// One local fixed step: submit this peer's frames for every open tick
     /// it has not framed yet, up to its lead (see [`lead_ticks`]), and, on
-    /// the host, order every tick whose frames are complete. The actions ride
-    /// the first new frame. Returns whether the input was consumed: a frame
+    /// the host, order every tick whose frames are complete. The host's
+    /// actions ride its first new frame. A joiner's frames ahead stay empty
+    /// so the host never waits for them; its actions follow in a frame of
+    /// their own, which the host places in the earliest tick it has not
+    /// ordered (#85), so they reach the match about a round trip later
+    /// whatever the lead. Returns whether the input was consumed: a frame
     /// carried it, or it was stale (see below); `false` means keep the same
     /// input for the next step.
     pub fn step(&mut self, actions: &[w2_replay::Action]) -> Result<bool, DriverError> {
@@ -1109,27 +1199,41 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
         let actions: &[w2_replay::Action] = if stale { &[] } else { actions };
         let coordinator = session.coordinator();
         let player = coordinator.config().players().any(|p| p == local);
-        let lead = match local == HOST_PEER {
+        let host = local == HOST_PEER;
+        let lead = match host {
             true => 0,
-            false => lead_ticks(rtt, coordinator.config().input_delay),
+            false => lead_ticks(rtt, &mut self.lead_adjust, coordinator.config().input_delay),
         };
         let first = coordinator.first_open_tick().map_err(NetworkError::from)?.0;
+        let seen = coordinator.next_tick();
         let mut frames = Vec::new();
+        let mut input = None;
         if player {
             let next = self
                 .framed
                 .map_or(first, |framed| (framed.0 + 1).max(first));
             for tick in next..=first + lead {
-                let input = if frames.is_empty() { actions } else { &[] };
-                match session.make_frame_at(TickIndex(tick), input) {
+                let carried = if host && frames.is_empty() {
+                    actions
+                } else {
+                    &[]
+                };
+                match session.make_frame_at(TickIndex(tick), carried) {
                     Ok(frame) => frames.push(frame),
                     Err(error) if waiting(&error) => break,
                     Err(error) => return Err(error.into()),
                 }
             }
+            if !host && !actions.is_empty() && self.input_at.is_none_or(|at| at < seen) {
+                match session.make_frame_at(TickIndex(first), actions) {
+                    Ok(frame) => input = Some(frame),
+                    Err(error) if waiting(&error) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
         }
         let mut submitted = false;
-        if local == HOST_PEER {
+        if host {
             for frame in frames {
                 let tick = frame.tick;
                 match session.queue_frame(HOST_PEER, frame) {
@@ -1140,44 +1244,132 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
                 self.framed = Some(tick);
                 submitted = true;
             }
+            self.frame_forfeited()?;
+            // A host that plays paces the match: ending a step without the
+            // tick it framed means waiting for a joiner (#85).
+            if let Some(peer) = self.order_ticks()?
+                && player
+                && peer != HOST_PEER
+            {
+                self.waited_for(peer);
+            }
         } else {
             for frame in frames {
                 let tick = frame.tick;
                 self.send(Some(HOST_PEER), &Message::Frame(frame))?;
                 self.framed = Some(tick);
+            }
+            if let Some(frame) = input {
+                self.send(Some(HOST_PEER), &Message::Frame(frame))?;
+                self.input_at = Some(seen);
                 submitted = true;
             }
-        }
-        if local == HOST_PEER {
-            self.frame_forfeited()?;
-            self.order_ticks()?;
         }
         Ok(submitted || stale)
     }
 
     /// Host: order and broadcast every tick whose frames are complete, then
-    /// the host's own hash report for each completed window.
-    fn order_ticks(&mut self) -> Result<(), DriverError> {
+    /// the host's own hash report for each completed window. Returns the
+    /// player whose frame the next tick still waits for, if any.
+    fn order_ticks(&mut self) -> Result<Option<PeerId>, DriverError> {
         loop {
             let Phase::Running(session) = &mut self.phase else {
-                return Ok(());
+                return Ok(None);
             };
             let batch = match session.prepare_tick() {
                 Ok(batch) => batch,
-                Err(error) if waiting(&error) => return Ok(()),
+                Err(NetworkError::Protocol(w2_net::Error::WaitingFor(peer))) => {
+                    return Ok(Some(peer));
+                }
+                Err(error) if waiting(&error) => return Ok(None),
                 Err(error) => return Err(error.into()),
             };
+            // How far each joiner's frames run past the tick ordered now.
+            // Only a playing host paces the match, so only then is it slack.
+            let coordinator = session.coordinator();
+            let paces = coordinator.config().players().any(|p| p == HOST_PEER);
+            let slack: Vec<(PeerId, u64)> = batch
+                .future
+                .iter()
+                .filter(|frame| {
+                    paces
+                        && frame.peer != HOST_PEER
+                        && !coordinator.forfeited().any(|p| p == frame.peer)
+                })
+                .filter_map(|frame| {
+                    let through = coordinator.queued_through(frame.peer)?;
+                    Some((frame.peer, through.0.saturating_sub(frame.tick.0)))
+                })
+                .collect();
             let report = session.accept_tick(HOST_PEER, &batch)?;
             self.send(None, &Message::Tick(batch))?;
+            self.stalled = None;
+            for (peer, ticks) in slack {
+                match self.pacing.iter_mut().find(|slack| slack.peer == peer) {
+                    Some(slack) => slack.least = slack.least.min(ticks),
+                    None => self.pacing.push(Slack {
+                        peer,
+                        least: ticks,
+                        waited: false,
+                    }),
+                }
+            }
             if let Some(hash) = report.hash_report.clone() {
                 self.send(None, &Message::Hash(hash))?;
+                self.report_pace();
             }
             let finished = report.finished;
             self.events.push(SessionEvent::Tick(report));
             if finished {
                 self.end(EndReason::MatchComplete);
-                return Ok(());
+                return Ok(None);
             }
+        }
+    }
+
+    /// Host: it ended a step waiting for `peer`'s frame. The joiner hears
+    /// at once, once per wait, so its lead grows within a round trip.
+    fn waited_for(&mut self, peer: PeerId) {
+        self.stalls += 1;
+        if self.stalled == Some(peer) {
+            return;
+        }
+        self.stalled = Some(peer);
+        match self.pacing.iter_mut().find(|slack| slack.peer == peer) {
+            Some(slack) => slack.waited = true,
+            None => self.pacing.push(Slack {
+                peer,
+                least: 0,
+                waited: true,
+            }),
+        }
+        self.pace(peer, -1);
+    }
+
+    /// Host, at each hash window: tell each joiner whose frames ran other
+    /// than [`TARGET_SLACK`] ticks early at the least, unless it already
+    /// heard that the host waited. A joiner on target hears nothing.
+    fn report_pace(&mut self) {
+        for slack in std::mem::take(&mut self.pacing) {
+            let least = i8::try_from(slack.least).unwrap_or(i8::MAX);
+            if !slack.waited && least != TARGET_SLACK {
+                self.pace(slack.peer, least);
+            }
+        }
+    }
+
+    fn pace(&mut self, peer: PeerId, slack: i8) {
+        let Some(config) = &self.config else {
+            return;
+        };
+        let message = Message::Pace {
+            session: config.session,
+            revision: config.revision,
+            slack,
+        };
+        // Advice only: a joiner that just left simply misses it.
+        if let Ok(bytes) = message.encode() {
+            let _ = self.transport.send(Some(peer), Channel::Reliable, &bytes);
         }
     }
 

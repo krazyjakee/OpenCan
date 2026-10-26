@@ -126,6 +126,11 @@ fn seeds() -> Vec<Vec<u8>> {
             tick: TickIndex(64),
             session_digest: [4; 32],
         }),
+        Message::Pace {
+            session: SESSION,
+            revision: 1,
+            slack: -1,
+        },
     ];
     messages
         .iter()

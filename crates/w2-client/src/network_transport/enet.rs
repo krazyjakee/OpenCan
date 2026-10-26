@@ -65,8 +65,9 @@ impl Default for Limits {
             peer_timeout_min: Duration::from_secs(5),
             peer_timeout_max: Duration::from_secs(10),
             connect: Duration::from_secs(10),
-            // Lockstep sends 50 frames/s; hashes, confirmations and lobby
-            // traffic stay far below. Bursts absorb a paused-then-resumed peer.
+            // Lockstep sends 50 frames/s and at most as many input frames;
+            // hashes, confirmations and lobby traffic stay far below. Bursts
+            // absorb a paused-then-resumed peer.
             messages_per_second: 200,
             message_burst: 400,
             bytes_per_second: 256 * 1024,

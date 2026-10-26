@@ -489,7 +489,12 @@ impl Coordinator {
             return Err(Error::OutOfWindow);
         }
         let key = (frame.tick, authenticated);
-        if self.frames.contains_key(&key) {
+        if let Some(held) = self.frames.get(&key) {
+            // The empty frame a player sends for a tick that its earlier
+            // input already took (see [`Self::place_input`]) changes nothing.
+            if frame.actions.is_empty() && !held.actions.is_empty() {
+                return Ok(());
+            }
             return Err(Error::Duplicate);
         }
         if self.frames.len() >= MAX_PEERS * FUTURE_TICKS as usize {
@@ -497,6 +502,64 @@ impl Coordinator {
         }
         self.frames.insert(key, frame);
         Ok(())
+    }
+    /// Host: place a player's input (#85). A joiner's frames sent ahead are
+    /// empty, so the host never waits for them; its input follows separately,
+    /// made for the earliest tick it knew to be open. The input takes this
+    /// player's frame for the earliest tick at or after that one which no
+    /// batch has agreed or ordered and which holds none of its input yet:
+    /// it replaces an empty frame sent ahead, or past the player's last frame
+    /// is queued there, and the empty frame sent later for that tick is
+    /// absorbed. Input that arrives after its tick was ordered therefore lands
+    /// in the next unordered tick, once; agreed frames never change. Every
+    /// peer learns the result only from the host's batches. Returns the tick.
+    pub fn place_input(
+        &mut self,
+        authenticated: PeerId,
+        frame: PeerFrame,
+    ) -> Result<TickIndex, Error> {
+        if !self.is_host() {
+            return Err(Error::HostOnly);
+        }
+        self.running()?;
+        frame.shape(&self.config)?;
+        if authenticated != frame.peer {
+            return Err(Error::UnauthenticatedPeer);
+        }
+        if self.disconnected.contains(&authenticated) {
+            return Err(Error::Disconnected);
+        }
+        if frame.actions.is_empty() {
+            return Err(Error::Sequence);
+        }
+        let mut tick = frame.tick.max(self.first_open_tick()?);
+        loop {
+            if tick.0.saturating_sub(self.next_tick.0) >= FUTURE_TICKS {
+                return Err(Error::OutOfWindow);
+            }
+            match self.frames.get(&(tick, authenticated)) {
+                Some(held) if !held.actions.is_empty() => {
+                    tick = tick.checked_next().ok_or(Error::Exhausted)?;
+                }
+                held => {
+                    if held.is_none() && self.frames.len() >= MAX_PEERS * FUTURE_TICKS as usize {
+                        return Err(Error::Bounds);
+                    }
+                    let placed = self.frame_for(authenticated, tick, frame.owner, frame.actions)?;
+                    self.frames.insert((tick, authenticated), placed);
+                    return Ok(tick);
+                }
+            }
+        }
+    }
+    /// Host: the latest tick holding `peer`'s frame. How far it runs past
+    /// the tick being ordered is how early that player's frames arrive.
+    pub fn queued_through(&self, peer: PeerId) -> Option<TickIndex> {
+        self.frames
+            .keys()
+            .rev()
+            .find(|(_, held)| *held == peer)
+            .map(|(tick, _)| *tick)
     }
     pub fn prepare_tick(&self) -> Result<TickBatch, Error> {
         if !self.is_host() {

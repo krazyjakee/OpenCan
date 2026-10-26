@@ -58,7 +58,7 @@ version.
 - **Replays** (`W2REPLAY` format v1) carry a header of profile, seed,
   configuration digest, resource digest and snapshot version. Decoding against
   a different expected header rejects the whole log before any command runs.
-- **Sessions** (`W2NS`, protocol version 10) reject a frame of another version
+- **Sessions** (`W2NS`, protocol version 11) reject a frame of another version
   before parsing (`Error::Version`). An offer whose rules identity (protocol,
   rules, snapshot schema, command codec and AI digest), assets or initial
   state differ from the local build is refused with `RulesMismatch`,

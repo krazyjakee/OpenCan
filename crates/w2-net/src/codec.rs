@@ -24,6 +24,16 @@ pub enum Message {
         /// Next tick after the last committed tick; no additional work follows.
         tick: TickIndex,
     },
+    /// Host to one player (#85): the fewest ticks by which that player's
+    /// frames ran ahead of the ticks the host ordered over its last hash
+    /// window, or -1 as soon as the host had to wait for them. The player
+    /// sizes its lead from it. Pacing advice only: it never enters lockstep
+    /// state and is sent only when the lead should change.
+    Pace {
+        session: SessionId,
+        revision: u64,
+        slack: i8,
+    },
 }
 #[derive(Default)]
 pub(crate) struct Writer(Vec<u8>);
@@ -416,6 +426,11 @@ impl Message {
             } if session.0 == [0; 16] || *revision == 0 || peer.0 == 0 => {
                 return Err(Error::Bounds);
             }
+            Self::Pace {
+                session, revision, ..
+            } if session.0 == [0; 16] || *revision == 0 => {
+                return Err(Error::Bounds);
+            }
             _ => {}
         }
         let delay = match self {
@@ -531,6 +546,15 @@ impl Message {
                 w.identity(*session, *revision);
                 w.word(peer.0);
                 w.wide(tick.0);
+            }
+            Self::Pace {
+                session,
+                revision,
+                slack,
+            } => {
+                w.byte(12);
+                w.identity(*session, *revision);
+                w.bytes(&slack.to_le_bytes());
             }
             Self::RecoveryConfirm(c) => {
                 w.byte(8);
@@ -709,6 +733,18 @@ impl Message {
                     revision,
                     peer,
                     tick,
+                }
+            }
+            12 => {
+                let (session, revision) = r.identity()?;
+                let slack = i8::from_le_bytes(r.array()?);
+                if session.0 == [0; 16] || revision == 0 {
+                    return Err(Error::Bounds);
+                }
+                Self::Pace {
+                    session,
+                    revision,
+                    slack,
                 }
             }
             _ => return Err(Error::Bounds),
