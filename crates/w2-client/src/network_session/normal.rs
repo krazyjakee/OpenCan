@@ -205,6 +205,18 @@ impl NetworkMatch {
         }
         Ok(self.coordinator.queue_frame(authenticated, frame)?)
     }
+    /// Host: place a joiner's input in the earliest unordered tick (see
+    /// [`Coordinator::place_input`]).
+    pub fn place_input(
+        &mut self,
+        authenticated: PeerId,
+        frame: PeerFrame,
+    ) -> Result<w2_net::TickIndex, NetworkError> {
+        for action in &frame.actions {
+            checked_action(action)?;
+        }
+        Ok(self.coordinator.place_input(authenticated, frame)?)
+    }
     pub fn prepare_tick(&self) -> Result<TickBatch, NetworkError> {
         Ok(self.coordinator.prepare_tick()?)
     }

@@ -331,6 +331,11 @@ fn wire_roundtrips_every_packet_and_rejects_every_truncation_trailing_version_an
                 .control_message(SessionControl::Pause(true))
                 .unwrap(),
         ),
+        Message::Pace {
+            session: c.session,
+            revision: c.revision,
+            slack: -1,
+        },
     ];
     for message in messages {
         let bytes = message.encode().unwrap();
@@ -552,4 +557,111 @@ fn idle_lockstep_traffic_is_compact_and_batches_omit_the_frames_peers_hold() {
     let mut frame = peers[0].make_frame(None, vec![]).unwrap();
     frame.sequence += 1;
     assert_eq!(Message::Frame(frame).encode(), Err(Error::Sequence));
+}
+
+#[test]
+fn a_players_input_takes_the_earliest_unordered_tick_exactly_once() {
+    for delay in [0, 2] {
+        let mut peers = started(delay);
+        let joiner = Owner { team: 2, ..owner() };
+        let input = |peers: &[Coordinator], tick: u64, byte: u8| {
+            peers[1]
+                .make_frame_at(TickIndex(tick), Some(joiner), vec![vec![byte]])
+                .unwrap()
+        };
+        let mut delivered = Vec::new();
+        // The host frames and orders its next tick; the joiner restores it
+        // from the wire as it would over a transport.
+        let mut order = |peers: &mut [Coordinator]| {
+            let own = peers[0].make_frame(None, vec![]).unwrap();
+            peers[0].queue_frame(PeerId(10), own).unwrap();
+            let batch = peers[0].prepare_tick().unwrap();
+            let bytes = Message::Tick(batch.clone()).encode().unwrap();
+            let Message::Tick(received) = Message::decode(&bytes).unwrap() else {
+                unreachable!()
+            };
+            let complete = peers[1].restore_work(&received).unwrap_or(received);
+            assert_eq!(complete, batch);
+            for frame in batch.work.command.iter().filter(|f| f.peer == PeerId(20)) {
+                delivered.extend(frame.actions.iter().map(|action| action[0]));
+            }
+            peers[0].acknowledge_tick(PeerId(10), &batch).unwrap();
+            peers[1].acknowledge_tick(PeerId(10), &complete).unwrap();
+            assert_eq!(peers[0].checkpoint_digest(), peers[1].checkpoint_digest());
+        };
+        let first = u64::from(delay);
+        // The joiner sends empty frames for four ticks ahead.
+        for tick in first..first + 4 {
+            let frame = peers[1]
+                .make_frame_at(TickIndex(tick), None, vec![])
+                .unwrap();
+            peers[0].queue_frame(PeerId(20), frame).unwrap();
+        }
+        // Input for an unordered tick replaces its empty frame; more input
+        // made for the same tick takes the next one.
+        let (a, b) = (input(&peers, first, 1), input(&peers, first, 2));
+        assert_eq!(peers[0].place_input(PeerId(20), a), Ok(TickIndex(first)));
+        assert_eq!(
+            peers[0].place_input(PeerId(20), b),
+            Ok(TickIndex(first + 1))
+        );
+        // Input made for `first` that arrives once three ticks are ordered
+        // (and, with delay, agreed) lands in the next unordered tick; the
+        // next lands past the joiner's last frame and absorbs the empty
+        // frame it sends there later.
+        let late = [input(&peers, first, 3), input(&peers, first, 4)];
+        for _ in 0..3 {
+            order(&mut peers);
+        }
+        let open = peers[0].first_open_tick().unwrap();
+        assert_eq!(open, TickIndex(first + 3));
+        let [c, d] = late;
+        assert_eq!(peers[0].place_input(PeerId(20), c), Ok(open));
+        assert_eq!(
+            peers[0].place_input(PeerId(20), d),
+            Ok(TickIndex(first + 4))
+        );
+        let after = peers[1]
+            .make_frame_at(TickIndex(first + 4), None, vec![])
+            .unwrap();
+        peers[0].queue_frame(PeerId(20), after).unwrap();
+        // Input is checked like any frame and placed only within the window.
+        let before = peers[0].clone();
+        let mut spoofed = input(&peers, first + 3, 5);
+        assert_eq!(
+            peers[0].place_input(PeerId(10), spoofed.clone()),
+            Err(Error::UnauthenticatedPeer)
+        );
+        spoofed.owner = Some(owner());
+        assert_eq!(
+            peers[0].place_input(PeerId(20), spoofed),
+            Err(Error::OutOfTurn)
+        );
+        let empty = peers[1]
+            .make_frame_at(TickIndex(first + 5), None, vec![])
+            .unwrap();
+        assert_eq!(
+            peers[0].place_input(PeerId(20), empty),
+            Err(Error::Sequence)
+        );
+        assert_eq!(peers[0], before);
+        let edge = TickIndex(peers[0].next_tick().0 + FUTURE_TICKS - 1);
+        let (fills, last) = (input(&peers, edge.0, 5), input(&peers, edge.0, 6));
+        assert_eq!(peers[0].place_input(PeerId(20), fills), Ok(edge));
+        assert_eq!(
+            peers[0].place_input(PeerId(20), last),
+            Err(Error::OutOfWindow)
+        );
+        peers[0] = before;
+        // Every input reaches the match once, in order, on both peers.
+        while peers[0].next_tick().0 <= first + 4 {
+            let open = peers[0].first_open_tick().unwrap();
+            if open.0 > first + 4 {
+                let frame = peers[1].make_frame_at(open, None, vec![]).unwrap();
+                peers[0].queue_frame(PeerId(20), frame).unwrap();
+            }
+            order(&mut peers);
+        }
+        assert_eq!(delivered, [1, 2, 3, 4], "input delay {delay}");
+    }
 }

@@ -1,7 +1,7 @@
 # Network session protocol
 
 `w2-net` defines the session protocol for multiplayer matches, currently
-version 10. It is this project's own protocol, not the original DirectPlay wire
+version 11. It is this project's own protocol, not the original DirectPlay wire
 format, so the client cannot play against the original executable. The crate is
 `no_std` and transport-independent: it has no sockets, asset reader, clock or
 process launcher. The [network transport](NETWORK_TRANSPORT.md) carries its
@@ -12,10 +12,23 @@ and orders all authority. Matches advance in lockstep: every client simulates
 the same ordered commands and compares state hashes.
 
 Every player sends one frame per tick, empty or not, for a tick at least the
-input delay past the host's next tick. A joiner sends frames ahead of that by
-one measured round trip plus three ticks, so the host never waits a round trip
-per tick and the match keeps real time at any latency the 32-tick window
-covers. The host's own frames pace the match at 50 Hz. A frame's turn owner is
+input delay past the host's next tick. The host's own frames pace the match at
+50 Hz and carry its input. A joiner sends empty frames ahead of that by a
+lead, so the host never waits a round trip per tick and the match keeps real
+time at any latency the 32-tick window covers. The lead starts at one measured
+round trip plus three ticks. The host then reports how early that joiner's
+frames reach it (`Pace`): the joiner grows its lead by two ticks as soon as
+the host had to wait, by one when a 16-tick window had no slack, and shrinks
+it by one tick per window while its frames arrive more than one tick early.
+
+A joiner's input does not wait out the lead. It goes at once, in a frame of
+its own for the first tick the joiner knows to be open, and the host places it
+in that player's frame for the earliest tick the host has neither ordered nor
+(with input delay) agreed and that holds none of its input yet, replacing the
+empty frame sent ahead. Input that arrives after that tick was ordered lands
+in the next one. Peers learn placed frames only from the host's batches, so
+every peer applies the same frames and each input exactly once. A joiner sends
+at most one input frame per tick it sees ordered. A frame's turn owner is
 checked when its tick is delivered: if the turn moved on meanwhile, every peer
 rejects that input the same way.
 
@@ -89,12 +102,13 @@ Every message starts with `W2NS`, a little-endian `u16` protocol version and a
 
 | Tag | Message | Tag | Message |
 | ---: | --- | ---: | --- |
-| 0 | Offer | 6 | HashReport |
-| 1 | Ready | 7 | RecoveryChunk |
-| 2 | Start | 8 | RecoveryConfirm |
-| 3 | PlayerFrame | 9 | ChatRequest |
-| 4 | TickBatch | 10 | Chat |
-| 5 | Control | 11 | Finished |
+| 0 | Offer | 7 | RecoveryChunk |
+| 1 | Ready | 8 | RecoveryConfirm |
+| 2 | Start | 9 | ChatRequest |
+| 3 | PlayerFrame | 10 | Chat |
+| 4 | TickBatch | 11 | Finished |
+| 5 | Control | 12 | Pace |
+| 6 | HashReport | | |
 
 A player's frame names its session once, then its peer, tick, input delay,
 turn owner and actions; its sequence and observed tick follow from those. A
@@ -102,7 +116,14 @@ tick batch carries its tick, the input delay and, per player, only the newly
 agreed frame's peer, owner and actions. The frames a batch delivers are never
 resent: every peer already holds them from an earlier batch (or, without input
 delay, from the same one). An idle two-player tick is 53 bytes and an empty
-frame 46.
+frame 46. A joiner's frame with actions is input for the host to place; an
+empty frame for a tick its input already took is absorbed.
+
+`Pace` goes from the host to one joiner: its session identity and a signed
+byte, the fewest ticks that joiner's frames ran ahead of the ticks the host
+ordered over the last 16-tick window, or -1 when the host waited for them. It
+is 32 bytes, sent only when the lead should change, and never enters lockstep
+state.
 
 Integers are little-endian and booleans are exactly 0 or 1. Unknown tags,
 other versions, truncation and trailing bytes are rejected. Payloads contain no
@@ -116,7 +137,8 @@ list.
 A whole message is at most 16 KiB, checked before decoding. Count prefixes are
 checked before allocation: at most 8 peers, 6 teams, 32 required asset roles,
 8 player frames per delivery and 8 actions per frame. One action is at most 17
-bytes and uses the replay `Action` codec unchanged. Host and replica ingress
+bytes and uses the replay `Action` codec unchanged. Each tick holds at most
+one input frame per player, placed within the 32-tick window. Host and replica ingress
 also check the session, revision, connection identity, team owner, tick,
 sequencing and current phase; a message that parses grants nothing by itself.
 

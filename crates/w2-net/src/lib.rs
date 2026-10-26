@@ -26,8 +26,10 @@ pub use w2_sim::{TickCommand, TickIndex};
 /// Victories Required series target to the lobby policy and the session
 /// offer, and the lobby's series-continues flag (#33); version 10 sends
 /// lockstep frames compactly and tick batches without the frames they
-/// deliver, which every peer already holds (#80).
-pub const PROTOCOL_VERSION: u16 = 10;
+/// deliver, which every peer already holds (#80); version 11 places a
+/// player's input in the earliest tick the host has not ordered and adds the
+/// host's pacing report (#85).
+pub const PROTOCOL_VERSION: u16 = 11;
 /// The most ticks of input delay a session may configure.
 pub const MAX_INPUT_DELAY: u8 = 8;
 pub const MAX_PEERS: usize = 8;

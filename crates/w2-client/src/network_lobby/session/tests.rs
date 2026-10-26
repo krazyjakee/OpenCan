@@ -1,6 +1,7 @@
 //! Lockstep driver journeys at two boundaries: a turn that times out while
 //! its player still has input queued (#83), and the measured idle traffic and
-//! input-to-action latency of a LAN match over real ENet sockets (#80, #81).
+//! input-to-action latency of a LAN match over real ENet sockets, with the
+//! ticks the host spent waiting for the joiner (#80, #81, #85).
 //!
 //! `cargo test -p w2-client network_lobby::session::tests -- --nocapture`
 //! prints the measured figures.
@@ -18,10 +19,14 @@ use w2_net::lobby::{Slot, SlotOwner};
 use w2_replay::Action;
 
 /// The input delay the desktop client offers (`desktop::multiplayer::
-/// INPUT_DELAY`); the latency harness measures the earlier delay beside it.
+/// INPUT_DELAY`); the latency harness measures the earlier delay beside it,
+/// where a joiner's input still takes the earliest unagreed tick.
 const SHIPPED_INPUT_DELAY: u8 = 0;
 /// The input delay version 9 shipped with.
 const EARLIER_INPUT_DELAY: u8 = 3;
+/// Joiner input-to-action ticks at the shipped delay before #85, when its
+/// input rode the first tick past a lead of a round trip plus three ticks.
+const JOINER_LATENCY_BEFORE: u64 = 6;
 
 /// One synthetic game installation on disk (no original data).
 struct Install(crate::test_support::TestDirectory);
@@ -337,6 +342,10 @@ struct MatchFigures {
     latency: u64,
     /// That player's measured round trip to the host, if it is the joiner.
     rtt: Option<Duration>,
+    /// The joiner's lead when its input was queued, if it is the joiner.
+    lead: Option<u64>,
+    /// Host steps that ended waiting for the joiner during the idle ticks.
+    stalls: u64,
 }
 
 /// One 20 ms step of both players, held to real time as the desktop is, so
@@ -376,17 +385,23 @@ fn lan_match(install: &Install, input_delay: u8, first: PeerId, idle_ticks: u64)
         [1, 0].map(|index| clients[index].driver.transport().traffic())
     };
     let before = traffic(&mut clients);
+    let stalls = clients[1].driver.host_stalls();
     let began = ticks(&clients);
     while ticks(&clients) < began + idle_ticks {
         round(&mut clients);
     }
     let seconds = (ticks(&clients) - began) as f64 / 50.0;
     let after = traffic(&mut clients);
+    let stalls = clients[1].driver.host_stalls() - stalls;
     let idle = (idle_ticks > 0)
         .then(|| [0, 1].map(|index| Rate::between(before[index], after[index], seconds)));
     let rtt = (first != HOST_PEER)
         .then(|| clients[0].driver.transport().round_trip_time(HOST_PEER))
         .flatten();
+    let lead = (first != HOST_PEER).then(|| {
+        let mut adjust = clients[0].driver.lead_adjust;
+        lead_ticks(rtt, &mut adjust, input_delay)
+    });
     let queued = clients[player].session().coordinator().next_tick().0;
     clients[player].pending.push(Action::Cancel);
     let mut applied = None;
@@ -410,6 +425,8 @@ fn lan_match(install: &Install, input_delay: u8, first: PeerId, idle_ticks: u64)
         idle,
         latency: applied + 1 - queued,
         rtt,
+        lead,
+        stalls,
     }
 }
 
@@ -435,30 +452,39 @@ fn lan_idle_traffic_and_input_latency_are_small_and_measured() {
             idle[0], idle[1]
         );
         println!(
-            "Input to action, input delay {delay}: host {} ticks ({} ms); joiner {} ticks ({} ms) at a measured RTT of {} ms.",
+            "Input to action, input delay {delay}: host {} ticks ({} ms); joiner {} ticks ({} ms) at a measured RTT of {} ms with a lead of {} ticks; the host waited {} steps for the joiner while idle.",
             host.latency,
             host.latency * 20,
             joiner.latency,
             joiner.latency * 20,
             joiner.rtt.map_or(0, |rtt| rtt.as_millis()),
+            joiner.lead.unwrap_or(0),
+            joiner.stalls,
         );
+        if delay == SHIPPED_INPUT_DELAY {
+            println!(
+                "Before #85 the joiner took {JOINER_LATENCY_BEFORE} ticks ({} ms) at input delay {delay}.",
+                JOINER_LATENCY_BEFORE * 20
+            );
+        }
         for rate in idle {
             // Version 9 sent about 15 KB/s from the host and 6 KB/s from
             // each joiner. A tick or frame with its acknowledgement is now
             // about 75 bytes in two datagrams, plus a hash report every 16
-            // ticks.
+            // ticks; pacing reports go only to a joiner off its target.
             assert!(rate.bytes <= 8000.0 && rate.datagrams <= 150.0, "{rate}");
         }
-        // The host's own input rides its next open tick. A joiner's rides
-        // the first tick past its lead (one round trip plus a margin), after
-        // the tick its poll takes first; two more ticks absorb a round trip
-        // that changed while its frames were already ahead.
+        // The host's own input rides its next open tick. A joiner's takes
+        // the earliest tick the host has not ordered when it arrives, about
+        // a round trip later whatever its lead, which only keeps the host
+        // from waiting for its frames.
         assert_eq!(host.latency, u64::from(delay) + 1);
-        let lead = lead_ticks(joiner.rtt, delay);
         assert!(
-            joiner.latency > host.latency && joiner.latency <= u64::from(delay) + lead + 4,
-            "joiner input took {} ticks with a lead of {lead}",
-            joiner.latency
+            joiner.latency <= u64::from(delay) + 3,
+            "joiner input took {} ticks with a lead of {:?}",
+            joiner.latency,
+            joiner.lead
         );
+        assert_eq!(joiner.stalls, 0, "the host never waited on a LAN");
     }
 }
