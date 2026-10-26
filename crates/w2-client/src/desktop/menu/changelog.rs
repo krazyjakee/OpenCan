@@ -12,6 +12,14 @@ const CHANGELOG: &str = r#"# Changelog
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.1.7 — 2026-10-26
+
+- Multiplayer matches no longer freeze when a turn times out with input queued.
+- Online play responds faster, especially for joining players, and uses less network traffic.
+- Joining players automatically take the first open team, or watch as spectators when every team is taken. Choosing another team moves your seat when you are at the team limit.
+- The multiplayer tick readout is hidden during play and appears in the player panel while chat is open.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.1.6 — 2026-10-26
 
 - Releases and their files are named OpenCan. The Linux package is now `opencan` and upgrades an installed `worms2` in place.
