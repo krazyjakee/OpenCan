@@ -82,7 +82,7 @@ impl SessionConfig {
             || self.rules.snapshot == 0
             || self.rules.command_codec == 0
             || self.tick_rate != 50
-            || self.input_delay > 8
+            || self.input_delay > MAX_INPUT_DELAY
             || !(MIN_VICTORIES..=MAX_VICTORIES).contains(&self.victories)
             || self.peers.is_empty()
             || self.peers.len() > MAX_PEERS

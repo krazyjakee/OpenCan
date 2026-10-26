@@ -1,7 +1,7 @@
 # Network session protocol
 
 `w2-net` defines the session protocol for multiplayer matches, currently
-version 9. It is this project's own protocol, not the original DirectPlay wire
+version 10. It is this project's own protocol, not the original DirectPlay wire
 format, so the client cannot play against the original executable. The crate is
 `no_std` and transport-independent: it has no sockets, asset reader, clock or
 process launcher. The [network transport](NETWORK_TRANSPORT.md) carries its
@@ -95,6 +95,14 @@ Every message starts with `W2NS`, a little-endian `u16` protocol version and a
 | 3 | PlayerFrame | 9 | ChatRequest |
 | 4 | TickBatch | 10 | Chat |
 | 5 | Control | 11 | Finished |
+
+A player's frame names its session once, then its peer, tick, input delay,
+turn owner and actions; its sequence and observed tick follow from those. A
+tick batch carries its tick, the input delay and, per player, only the newly
+agreed frame's peer, owner and actions. The frames a batch delivers are never
+resent: every peer already holds them from an earlier batch (or, without input
+delay, from the same one). An idle two-player tick is 53 bytes and an empty
+frame 46.
 
 Integers are little-endian and booleans are exactly 0 or 1. Unknown tags,
 other versions, truncation and trailing bytes are rejected. Payloads contain no

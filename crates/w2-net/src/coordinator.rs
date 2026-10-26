@@ -539,6 +539,40 @@ impl Coordinator {
         self.validate_tick(self.config.host, &batch)?;
         Ok(batch)
     }
+    /// The wire leaves out the frames a batch delivers (#80): each was agreed
+    /// by an earlier batch's future frames, or without input delay is one of
+    /// this batch's own, so every peer already holds it. Returns the complete
+    /// batch when frames had to be restored; validation still checks it.
+    pub fn restore_work(&self, batch: &TickBatch) -> Option<TickBatch> {
+        let delay = u64::from(self.config.input_delay);
+        if !batch.work.command.is_empty()
+            || batch.work.tick != self.next_tick
+            || batch.work.tick.0 < delay
+        {
+            return None;
+        }
+        let command = self
+            .config
+            .players()
+            .map(|peer| {
+                if delay == 0 {
+                    batch
+                        .future
+                        .iter()
+                        .find(|frame| frame.peer == peer)
+                        .cloned()
+                } else {
+                    self.frames.get(&(batch.work.tick, peer)).cloned()
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if command.is_empty() {
+            return None;
+        }
+        let mut complete = batch.clone();
+        complete.work.command = command;
+        Some(complete)
+    }
     /// Read-only preflight; malformed packets cannot partly advance authority.
     pub fn validate_tick(&self, authenticated: PeerId, batch: &TickBatch) -> Result<(), Error> {
         self.host(authenticated)?;

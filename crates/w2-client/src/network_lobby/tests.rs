@@ -95,7 +95,8 @@ fn pump(
     }
 }
 
-/// Host lobby with one joined, Setup-holding guest owning the second team.
+/// Host lobby with one joined, Setup-holding guest the host seated in the
+/// second team on admission.
 fn lobby(
     install: &Install,
 ) -> (
@@ -121,6 +122,9 @@ fn lobby(
         guest.setup().is_some(),
         "the joiner holds the verified Setup"
     );
+    let seated = SlotOwner::Peer(guest.local_peer().unwrap());
+    assert_eq!(host.slots()[1].owner, seated, "admission seats the joiner");
+    assert_eq!(guest.roster().unwrap().slots[1].owner, seated);
     (network, host, guest)
 }
 
@@ -142,8 +146,6 @@ fn drivers_with_start(
     LobbyStart,
 ) {
     let (network, mut host, mut guest) = lobby(install);
-    guest.claim(1).unwrap();
-    pump(&mut host, &mut [&mut guest]);
     guest.set_ready(true).unwrap();
     host.set_ready(true).unwrap();
     host.set_door(false).unwrap();
@@ -185,6 +187,45 @@ fn drivers_with_start(
     assert!(host.take_events().contains(&SessionEvent::Started));
     assert!(guest.take_events().contains(&SessionEvent::Started));
     (network, host, guest, joined)
+}
+
+#[test]
+fn joiners_take_the_first_open_team_then_watch_once_every_team_is_taken() {
+    let install = Install::new(|_| {});
+    let (network, mut host, mut guest) = lobby(&install);
+    let first = guest.local_peer().unwrap();
+    // Both human teams are taken: the next joiner is admitted to watch.
+    let mut late = LobbyGuest::new(network.join().unwrap(), "Late", RULES).unwrap();
+    pump(&mut host, &mut [&mut guest, &mut late]);
+    let watcher = late.local_peer().unwrap();
+    assert!(host.members().iter().any(|member| member.peer == watcher));
+    for roster in [guest.roster().unwrap(), late.roster().unwrap()] {
+        assert_eq!(roster.slots, host.slots(), "every peer sees the same seats");
+        assert!(roster.members.iter().any(|member| member.peer == watcher));
+    }
+    assert!(
+        host.slots()
+            .iter()
+            .all(|slot| slot.owner != SlotOwner::Peer(watcher) && slot.owner != SlotOwner::Open)
+    );
+    // A seated player may still change team: choosing an open one moves it.
+    host.release(0).unwrap();
+    pump(&mut host, &mut [&mut guest, &mut late]);
+    guest.claim(0).unwrap();
+    pump(&mut host, &mut [&mut guest, &mut late]);
+    let owners = |slots: &[Slot]| slots.iter().map(|slot| slot.owner).collect::<Vec<_>>();
+    assert_eq!(
+        owners(host.slots()),
+        [SlotOwner::Peer(first), SlotOwner::Open]
+    );
+    assert_eq!(
+        owners(&late.roster().unwrap().slots[..]),
+        owners(host.slots())
+    );
+    // The watcher is not moved in later; it chooses the reopened team.
+    late.claim(1).unwrap();
+    pump(&mut host, &mut [&mut guest, &mut late]);
+    assert_eq!(host.slots()[1].owner, SlotOwner::Peer(watcher));
 }
 
 #[test]
@@ -382,8 +423,6 @@ fn a_joiner_frames_ahead_so_the_host_orders_ticks_without_a_round_trip_each() {
 fn victories_required_is_a_confirmed_lobby_setting_repeated_by_the_offer() {
     let install = Install::new(|_| {});
     let (_network, mut host, mut guest) = lobby(&install);
-    guest.claim(1).unwrap();
-    pump(&mut host, &mut [&mut guest]);
     guest.set_ready(true).unwrap();
     pump(&mut host, &mut [&mut guest]);
     assert!(host.members()[1].ready);

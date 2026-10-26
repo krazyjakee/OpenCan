@@ -1,9 +1,10 @@
 //! Multiplayer lobby: roster, team slots, readiness, chat and the host's
 //! Setup, then the hand-off to the lockstep [`crate::network_session`] match.
 //!
-//! The host is authoritative. Joiners introduce themselves, receive the roster
-//! and the Setup payload, claim team slots and confirm readiness for one
-//! roster revision. Any roster or Setup change clears every readiness. When
+//! The host is authoritative. Joiners introduce themselves, are seated in the
+//! first open team (or watch when none is open), receive the roster and the
+//! Setup payload, may switch team slots and confirm readiness for one roster
+//! revision. Any roster or Setup change clears every readiness. When
 //! the host starts, every peer — host included — prepares the same start from
 //! the same payload and the lockstep offer/ready/start barrier follows.
 mod entered;

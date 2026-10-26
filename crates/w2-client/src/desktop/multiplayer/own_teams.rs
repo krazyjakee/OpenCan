@@ -204,6 +204,34 @@ impl DesktopShell {
         Ok(())
     }
 
+    /// Why a joiner holds no team. The host seats each joiner on admission,
+    /// so this explains a full game (or a released seat) instead of leaving
+    /// an unexplained team list.
+    pub(super) fn joiner_seat_note(&self) -> Option<String> {
+        let Phase::Lobby(Lobby::Guest(guest)) = &self.multiplayer.phase else {
+            return None;
+        };
+        let (roster, local) = (guest.roster()?, guest.local_peer()?);
+        if roster.started
+            || roster.slots.is_empty()
+            || !self.multiplayer.offered.is_empty()
+            || roster
+                .slots
+                .iter()
+                .any(|slot| slot.owner == SlotOwner::Peer(local))
+        {
+            return None;
+        }
+        Some(
+            if roster.slots.iter().any(|slot| slot.owner == SlotOwner::Open) {
+                "You are watching. Choose an open team to play it."
+            } else {
+                "Every team is taken, so you will watch as a spectator unless you enter a team of your own."
+            }
+            .to_owned(),
+        )
+    }
+
     /// 205's lower tab buttons (1203, TCS_BUTTONS).
     pub(super) fn joiner_tabs(&mut self, ui: &mut ui::Ui, layout: &Layout) {
         // Every frame of 205 keeps the host's Setup snapshots current.

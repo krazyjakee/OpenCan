@@ -215,6 +215,49 @@ impl Bucket {
     }
 }
 
+/// Datagrams and bytes one endpoint's UDP socket carried, as ENet framed
+/// them: its headers, acknowledgements and keepalive pings included; IP and
+/// UDP headers (28 bytes per IPv4 datagram) excluded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub sent_datagrams: u64,
+    pub sent_bytes: u64,
+    pub received_datagrams: u64,
+    pub received_bytes: u64,
+}
+
+/// The UDP socket ENet owns, counting what it sends and receives.
+struct MeteredSocket {
+    socket: UdpSocket,
+    traffic: Traffic,
+}
+impl enet::Socket for MeteredSocket {
+    type Address = SocketAddr;
+    type Error = std::io::Error;
+    fn init(&mut self, options: enet::SocketOptions) -> Result<(), Self::Error> {
+        enet::Socket::init(&mut self.socket, options)
+    }
+    fn send(&mut self, address: SocketAddr, buffer: &[u8]) -> Result<usize, Self::Error> {
+        let sent = enet::Socket::send(&mut self.socket, address, buffer)?;
+        if sent > 0 {
+            self.traffic.sent_datagrams += 1;
+            self.traffic.sent_bytes += sent as u64;
+        }
+        Ok(sent)
+    }
+    fn receive(
+        &mut self,
+        buffer: &mut [u8; enet::MTU_MAX],
+    ) -> Result<Option<(SocketAddr, enet::PacketReceived)>, Self::Error> {
+        let received = enet::Socket::receive(&mut self.socket, buffer)?;
+        if let Some((_, enet::PacketReceived::Complete(length))) = &received {
+            self.traffic.received_datagrams += 1;
+            self.traffic.received_bytes += *length as u64;
+        }
+        Ok(received)
+    }
+}
+
 struct Slot {
     token: [u8; 16],
     enet: Option<enet::PeerID>,
@@ -240,7 +283,7 @@ enum Role {
 }
 
 pub struct EnetTransport {
-    enet: enet::Host<UdpSocket>,
+    enet: enet::Host<MeteredSocket>,
     limits: Limits,
     role: Role,
     events: VecDeque<PeerEvent>,
@@ -283,7 +326,10 @@ impl EnetTransport {
             .local_addr()
             .map_err(|e| failed("cannot read the local UDP address", e))?;
         let enet = enet::Host::new(
-            socket,
+            MeteredSocket {
+                socket,
+                traffic: Traffic::default(),
+            },
             enet::HostSettings {
                 peer_limit: peers,
                 channel_limit: CHANNELS,
@@ -385,6 +431,10 @@ impl EnetTransport {
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
     }
+    /// Everything this endpoint's socket has sent and received so far.
+    pub fn traffic(&self) -> Traffic {
+        self.enet.socket().traffic
+    }
     /// Return events a caller drained while waiting for admission.
     pub(super) fn requeue(&mut self, events: Vec<PeerEvent>) {
         for event in events.into_iter().rev() {
@@ -409,6 +459,7 @@ impl EnetTransport {
         for _ in 0..3 {
             self.enet
                 .socket_mut()
+                .socket
                 .send_to(PUNCH, to)
                 .map_err(|e| failed(&format!("cannot reach {to}"), e))?;
         }
@@ -708,7 +759,7 @@ impl EnetTransport {
     }
 }
 fn reject(
-    enet: &mut enet::Host<UdpSocket>,
+    enet: &mut enet::Host<MeteredSocket>,
     pending: &mut HashMap<enet::PeerID, Instant>,
     peer: enet::PeerID,
     why: Rejection,

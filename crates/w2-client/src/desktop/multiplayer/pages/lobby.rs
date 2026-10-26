@@ -406,6 +406,7 @@ impl DesktopShell {
             blocker
         } else {
             self.joiner_setup_status(setup.as_ref())
+                .or_else(|| self.joiner_seat_note())
         };
         let local_ok = host
             || self
