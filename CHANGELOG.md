@@ -3,6 +3,20 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.1.6 — 2026-10-26
+
+- Releases and their files are named OpenCan. The Linux package is now `opencan` and upgrades an installed `worms2` in place.
+- The match no longer freezes when a turn ends with the worm on the Ninja Rope.
+- A Ninja Rope that has caught once is selected again before it fires, so its launcher no longer vanishes. Modern controls reselect it for you.
+- Modern controls: W and S climb the Ninja Rope, and mouse aim works at once while you can still pick another worm. A held walk key now beats mouse aim.
+- Sudden-death crate drops no longer bring health crates.
+- A dying worm's last words are no longer cut off.
+- CPU worms stop after their two Shotgun shots.
+- The battlefield and menu backdrop stay crisp and even at in-between window sizes, without shimmer while panning.
+- Video detail is always at its highest, so background debris and parallax always move.
+- Action replays play sound, and a replay can no longer get stuck on "Preparing replay…".
+- Mission briefings say when worms cannot walk (Artillery).
+
 ## 0.1.5 — 2026-10-25
 
 - On first run the game asks whether you want Classic or Modern controls. Classic is the default, and Settings → Controls still switches.
