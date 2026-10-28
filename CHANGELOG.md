@@ -3,6 +3,10 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.1.8 — 2026-10-28
+
+- A controller's Select button no longer swaps the match for an on-screen panel you could not leave. Matches stay full screen, and Ctrl+F10 no longer opens that panel either.
+
 ## 0.1.7 — 2026-10-26
 
 - Multiplayer matches no longer freeze when a turn times out with input queued.
