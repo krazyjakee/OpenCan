@@ -62,7 +62,6 @@ pub(crate) struct GameplayInput {
     pub message: String,
     pub settings_open: bool,
     pub(in crate::desktop) immersive: bool,
-    pub(in crate::desktop) controls_open: bool,
     pub focus: Option<ui::Id>,
     // The response ID identifies a focusable widget; merely tabbing to it
     // does not activate gameplay. This latch belongs to presentation routing.
@@ -746,13 +745,6 @@ impl super::super::DesktopShell {
                 self.game_input.applied.classic,
             )
         });
-        if self.game_input.immersive && self.hotseat_input_context().is_some()
-            && input.events.iter().any(|event| matches!(event, ui::Event::Key {key:ui::Key::F10,pressed:true,repeat:false,modifiers,..} if modifiers.ctrl && !modifiers.alt && !modifiers.shift))
-        {
-            self.game_input.controls_open = !self.game_input.controls_open;
-            self.cancel_game_controls();
-            input.events.retain(|event| !matches!(event, ui::Event::Key {key:ui::Key::F10,..}));
-        }
         self.classic_overlay_input(ctx, input);
         let settings = self.shell.view() == super::super::View::Settings;
         if self.game_input.in_settings && !settings {
@@ -764,7 +756,7 @@ impl super::super::DesktopShell {
         let context = self.hotseat_input_context();
         let control_focused = self.game_input.focus.is_some()
             && ctx.memory(|memory| memory.focused()) == self.game_input.focus;
-        let direct = self.game_input.immersive && !self.game_input.controls_open;
+        let direct = self.game_input.immersive;
         let menu_open =
             self.shell.app().session().is_some_and(|session| {
                 super::super::match_ui::match_menu_is_open(ctx, session.id())
@@ -788,8 +780,7 @@ impl super::super::DesktopShell {
             && self.shell.view() == super::super::View::Match
             && context.is_some_and(|context| !context.paused)
             && !menu_open
-            && !self.game_input.settings_open
-            && !self.game_input.controls_open;
+            && !self.game_input.settings_open;
         if confine != self.game_input.confined {
             self.game_input.confined = confine;
             ctx.send_viewport_cmd(ui::ViewportCommand::ConfineCursor(confine));
@@ -852,7 +843,10 @@ impl super::super::DesktopShell {
         self.controller_input(input);
         world &= self.game_input.world_active
             || (self.game_input.classic_ui.weapons && self.game_input.classic_ui.world_keys);
+        // The immersive match has no on-screen command view to return to,
+        // so Select only leaves world control in the accessible layout.
         if world
+            && !direct
             && self.game_input.pad_events.iter().any(|event| {
                 matches!(
                     event,
@@ -870,9 +864,6 @@ impl super::super::DesktopShell {
             self.game_input.world_active = false;
             world = false;
             self.game_input.gamepad_to_menu = true;
-            if direct {
-                self.game_input.controls_open = true;
-            }
         }
         self.game_input.capture_binding(ctx, input);
         if self.game_input.classic_ui.weapons {

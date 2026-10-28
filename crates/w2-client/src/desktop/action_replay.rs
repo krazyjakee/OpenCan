@@ -16,7 +16,7 @@ impl DesktopShell {
         let viewport = ui.available_rect_before_wrap();
         let shortcut = !ui.ctx().text_edit_focused()
             && ui.input_mut(|input| input.consume_key(ui::Modifiers::NONE, ui::Key::R));
-        let immersive = self.game_input.immersive && !self.game_input.controls_open;
+        let immersive = self.game_input.immersive;
         if !status.viewing && immersive {
             if shortcut && status.manual_available {
                 self.action_replay_command(ReplayCommand::Request);
