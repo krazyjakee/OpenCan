@@ -211,11 +211,8 @@ were; choose a preset to switch.
   have their own switch under **Settings → Controls**. The mouse only plays
   over the battlefield; clicks elsewhere stay with the interface.
 
-- **Accessible command controls.** **Ctrl+F10** opens the on-screen match
-  controls. Activate **Control worm** to give the battlefield your input again;
-  Escape or the controller's Select returns to the on-screen controls.
-- **Remapping.** Settings and the in-match **Edit game controls** share one
-  map, covering keyboard, mouse and controller. Apply validates the whole map:
+- **Remapping.** **Settings → Controls** holds one map covering keyboard,
+  mouse and controller. Apply validates the whole map:
   duplicate inputs and the reserved navigation inputs (Escape, Tab, Enter and
   the controller's Select) are rejected. Cancel discards unapplied edits.
   Every action can have a second key; shortcuts take one.

@@ -153,32 +153,30 @@ impl DesktopShell {
                 .as_ref()
                 .is_some_and(|active| active.runtime.sudden_death_request_available());
             // The modern menu draws the immersive match's menu (menu/match_menu.rs).
-            let request =
-                if self.menu.enabled && self.game_input.immersive && !self.game_input.controls_open
-                {
-                    let wins = crate::desktop::menu::match_menu_wins(
-                        self.shell.app().round_series(),
-                        &hud.teams,
-                    );
-                    self.modern_match_menu(
-                        ui,
-                        owner,
-                        !faulted,
-                        draw_enabled,
-                        sudden_death_enabled,
-                        wins,
-                    )
-                } else {
-                    crate::desktop::match_ui::match_menu(
-                        ui,
-                        owner,
-                        !faulted,
-                        draw_enabled,
-                        sudden_death_enabled,
-                        self.shell.app().round_series(),
-                        &hud.teams,
-                    )
-                };
+            let request = if self.menu.enabled && self.game_input.immersive {
+                let wins = crate::desktop::menu::match_menu_wins(
+                    self.shell.app().round_series(),
+                    &hud.teams,
+                );
+                self.modern_match_menu(
+                    ui,
+                    owner,
+                    !faulted,
+                    draw_enabled,
+                    sudden_death_enabled,
+                    wins,
+                )
+            } else {
+                crate::desktop::match_ui::match_menu(
+                    ui,
+                    owner,
+                    !faulted,
+                    draw_enabled,
+                    sudden_death_enabled,
+                    self.shell.app().round_series(),
+                    &hud.teams,
+                )
+            };
             if let Some(marker) = crate::desktop::match_ui::match_menu_marker(ui.ctx(), owner)
                 && let Some(active) = &mut self.hotseat.active
             {
@@ -251,7 +249,7 @@ impl DesktopShell {
             if self.game_input.world_active && !ui.ctx().text_edit_focused() {
                 response.request_focus();
             }
-            response.widget_info(|| ui::WidgetInfo::labeled(ui::WidgetType::Image, true, "Match landscape; game controls active. Escape opens the match menu; Ctrl+F10 opens command navigation."));
+            response.widget_info(|| ui::WidgetInfo::labeled(ui::WidgetType::Image, true, "Match landscape; game controls active. Escape opens the match menu."));
             ui.ctx().accesskit_node_builder(response.id, |node| {
                 node.remove_action(ui::accesskit::Action::Click);
             });
@@ -276,7 +274,7 @@ impl DesktopShell {
         let result = active.result.clone();
         let is_results = result.is_some();
         let faulted = active.faulted;
-        let immersive = self.game_input.immersive && !self.game_input.controls_open && !is_results;
+        let immersive = self.game_input.immersive && !is_results;
         ui.ctx()
             .data_mut(|data| data.insert_temp(ui::Id::new("immersive-match"), immersive));
         // The modern menu draws Results while it is on (menu/results.rs).
