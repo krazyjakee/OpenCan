@@ -231,39 +231,59 @@ impl DesktopShell {
 
     fn immersive_hotseat_ui(&mut self, root: &mut ui::Ui, hud: &HotseatHud) {
         self.classic_overlays_ui(root, hud);
-        ui::CentralPanel::default().frame(ui::Frame::NONE).show(root, |ui| {
-            if self.action_replay_ui(ui) { return; }
-            let rect = ui.available_rect_before_wrap();
-            let id = ui::Id::new((self.shell.app().session().map(FrozenSession::id), "gameplay-world"));
-            let mut response = ui.interact(rect, id, ui::Sense::focusable_noninteractive());
-            // worms2.exe hides the OS pointer (ShowCursor(FALSE)) and draws
-            // its own world pointers. Over the live battlefield hide it too;
-            // pointer-driven weapon/chat panels and menus keep the arrow.
-            if self.game_input.world_active
-                && !self.game_input.classic_ui.weapons
-                && !self.game_input.classic_ui.chat
-            {
-                response = response.on_hover_cursor(ui::CursorIcon::Hidden);
-            }
-            self.game_input.focus = Some(id);
-            if self.game_input.world_active && !ui.ctx().text_edit_focused() {
-                response.request_focus();
-            }
-            response.widget_info(|| ui::WidgetInfo::labeled(ui::WidgetType::Image, true, "Match landscape; game controls active. Escape opens the match menu."));
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.remove_action(ui::accesskit::Action::Click);
+        ui::CentralPanel::default()
+            .frame(ui::Frame::NONE)
+            .show(root, |ui| {
+                if self.action_replay_ui(ui) {
+                    return;
+                }
+                let rect = ui.available_rect_before_wrap();
+                let id = ui::Id::new((
+                    self.shell.app().session().map(FrozenSession::id),
+                    "gameplay-world",
+                ));
+                let mut response = ui.interact(rect, id, ui::Sense::focusable_noninteractive());
+                // worms2.exe hides the OS pointer (ShowCursor(FALSE)) and draws
+                // its own world pointers. Over the live battlefield hide it too;
+                // pointer-driven weapon/chat panels and menus keep the arrow.
+                if self.game_input.world_active
+                    && !self.game_input.classic_ui.weapons
+                    && !self.game_input.classic_ui.chat
+                {
+                    response = response.on_hover_cursor(ui::CursorIcon::Hidden);
+                }
+                self.game_input.focus = Some(id);
+                if self.game_input.world_active && !ui.ctx().text_edit_focused() {
+                    response.request_focus();
+                }
+                response.widget_info(|| {
+                    ui::WidgetInfo::labeled(
+                        ui::WidgetType::Image,
+                        true,
+                        "Match landscape; game controls active. Escape opens the match menu.",
+                    )
+                });
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.remove_action(ui::accesskit::Action::Click);
+                });
+                if let Some(active) = &mut self.hotseat.active {
+                    active.runtime.draw(ui);
+                }
+                self.hotseat_menu_ui(ui, hud, false);
+                // worms2.exe draws no frame round the battlefield, so world focus
+                // stays invisible; the AccessKit label above still names it.
+                // Comfort captions: sound and match descriptions in play.
+                if crate::ui_display::Comfort::current(ui.ctx())
+                    .is_some_and(|comfort| comfort.captions)
+                    && let Some(active) = &self.hotseat.active
+                {
+                    crate::desktop::comfort::caption_overlay(
+                        ui,
+                        rect,
+                        &active.captions.overlay_lines(),
+                    );
+                }
             });
-            if let Some(active) = &mut self.hotseat.active { active.runtime.draw(ui); }
-            self.hotseat_menu_ui(ui, hud, false);
-            // worms2.exe draws no frame round the battlefield, so world focus
-            // stays invisible; the AccessKit label above still names it.
-            // Comfort captions: sound and match descriptions in play.
-            if crate::ui_display::Comfort::current(ui.ctx()).is_some_and(|comfort| comfort.captions)
-                && let Some(active) = &self.hotseat.active
-            {
-                crate::desktop::comfort::caption_overlay(ui, rect, &active.captions.overlay_lines());
-            }
-        });
     }
 
     pub(in crate::desktop) fn hotseat_ui(&mut self, ui: &mut ui::Ui) {
