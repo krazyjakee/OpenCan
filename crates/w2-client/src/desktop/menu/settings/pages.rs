@@ -35,6 +35,55 @@ fn stepped(index: usize, step: i32, count: usize) -> Option<usize> {
     (0..count as i64).contains(&next).then_some(next as usize)
 }
 
+/// The comfort switches by index: label, help and the field each changes.
+fn comfort_toggles() -> [ComfortToggle; 6] {
+    [
+        (
+            "Reduce motion",
+            "Calms the menus and battles: no tilting cards, bouncing art, camera shake or glide.",
+            |c| &mut c.reduced_motion,
+        ),
+        (
+            "High contrast",
+            "White-on-black plain controls with a thick yellow focus ring.",
+            |c| &mut c.high_contrast,
+        ),
+        (
+            "Reduce flashing",
+            "Steady clock, banners and mines; no whiteouts.",
+            |c| &mut c.reduce_flashing,
+        ),
+        (
+            "Battle captions",
+            "Show sound and match captions during play.",
+            |c| &mut c.captions,
+        ),
+        (
+            "Smooth motion",
+            "Draw battles between ticks for smoother movement.",
+            |c| &mut c.smooth_motion,
+        ),
+        (
+            "Follow action",
+            "The battle camera follows the action.",
+            |c| &mut c.follow_action,
+        ),
+    ]
+}
+
+/// The comfort switches at `picks` (indices into `comfort_toggles`), each
+/// changing `next`.
+pub(super) fn comfort_rows(kit: &mut Kit, rows: &mut Rows, next: &mut Comfort, picks: &[usize]) {
+    let toggles = comfort_toggles();
+    for &index in picks {
+        let (label, help, field) = toggles[index];
+        let id = Id::new(("menu-settings-comfort", index));
+        let rect = rows.row(kit, ROW);
+        kit.toggle(id, rect, label, field(next), true);
+        rows.track(kit, id, rect, help);
+    }
+}
+
 impl DesktopShell {
     pub(super) fn settings_audio(&mut self, kit: &mut Kit, rows: &mut Rows) {
         for (channel, help) in CHANNELS {
@@ -110,17 +159,9 @@ impl DesktopShell {
     }
 
     pub(super) fn settings_display(&mut self, kit: &mut Kit, rows: &mut Rows) {
+        self.settings_fullscreen(kit, rows);
+
         let mut prefs = self.menu.settings.prefs;
-
-        let id = Id::new("menu-settings-fullscreen");
-        let rect = rows.row(kit, ROW);
-        if kit.toggle(id, rect, "Fullscreen", &mut prefs.fullscreen, true) {
-            kit.ui
-                .ctx()
-                .send_viewport_cmd(ui::ViewportCommand::Fullscreen(prefs.fullscreen));
-        }
-        rows.track(kit, id, rect, "Fill the screen.");
-
         let id = Id::new("menu-settings-menu-size");
         let rect = rows.row(kit, ROW);
         let index = store::SIZES
@@ -187,39 +228,15 @@ impl DesktopShell {
             },
         );
 
-        let id = Id::new("menu-settings-censor");
-        let rect = rows.row(kit, ROW);
-        if kit.toggle(id, rect, "Censor chat", &mut prefs.censor_chat, true) {
-            self.set_censor_chat(prefs.censor_chat);
+        if prefs != self.menu.settings.prefs {
+            self.menu.settings.prefs = prefs;
+            self.save_menu_prefs();
         }
-        rows.track(
-            kit,
-            id,
-            rect,
-            "Filters other players' multiplayer chat with the installation's word list.",
-        );
 
-        let id = Id::new("menu-settings-world-zoom");
-        let rect = rows.row(kit, ROW);
+        self.settings_censor(kit, rows);
+        self.settings_world_zoom(kit, rows);
+
         let current = self.display_preferences;
-        let zoom = ZOOMS
-            .iter()
-            .position(|(zoom, _)| *zoom == current.world_zoom())
-            .unwrap_or(0);
-        let step = kit.stepper(id, rect, "Battle framing", ZOOMS[zoom].1, true);
-        if step != 0 {
-            match stepped(zoom, step, ZOOMS.len()) {
-                Some(next) => self.menu_display_choice(kit, current.ui_size(), ZOOMS[next].0),
-                None => kit.cue(Cue::Denied),
-            }
-        }
-        rows.track(
-            kit,
-            id,
-            rect,
-            "How much landscape a battle shows. It never changes the battle itself.",
-        );
-
         let id = Id::new("menu-settings-ui-size");
         let rect = rows.row(kit, ROW);
         let maximum = Selection::max_integer(kit.ui.ctx()).max(1);
@@ -257,7 +274,6 @@ impl DesktopShell {
         let mut classic = false;
         if kit.toggle(id, rect, "Classic menus", &mut classic, true) {
             self.set_classic_menus(true);
-            prefs.classic = true;
         }
         rows.track(
             kit,
@@ -265,11 +281,60 @@ impl DesktopShell {
             rect,
             "Use the original game's menu pages. Turn \"Modern menus\" on in their Settings, Data and controls, to come back.",
         );
+    }
 
-        if prefs != self.menu.settings.prefs {
-            self.menu.settings.prefs = prefs;
+    pub(super) fn settings_fullscreen(&mut self, kit: &mut Kit, rows: &mut Rows) {
+        let id = Id::new("menu-settings-fullscreen");
+        let rect = rows.row(kit, ROW);
+        let mut fullscreen = self.menu.settings.prefs.fullscreen;
+        if kit.toggle(id, rect, "Fullscreen", &mut fullscreen, true) {
+            kit.ui
+                .ctx()
+                .send_viewport_cmd(ui::ViewportCommand::Fullscreen(fullscreen));
+            self.menu.settings.prefs.fullscreen = fullscreen;
             self.save_menu_prefs();
         }
+        rows.track(kit, id, rect, "Fill the screen.");
+    }
+
+    pub(super) fn settings_censor(&mut self, kit: &mut Kit, rows: &mut Rows) {
+        let id = Id::new("menu-settings-censor");
+        let rect = rows.row(kit, ROW);
+        let mut censor = self.menu.settings.prefs.censor_chat;
+        if kit.toggle(id, rect, "Censor chat", &mut censor, true) {
+            self.set_censor_chat(censor);
+            self.menu.settings.prefs.censor_chat = censor;
+            self.save_menu_prefs();
+        }
+        rows.track(
+            kit,
+            id,
+            rect,
+            "Filters other players' multiplayer chat with the installation's word list.",
+        );
+    }
+
+    pub(super) fn settings_world_zoom(&mut self, kit: &mut Kit, rows: &mut Rows) {
+        let current = self.display_preferences;
+        let id = Id::new("menu-settings-world-zoom");
+        let rect = rows.row(kit, ROW);
+        let zoom = ZOOMS
+            .iter()
+            .position(|(zoom, _)| *zoom == current.world_zoom())
+            .unwrap_or(0);
+        let step = kit.stepper(id, rect, "Battle framing", ZOOMS[zoom].1, true);
+        if step != 0 {
+            match stepped(zoom, step, ZOOMS.len()) {
+                Some(next) => self.menu_display_choice(kit, current.ui_size(), ZOOMS[next].0),
+                None => kit.cue(Cue::Denied),
+            }
+        }
+        rows.track(
+            kit,
+            id,
+            rect,
+            "How much landscape a battle shows. It never changes the battle itself.",
+        );
     }
 
     fn menu_display_choice(&mut self, kit: &Kit, size: UiSize, zoom: WorldZoom) {
@@ -290,50 +355,8 @@ impl DesktopShell {
     }
 
     pub(super) fn settings_access(&mut self, kit: &mut Kit, rows: &mut Rows) {
-        let percent = ((self.text_scale * 100.0).round() as u16).clamp(100, 200);
-        let mut next = Comfort {
-            text_percent: percent,
-            ..self.comfort
-        };
-        let current = next;
-        let toggles: [ComfortToggle; 6] = [
-            (
-                "Reduce motion",
-                "Calms the menus and battles: no tilting cards, bouncing art, camera shake or glide.",
-                |c| &mut c.reduced_motion,
-            ),
-            (
-                "High contrast",
-                "White-on-black plain controls with a thick yellow focus ring.",
-                |c| &mut c.high_contrast,
-            ),
-            (
-                "Reduce flashing",
-                "Steady clock, banners and mines; no whiteouts.",
-                |c| &mut c.reduce_flashing,
-            ),
-            (
-                "Battle captions",
-                "Show sound and match captions during play.",
-                |c| &mut c.captions,
-            ),
-            (
-                "Smooth motion",
-                "Draw battles between ticks for smoother movement.",
-                |c| &mut c.smooth_motion,
-            ),
-            (
-                "Follow action",
-                "The battle camera follows the action.",
-                |c| &mut c.follow_action,
-            ),
-        ];
-        for (index, (label, help, field)) in toggles.into_iter().enumerate() {
-            let id = Id::new(("menu-settings-comfort", index));
-            let rect = rows.row(kit, ROW);
-            kit.toggle(id, rect, label, field(&mut next), true);
-            rows.track(kit, id, rect, help);
-        }
+        let mut next = self.comfort_draft();
+        comfort_rows(kit, rows, &mut next, &[0, 1, 2, 3, 4, 5]);
 
         let id = Id::new("menu-settings-text-size");
         let rect = rows.row(kit, ROW);
@@ -397,15 +420,30 @@ impl DesktopShell {
             },
         );
 
-        if next != current {
-            self.menu.settings.message = match self.apply_comfort(next) {
-                Ok(()) if self.comfort_store.is_some() => String::new(),
-                Ok(()) => "Comfort choices apply for this run.".to_owned(),
-                Err(error) => format!("Not applied: {error}. Current choices retained."),
-            };
-            self.menu.reduce_motion = self.comfort.reduced_motion;
-            self.menu.high_contrast = self.comfort.high_contrast;
+        self.settings_comfort_choice(next);
+    }
+
+    /// The comfort choices as the pages edit them, text size included.
+    pub(super) fn comfort_draft(&self) -> Comfort {
+        let percent = ((self.text_scale * 100.0).round() as u16).clamp(100, 200);
+        Comfort {
+            text_percent: percent,
+            ..self.comfort
         }
+    }
+
+    /// Apply and save `next` when a row changed it.
+    pub(super) fn settings_comfort_choice(&mut self, next: Comfort) {
+        if next == self.comfort_draft() {
+            return;
+        }
+        self.menu.settings.message = match self.apply_comfort(next) {
+            Ok(()) if self.comfort_store.is_some() => String::new(),
+            Ok(()) => "Comfort choices apply for this run.".to_owned(),
+            Err(error) => format!("Not applied: {error}. Current choices retained."),
+        };
+        self.menu.reduce_motion = self.comfort.reduced_motion;
+        self.menu.high_contrast = self.comfort.high_contrast;
     }
 
     pub(super) fn settings_data(&mut self, kit: &mut Kit, rows: &mut Rows) {

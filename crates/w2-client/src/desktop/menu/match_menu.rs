@@ -1,5 +1,8 @@
-//! The match's Escape menu in the modern style: round victories, Force
-//! sudden death, Draw game and Quit game, each asked again before it runs.
+//! The match's Escape menu in the modern style: round victories, Options,
+//! Force sudden death, Draw game and Quit game, each command asked again
+//! before it runs. Options (settings/match_options.rs) holds the sound and
+//! presentation choices that never touch the battle, so it is offered in
+//! every match, online included.
 //!
 //! Only the presentation is new. Whether the menu is open stays with
 //! `match_ui::menu`, which the runtime, input routing and HUD consult, and
@@ -15,7 +18,15 @@ use w2_app::round_series::RoundSeries;
 use widgets::ButtonStyle;
 
 const RETURN: &str = "menu-match-return";
+const OPTIONS: &str = "menu-match-options";
 const NO: &str = "menu-match-no";
+
+/// What the menu's own page asks for.
+enum Choice {
+    Return,
+    Options,
+    Command(MatchMenuCommand),
+}
 
 const CHOICES: [MatchMenuCommand; 3] = [
     MatchMenuCommand::SuddenDeath,
@@ -48,6 +59,11 @@ pub(in crate::desktop) struct MatchMenu {
     owner: Option<SessionId>,
     /// The command waiting for Yes or No.
     pending: Option<MatchMenuCommand>,
+    /// The Options page is showing.
+    options: bool,
+    /// Focus for the page that shows next. Set once that page is drawing:
+    /// focus kept from the page before would be dropped as unknown.
+    refocus: Option<Id>,
     /// When the current page appeared.
     opened: f64,
 }
@@ -81,6 +97,7 @@ impl DesktopShell {
                 match_ui::set_match_menu_open(&ctx, owner, false);
             }
             self.menu.match_menu.pending = None;
+            self.menu.match_menu.options = false;
             return None;
         }
         let state = &mut self.menu.match_menu;
@@ -93,6 +110,8 @@ impl DesktopShell {
         let now = self.menu.now;
         if !open {
             self.menu.match_menu.pending = None;
+            self.menu.match_menu.options = false;
+            self.menu.match_menu.refocus = None;
             if !ctx.input_mut(|input| input.consume_key(ui::Modifiers::NONE, ui::Key::Escape)) {
                 return None;
             }
@@ -124,9 +143,22 @@ impl DesktopShell {
         {
             let mut kit = core.kit(&mut overlay, rem);
             let pending = self.menu.match_menu.pending;
+            let options = self.menu.match_menu.options;
             let opened = self.menu.match_menu.opened;
             let back = std::mem::take(&mut kit.nav.actions.back);
+            if let Some(id) = self.menu.match_menu.refocus.take() {
+                kit.nav.set_focus(id);
+            }
             match pending {
+                None if options => {
+                    if self.match_options(&mut kit, screen, opened) || back {
+                        kit.cue(Cue::Back);
+                        self.close_match_options();
+                        self.menu.match_menu.options = false;
+                        self.menu.match_menu.opened = now;
+                        self.menu.match_menu.refocus = Some(Id::new(OPTIONS));
+                    }
+                }
                 Some(choice) => {
                     let (yes, no) = confirm_page(&mut kit, screen, choice, opened);
                     if yes {
@@ -140,7 +172,7 @@ impl DesktopShell {
                         kit.cue(Cue::Back);
                         self.menu.match_menu.pending = None;
                         self.menu.match_menu.opened = now;
-                        kit.nav.set_focus(choice_id(choice));
+                        self.menu.match_menu.refocus = Some(choice_id(choice));
                     }
                 }
                 None => {
@@ -150,13 +182,20 @@ impl DesktopShell {
                         MatchMenuCommand::Quit => true,
                     };
                     match menu_page(&mut kit, screen, wins.as_deref(), &available, opened) {
-                        Some(Some(choice)) => {
+                        Some(Choice::Command(choice)) => {
                             kit.cue(Cue::Open);
                             self.menu.match_menu.pending = Some(choice);
                             self.menu.match_menu.opened = now;
-                            kit.nav.set_focus(Id::new(NO));
+                            self.menu.match_menu.refocus = Some(Id::new(NO));
                         }
-                        Some(None) => {
+                        Some(Choice::Options) => {
+                            kit.cue(Cue::Open);
+                            self.open_match_options();
+                            self.menu.match_menu.options = true;
+                            self.menu.match_menu.opened = now;
+                            kit.nav.reset();
+                        }
+                        Some(Choice::Return) => {
                             kit.cue(Cue::Back);
                             close = true;
                         }
@@ -168,10 +207,15 @@ impl DesktopShell {
                     }
                 }
             }
+            let confirm = if self.menu.match_menu.options {
+                "Change"
+            } else {
+                "Select"
+            };
             if let Some(action) = chrome::prompt_bar(
                 &mut kit,
                 screen,
-                &[(Action::Confirm, "Select"), (Action::Back, "Back")],
+                &[(Action::Confirm, confirm), (Action::Back, "Back")],
             ) {
                 self.menu.prompt_click = Some(action);
             }
@@ -181,6 +225,7 @@ impl DesktopShell {
         if close {
             match_ui::set_match_menu_open(&ctx, owner, false);
             self.menu.match_menu.pending = None;
+            self.menu.match_menu.options = false;
         }
         self.play_menu_cues();
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -188,20 +233,19 @@ impl DesktopShell {
     }
 }
 
-/// The menu's own page. `Some(Some(choice))` asks to confirm a command,
-/// `Some(None)` returns to the match.
+/// The menu's own page and what was chosen on it this frame.
 fn menu_page(
     kit: &mut Kit,
     screen: Rect,
     wins: Option<&[(String, i32)]>,
     available: &dyn Fn(MatchMenuCommand) -> bool,
     opened: f64,
-) -> Option<Option<MatchMenuCommand>> {
+) -> Option<Choice> {
     let rem = kit.rem;
     let rows = wins.map_or(1, <[_]>::len) as f32;
     let button = 2.8 * rem;
     let gap = 0.6 * rem;
-    let height = 7.0 * rem + 1.3 * rem + rows * 1.7 * rem + 1.0 * rem + 4.0 * (button + gap);
+    let height = 7.0 * rem + 1.3 * rem + rows * 1.7 * rem + 1.0 * rem + 5.0 * (button + gap);
     let inner = kit.modal_box(screen, vec2(28.0 * rem, height), "Match menu", None, opened);
     let painter = kit.painter();
     let mut y = inner.top();
@@ -275,7 +319,18 @@ fn menu_page(
             true,
         );
         if back.activated {
-            chosen = Some(None);
+            chosen = Some(Choice::Return);
+        }
+        y += button + gap;
+        let options = kit.button(
+            Id::new(OPTIONS),
+            Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), button)),
+            "Options",
+            ButtonStyle::Ghost,
+            true,
+        );
+        if options.activated {
+            chosen = Some(Choice::Options);
         }
         y += button + gap;
         for choice in CHOICES {
@@ -289,7 +344,7 @@ fn menu_page(
             );
             if state.activated {
                 if enabled {
-                    chosen = Some(Some(choice));
+                    chosen = Some(Choice::Command(choice));
                 } else {
                     kit.cue(Cue::Denied);
                     kit.toast(choice.label(), "Not available at this point in the match.");
@@ -358,3 +413,6 @@ fn confirm_page(
         (yes.activated, no.activated)
     })
 }
+
+#[cfg(test)]
+mod options_tests;
