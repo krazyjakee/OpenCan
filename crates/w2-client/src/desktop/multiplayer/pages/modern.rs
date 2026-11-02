@@ -119,9 +119,8 @@ pub(in crate::desktop) struct MpLobby {
     /// Settings edited since the last Apply (host).
     pub staged: bool,
     pub settings: Option<MpSettings>,
-    /// The hosted game's invite code and join address.
+    /// The hosted game's invite code.
     pub code: Option<String>,
-    pub address: Option<String>,
     pub private: bool,
     pub lan: bool,
     pub relay: bool,
@@ -568,11 +567,6 @@ impl DesktopShell {
             staged: self.multiplayer.staged.is_some(),
             settings,
             code: self.multiplayer.hosted_code.clone().filter(|_| view.host),
-            address: self
-                .multiplayer
-                .hosted_address
-                .clone()
-                .filter(|_| view.host),
             private: self.multiplayer.hosted_private,
             lan: self.multiplayer.page == MenuPage::Lan,
             relay: !self.multiplayer.servers.relay.is_empty(),
