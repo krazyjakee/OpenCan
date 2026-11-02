@@ -290,9 +290,8 @@ impl DesktopShell {
             theme::INK_SOFT,
             inner.width(),
         );
-        let icons = if hero { 2.6 * rem } else { 0.0 };
         let title_h = theme::measure(painter.ctx(), card.title, title_size, TextStyle::Title).y;
-        let mut y = inner.bottom() - icons - sub_galley.size().y - title_h - 1.4 * rem;
+        let mut y = inner.bottom() - sub_galley.size().y - title_h - 1.4 * rem;
         kit.kicker(pos2(inner.left(), y), card.kicker, theme::CRIMSON_DEEP);
         y += 1.2 * rem;
         theme::text(
@@ -304,32 +303,6 @@ impl DesktopShell {
         );
         y += title_h + 0.2 * rem;
         painter.galley(pos2(inner.left(), y), sub_galley.clone(), theme::INK_SOFT);
-        if hero {
-            let y = inner.bottom() - 2.2 * rem;
-            for (i, icon) in [
-                "bazooka",
-                "grenade",
-                "sheep",
-                "banana",
-                "holy",
-                "supersheep",
-            ]
-            .iter()
-            .enumerate()
-            {
-                let tile = Rect::from_min_size(
-                    pos2(inner.left() + i as f32 * 2.3 * rem, y),
-                    vec2(1.9 * rem, 1.9 * rem),
-                );
-                theme::rounded(&painter, tile, 0.35 * rem, Fill::Solid(theme::dusk(0.85)));
-                kit.image(
-                    &format!("weapon-{icon}"),
-                    tile.shrink(0.15 * rem),
-                    0.0,
-                    Color32::WHITE,
-                );
-            }
-        }
         if dimmed {
             let outline = theme::torn_outline(r, 1.1 * rem, 0.32 * rem, 100 + index as u32);
             theme::fill_outline(
