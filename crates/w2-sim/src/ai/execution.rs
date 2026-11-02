@@ -38,7 +38,23 @@ impl CpuPhase {
     pub const fn raw(self) -> u8 {
         self as u8
     }
+
+    /// Choosing a worm: planning, cycling to the next worm and returning to
+    /// the chosen one.
+    pub const fn deciding(self) -> bool {
+        matches!(self, Self::Plan | Self::CycleOwner | Self::ExecutePlan)
+    }
 }
+
+/// Visits before a phase's first work, as the original's455170 waits.
+pub const CPU_PHASE_DELAY: u8 = 10;
+/// Visits before a deciding phase's work. Deliberately shorter than the
+/// original's ten: there a CPU team spent about four seconds stepping
+/// through its worms before choosing one, which read as indecision.
+pub const CPU_DECIDING_DELAY: u8 = 3;
+/// The pause while a worm considers its shots (the original's fifty visits,
+/// a full second, shortened for the same reason).
+pub const CPU_THINKING_DELAY: u8 = 12;
 
 /// An observation of the sole live worm, corresponding to query7d3. It owns
 /// no health, position, inventory or charge state apart from this borrowed view.
@@ -90,7 +106,7 @@ impl CpuExecution {
             local_random: shared_1138,
             phase: CpuPhase::Initialize,
             continuation: CpuPhase::Initialize,
-            delay: 10,
+            delay: CPU_PHASE_DELAY,
             phase_latch: false,
             charge_counter: 0,
             aim: CpuAim { angle: 0, power: 0 },
@@ -104,12 +120,17 @@ impl CpuExecution {
         }
     }
 
-    ///455170 resets the phase latch and starts a ten-visit delay. Entering69
-    ///also resets its retained counter; this transition itself emits no input.
+    ///455170 resets the phase latch and starts a ten-visit delay (shorter
+    ///while deciding, see `CPU_DECIDING_DELAY`). Entering69 also resets its
+    ///retained counter; this transition itself emits no input.
     pub fn transition(&mut self, phase: CpuPhase) {
         self.phase = phase;
         self.phase_latch = false;
-        self.delay = 10;
+        self.delay = if phase.deciding() {
+            CPU_DECIDING_DELAY
+        } else {
+            CPU_PHASE_DELAY
+        };
         if phase == CpuPhase::Charge {
             self.charge_counter = 0;
         }

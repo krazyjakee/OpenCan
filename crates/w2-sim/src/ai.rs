@@ -27,7 +27,10 @@ pub use candidate::{
     CpuMovementEntity, CpuMovementInput, cpu_movement_score, select_cpu_candidate,
 };
 pub use descriptor::{CPU_DESCRIPTOR_OFFSETS, CpuBallisticContext, CpuWeaponDescriptor};
-pub use execution::{CpuActorObservation, CpuExecution, CpuPhase, CpuVisit};
+pub use execution::{
+    CPU_DECIDING_DELAY, CPU_PHASE_DELAY, CPU_THINKING_DELAY, CpuActorObservation, CpuExecution,
+    CpuPhase, CpuVisit,
+};
 pub use families::{
     CpuDirectAmbiguity, CpuFamilyInput, cpu_direct_trial, cpu_melee_top, cpu_placed_trial,
     cpu_targeted_trial,

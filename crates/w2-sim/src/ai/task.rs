@@ -406,7 +406,13 @@ impl CpuTask {
         }
         if !self.execution.phase_latch {
             self.execution.phase_latch = true;
-            self.execution.delay = 50;
+            // No shot to weigh (after firing, say): only a nearby crate is
+            // looked for, so no pause for thought.
+            self.execution.delay = if context.planning {
+                super::execution::CPU_THINKING_DELAY
+            } else {
+                0
+            };
             out.thinking = true;
             return Ok(());
         }
@@ -417,31 +423,38 @@ impl CpuTask {
         }
         if !revisit && !(self.execution.profile.skill() < 50 && self.best.is_some()) {
             self.last_planned = Some(worm);
-            if !self.refresh(world, context, false)? {
+            let refreshed = self.refresh(world, context, false)?;
+            if refreshed {
+                let mut nearest = None;
+                for (index, candidate) in self.navigation.candidates().iter().enumerate() {
+                    let Some(distance) =
+                        world.nearest(candidate.position.map(|v| i32::from(v) << 16), 0x4000)
+                    else {
+                        break;
+                    };
+                    if distance <= 0x1c0000
+                        && nearest.is_none_or(|(_, previous)| distance < previous)
+                    {
+                        nearest = Some((index, distance));
+                    }
+                }
+                if let Some((index, _)) = nearest {
+                    return self.follow(false, index, CpuPhase::Initialize);
+                }
+            }
+            // After its shot the team has nothing left to choose a worm for,
+            // so it stays with the worm that fired. The original went on to
+            // step through every other worm before retreating this one,
+            // which looked like dithering.
+            if context.planning {
+                if refreshed {
+                    self.choose_weapon(world, context)?;
+                }
                 self.cycle(CpuPhase::Plan);
                 return Ok(());
             }
-            let mut nearest = None;
-            for (index, candidate) in self.navigation.candidates().iter().enumerate() {
-                let Some(distance) =
-                    world.nearest(candidate.position.map(|v| i32::from(v) << 16), 0x4000)
-                else {
-                    break;
-                };
-                if distance <= 0x1c0000 && nearest.is_none_or(|(_, previous)| distance < previous) {
-                    nearest = Some((index, distance));
-                }
-            }
-            if let Some((index, _)) = nearest {
-                return self.follow(false, index, CpuPhase::Initialize);
-            }
-            if context.planning {
-                self.choose_weapon(world, context)?;
-            }
-            self.cycle(CpuPhase::Plan);
-            return Ok(());
         }
-        if revisit && self.best.is_none() {
+        if (revisit || !context.planning) && self.best.is_none() {
             if self.living_worms != 1 {
                 //4555b4 advances1138 even though the following XOR makes the
                 //nearby-jump branch false. Never erase this consumed draw.
@@ -499,7 +512,7 @@ impl CpuTask {
         if self.last_planned != Some(context.actor.worm) {
             if !self.execution.phase_latch {
                 self.execution.phase_latch = true;
-                self.execution.delay = 50;
+                self.execution.delay = super::execution::CPU_THINKING_DELAY;
                 out.thinking = true;
                 return Ok(());
             }
