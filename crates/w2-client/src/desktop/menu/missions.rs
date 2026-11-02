@@ -581,26 +581,12 @@ impl DesktopShell {
         won: bool,
         loaded: bool,
     ) {
-        let rem = kit.rem;
-        let pad = vec2(1.4 * rem, 1.3 * rem);
-        let gap = 0.6 * rem;
-        let inner_width = column.width() - 2.0 * pad.x;
-        let art_height = inner_width * 696.0 / 1920.0;
         let notice = self
             .menu
             .missions
             .notice
             .clone()
             .or_else(|| (!loaded).then(|| "Loading your teams and saved progress…".to_owned()));
-        let painter = kit.painter();
-        let notice_galley = notice.as_ref().map(|text| {
-            painter.layout(
-                text.clone(),
-                theme::body(0.8 * rem),
-                theme::CRIMSON_DEEP,
-                inner_width,
-            )
-        });
         // Stats from the mission's own descriptor.
         let values = self
             .menu
@@ -610,25 +596,61 @@ impl DesktopShell {
             .and_then(|(_, list)| list.get(usize::from(selected) - 1))
             .and_then(Option::as_ref);
         let rows = briefing_rows(values);
-        let rows_height = rows.len() as f32 * 1.55 * rem;
-        let height = 2.0 * pad.y
-            + 1.1 * rem
-            + gap
-            + 2.6 * rem
-            + gap
-            + art_height
-            + gap
-            + rows_height
-            + gap
-            + 3.0 * rem
-            + gap
-            + 3.4 * rem
-            + notice_galley
-                .as_ref()
-                .map_or(0.0, |galley| galley.size().y + gap);
+        let painter = kit.painter();
+        // Everything but the landscape, at a given size unit.
+        let measure = |rem: f32| {
+            let pad = vec2(1.4 * rem, 1.3 * rem);
+            let gap = 0.6 * rem;
+            let inner_width = column.width() - 2.0 * pad.x;
+            let notice_galley = notice.as_ref().map(|text| {
+                painter.layout(
+                    text.clone(),
+                    theme::body(0.8 * rem),
+                    theme::CRIMSON_DEEP,
+                    inner_width,
+                )
+            });
+            let fixed = 2.0 * pad.y
+                + 1.1 * rem
+                + gap
+                + 2.6 * rem
+                + gap
+                + rows.len() as f32 * 1.55 * rem
+                + gap
+                + 3.0 * rem
+                + gap
+                + 3.4 * rem
+                + notice_galley
+                    .as_ref()
+                    .map_or(0.0, |galley| galley.size().y + gap);
+            (pad, gap, inner_width, notice_galley, fixed)
+        };
+        // Too tall even without the landscape: shrink the whole card to fit.
+        let base = kit.rem;
+        let full = measure(base).4;
+        let rem = if full > column.height() {
+            base * (column.height() / full).max(0.5)
+        } else {
+            base
+        };
+        let (pad, gap, inner_width, notice_galley, fixed) = measure(rem);
+        kit.rem = rem;
+        // The landscape gives up height first so Play mission stays on screen;
+        // too short to read and it is dropped altogether.
+        let art_height = (inner_width * 696.0 / 1920.0).min(column.height() - fixed - gap);
+        let art_height = if art_height < 2.5 * rem {
+            0.0
+        } else {
+            art_height
+        };
+        let art_block = if art_height > 0.0 {
+            art_height + gap
+        } else {
+            0.0
+        };
         let panel = Rect::from_min_size(
             column.min,
-            vec2(column.width(), height.min(column.height())),
+            vec2(column.width(), (fixed + art_block).min(column.height())),
         );
         kit.paper(panel, 1.2 * rem, 41);
         let inner = panel.shrink2(pad);
@@ -654,58 +676,64 @@ impl DesktopShell {
         y += 2.6 * rem + gap;
 
         // Landscape: the prepared mission's own terrain, else a frontend card.
-        let art = Rect::from_min_size(pos2(inner.left(), y), vec2(inner_width, art_height));
-        let outline = theme::rounded_outline(art, 0.8 * rem);
-        if let Some(texture) = self.menu.missions.previews.get(&selected) {
-            // The landscape's sky is clear; night sky behind it.
-            theme::fill_outline(
-                &painter,
-                &outline,
-                Fill::Vertical(theme::SKY, Color32::from_rgb(0x2a, 0x3a, 0x6e)),
-                1.0,
-            );
-            theme::fill_outline(
-                &painter,
-                &outline,
-                Fill::Texture {
-                    id: texture.id(),
-                    cover: art,
-                    uv: theme::full_uv(),
-                    tint: Color32::WHITE,
-                },
-                1.0,
-            );
-        } else {
-            let card = if selected % 2 == 1 { "275" } else { "278" };
-            let fill = match kit.art.get(card) {
-                Some(texture) => Fill::Texture {
-                    id: texture.id,
-                    cover: theme::cover(art, texture.size),
-                    uv: theme::full_uv(),
-                    tint: Color32::WHITE,
-                },
-                None => Fill::Solid(theme::dusk(0.6)),
-            };
-            theme::fill_outline(&painter, &outline, fill, 1.0);
-            if self.menu_mission_preparing() == Some(selected) {
-                let band = Rect::from_min_size(
-                    pos2(art.left(), art.bottom() - 1.8 * rem),
-                    vec2(art.width(), 1.8 * rem),
-                );
-                painter.rect_filled(band, 0.0, theme::dusk(0.55));
-                theme::text_in(
+        if art_height > 0.0 {
+            let art = Rect::from_min_size(pos2(inner.left(), y), vec2(inner_width, art_height));
+            let outline = theme::rounded_outline(art, 0.8 * rem);
+            if let Some(texture) = self.menu.missions.previews.get(&selected) {
+                // The landscape's sky is clear; night sky behind it.
+                theme::fill_outline(
                     &painter,
-                    band,
-                    vec2(0.5, 0.5),
-                    "Surveying the landscape…",
-                    0.8 * rem,
-                    TextStyle::Plain(theme::WHITE),
+                    &outline,
+                    Fill::Vertical(theme::SKY, Color32::from_rgb(0x2a, 0x3a, 0x6e)),
+                    1.0,
                 );
-                kit.ui.ctx().request_repaint();
+                theme::fill_outline(
+                    &painter,
+                    &outline,
+                    Fill::Texture {
+                        id: texture.id(),
+                        // Crop sky, not terrain, when the box is squeezed.
+                        cover: {
+                            let cover = theme::cover(art, texture.size_vec2());
+                            cover.translate(vec2(0.0, art.bottom() - cover.bottom()))
+                        },
+                        uv: theme::full_uv(),
+                        tint: Color32::WHITE,
+                    },
+                    1.0,
+                );
+            } else {
+                let card = if selected % 2 == 1 { "275" } else { "278" };
+                let fill = match kit.art.get(card) {
+                    Some(texture) => Fill::Texture {
+                        id: texture.id,
+                        cover: theme::cover(art, texture.size),
+                        uv: theme::full_uv(),
+                        tint: Color32::WHITE,
+                    },
+                    None => Fill::Solid(theme::dusk(0.6)),
+                };
+                theme::fill_outline(&painter, &outline, fill, 1.0);
+                if self.menu_mission_preparing() == Some(selected) {
+                    let band = Rect::from_min_size(
+                        pos2(art.left(), art.bottom() - 1.8 * rem),
+                        vec2(art.width(), 1.8 * rem),
+                    );
+                    painter.rect_filled(band, 0.0, theme::dusk(0.55));
+                    theme::text_in(
+                        &painter,
+                        band,
+                        vec2(0.5, 0.5),
+                        "Surveying the landscape…",
+                        0.8 * rem,
+                        TextStyle::Plain(theme::WHITE),
+                    );
+                    kit.ui.ctx().request_repaint();
+                }
             }
+            theme::stroke_outline(&painter, &outline, 3.0, theme::INK_SOFT);
         }
-        theme::stroke_outline(&painter, &outline, 3.0, theme::INK_SOFT);
-        y += art_height + gap;
+        y += art_block;
 
         for (label, value) in rows {
             let row = Rect::from_min_size(pos2(inner.left(), y), vec2(inner_width, 1.25 * rem));
@@ -809,6 +837,7 @@ impl DesktopShell {
         if let Some(galley) = notice_galley {
             painter.galley(pos2(inner.left(), y), galley, theme::CRIMSON_DEEP);
         }
+        kit.rem = base;
     }
 }
 
