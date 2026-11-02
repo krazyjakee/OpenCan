@@ -12,6 +12,14 @@ const CHANGELOG: &str = r#"# Changelog
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.1.9 — 2026-11-02
+
+- The in-match Escape menu has an Options page for sound volumes, battle view, fullscreen and chat censoring. It works in every match, online included.
+- CPU teams choose their worm in about a second and a half instead of four, and no longer cycle through their other worms after firing.
+- The Play card no longer shows a strip of weapon icons, and Play mission stays on screen on short displays and at large menu sizes.
+- Online lobbies show only the invite code, and network matches no longer show the player status panel.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.1.8 — 2026-10-28
 
 - A controller's Select button no longer swaps the match for an on-screen panel you could not leave. Matches stay full screen, and Ctrl+F10 no longer opens that panel either.
