@@ -40,6 +40,18 @@ fn runtime_with_weapons(
     options: w2_formats::option_rules::ImportedOptions,
     weapons: &[u8],
 ) -> NormalHotseatRuntime {
+    let start = start_with_weapons(source, options, weapons);
+    let origin = crate::action_replay::capture_origin(&start);
+    let mut runtime = NormalHotseatRuntime::new(start).unwrap();
+    runtime.action_replay_origin = Some(origin);
+    runtime
+}
+
+fn start_with_weapons(
+    source: &dyn w2_assets::AssetSource,
+    options: w2_formats::option_rules::ImportedOptions,
+    weapons: &[u8],
+) -> crate::hotseat_match::PreparedHotseatStart {
     let files = super::files();
     let file = |name: &str| {
         files
@@ -79,11 +91,125 @@ fn runtime_with_weapons(
         None,
     )
     .unwrap();
-    let start = setup.prepare_start(source).unwrap();
-    let origin = crate::action_replay::capture_origin(&start);
-    let mut runtime = NormalHotseatRuntime::new(start).unwrap();
-    runtime.action_replay_origin = Some(origin);
-    runtime
+    setup.prepare_start(source).unwrap()
+}
+
+/// Reproduce movement while the radio is selected, before firing, through
+/// two actual lockstep replicas using the installation's sprite providers.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn multiplayer_movement_while_preparing_an_air_strike() {
+    use crate::network_session::{CommandDecision, OfferParameters, PreparedNetworkMatch};
+    use w2_formats::weapon_scheme::{OwnedWeaponScheme, WeaponControlField, weapon_controls};
+    use w2_net::{Controller, PeerId, SessionId};
+    use w2_replay::{Action, Control};
+
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = OpenLandscape(NativeDirectory::open(&root).unwrap());
+    let mut scheme = OwnedWeaponScheme::parse(
+        &w2_assets::AssetSource::read(&source, "Weapons/Worms.wep")
+            .unwrap()
+            .bytes,
+    )
+    .unwrap();
+    let row = GameWeaponId::new(21).unwrap().metadata().wep_row().unwrap();
+    for (field, value) in [
+        (WeaponControlField::InitialStock, 3),
+        (WeaponControlField::WeaponDelay, 0),
+    ] {
+        let word = weapon_controls().find(|c| c.field == field).unwrap().word;
+        scheme.set_word(row, word, value);
+    }
+    for control in [
+        Control::WalkLeft,
+        Control::WalkRight,
+        Control::Jump,
+        Control::Backflip,
+    ] {
+        for targeted in [false, true] {
+            eprintln!("air strike: {control:?}, target chosen={targeted}");
+            let prepare = || {
+                PreparedNetworkMatch::prepare(start_with_weapons(
+                    &source,
+                    SupportedMatchOptions::preview_rules(100).unwrap(),
+                    scheme.raw_bytes(),
+                ))
+                .unwrap()
+            };
+            let host = PeerId(1);
+            let guest = PeerId(2);
+            let prepared = prepare();
+            let config = prepared
+                .offer(OfferParameters {
+                    session: SessionId([7; 16]),
+                    host,
+                    revision: 1,
+                    peers: vec![host, guest],
+                    teams: vec![Controller::Human(host), Controller::Human(guest)],
+                    input_delay: 0,
+                    victories: w2_net::DEFAULT_VICTORIES,
+                })
+                .unwrap();
+            let mut a = prepared.join(config.clone(), host).unwrap();
+            let mut b = prepare().join(config, guest).unwrap();
+            a.accept_ready(host, a.ready().unwrap()).unwrap();
+            a.accept_ready(guest, b.ready().unwrap()).unwrap();
+            b.accept_ready(guest, b.ready().unwrap()).unwrap();
+            b.accept_ready(host, a.ready().unwrap()).unwrap();
+            let barrier = a.start_barrier().unwrap();
+            a.accept_start(host, barrier).unwrap();
+            b.accept_start(host, barrier).unwrap();
+            let mut tick = |actions: &[Action]| {
+                let frame = a.make_frame(actions).unwrap();
+                a.queue_frame(host, frame).unwrap();
+                a.queue_frame(guest, b.make_frame(&[]).unwrap()).unwrap();
+                let batch = a.prepare_tick().unwrap();
+                let report = a.accept_tick(host, &batch).unwrap_or_else(|error| {
+                    panic!(
+                        "{control:?}, target chosen={targeted}: {error}\n{}",
+                        state(a.runtime())
+                    )
+                });
+                let replica = b.accept_tick(host, &batch).unwrap();
+                assert_eq!(report.canonical_digest, replica.canonical_digest);
+                assert_eq!(report.session_digest, replica.session_digest);
+                assert_eq!(report.decisions, replica.decisions);
+                assert!(
+                    report
+                        .decisions
+                        .iter()
+                        .all(|(_, _, decision)| *decision == CommandDecision::Accepted),
+                    "{:?}",
+                    report.decisions
+                );
+            };
+            // Allow the initial worms to land and the turn to become active.
+            for _ in 0..200 {
+                tick(&[]);
+            }
+            tick(&[Action::SelectWeapon(21)]);
+            for _ in 0..5 {
+                tick(&[]);
+            }
+            if targeted {
+                tick(&[
+                    Action::SetTarget {
+                        owner: [1, 1],
+                        position: [1000 << 16, 400 << 16],
+                    },
+                    Action::SetStrikeDirection(1),
+                ]);
+            }
+            tick(&[Action::Press(control)]);
+            for _ in 0..20 {
+                tick(&[]);
+            }
+            tick(&[Action::Release(control)]);
+            for _ in 0..100 {
+                tick(&[]);
+            }
+        }
+    }
 }
 
 fn state(runtime: &NormalHotseatRuntime) -> String {

@@ -138,3 +138,117 @@ fn onboarding_skips_controls_already_chosen() {
         controller_input::gameplay::Bindings::classic()
     );
 }
+
+#[test]
+fn onboarding_and_settings_replace_the_entire_control_preset() {
+    use controller_input::gameplay::{Bindings, MousePlay};
+
+    for classic in [false, true] {
+        let user = crate::test_support::TestDirectory::new("w2-control-presets");
+        let mut desktop = launch(&user);
+        desktop.choose_onboarding_controls(classic).unwrap();
+        let expected = if classic {
+            Bindings::classic()
+        } else {
+            Bindings::modern()
+        };
+        assert_eq!(desktop.game_input.applied, expected);
+        drop(desktop);
+
+        let mut desktop = launch(&user);
+        assert_eq!(desktop.game_input.applied, expected);
+        // Use the same draft/commit path as both Settings control pages.
+        desktop.game_input.choose_preset(!classic);
+        desktop.commit_game_controls().unwrap();
+        let expected = if classic {
+            Bindings::modern()
+        } else {
+            Bindings::classic()
+        };
+        assert_eq!(desktop.game_input.applied, expected);
+        assert_eq!(desktop.game_input.draft, expected);
+        drop(desktop);
+
+        let desktop = launch(&user);
+        assert_eq!(desktop.game_input.applied, expected);
+        assert_eq!(
+            desktop.game_input.applied.mouse_play,
+            if classic {
+                MousePlay::ON
+            } else {
+                MousePlay::default()
+            }
+        );
+    }
+}
+
+#[test]
+fn mouse_aim_can_be_enabled_and_saved_on_top_of_classic_controls() {
+    use controller_input::gameplay::Bindings;
+
+    let user = crate::test_support::TestDirectory::new("w2-custom-classic");
+    let mut desktop = launch(&user);
+    desktop.choose_onboarding_controls(true).unwrap();
+    // Both Settings pages expose this independently of the preset.
+    desktop.game_input.mouse_play().aim = true;
+    desktop.commit_game_controls().unwrap();
+    drop(desktop);
+
+    let desktop = launch(&user);
+    let mut expected = Bindings::classic();
+    expected.mouse_play.aim = true;
+    assert_eq!(desktop.game_input.applied, expected);
+}
+
+#[test]
+fn clicking_modern_settings_after_classic_onboarding_replaces_and_saves_controls() {
+    use crate::desktop::frontend_ui::tests::Harness;
+    use controller_input::gameplay::Bindings;
+
+    let user = crate::test_support::TestDirectory::new("w2-classic-to-modern-ui");
+    let mut desktop = launch(&user);
+    desktop.choose_onboarding_controls(true).unwrap();
+    let mut harness = Harness::new();
+    desktop.menu.settings.tab = 3;
+    let frame = |harness: &mut Harness, desktop: &mut DesktopShell, events| {
+        harness.frame_with(desktop, events, |desktop, ui| {
+            desktop.menu_input(ui.ctx());
+            let mut core = std::mem::take(&mut desktop.menu.core);
+            let mut kit = core.kit(ui, 12.0);
+            let area = kit.ui.available_rect_before_wrap();
+            desktop.menu_settings(&mut kit, area);
+            desktop.menu.core = core;
+        });
+    };
+    for _ in 0..3 {
+        frame(&mut harness, &mut desktop, vec![]);
+    }
+    let modern = ui::Id::new(("menu-settings-preset", false));
+    let position = harness.ctx.read_response(modern).unwrap().rect.center();
+    frame(
+        &mut harness,
+        &mut desktop,
+        vec![ui::Event::PointerMoved(position)],
+    );
+    for pressed in [true, false] {
+        frame(
+            &mut harness,
+            &mut desktop,
+            vec![ui::Event::PointerButton {
+                pos: position,
+                button: ui::PointerButton::Primary,
+                pressed,
+                modifiers: ui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert_eq!(desktop.game_input.applied, Bindings::modern());
+    assert_eq!(desktop.game_input.draft, Bindings::modern());
+    assert!(
+        desktop.menu.settings.message.is_empty(),
+        "{}",
+        desktop.menu.settings.message
+    );
+    drop(desktop);
+    assert_eq!(launch(&user).game_input.applied, Bindings::modern());
+}

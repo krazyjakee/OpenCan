@@ -441,25 +441,15 @@ impl DesktopShell {
         if send.activated || entered {
             acts.push(Act::Say);
         }
-        // The invite: the host's code once listed, else its join address.
+        // Share only the invite code so the relay domain stays out of the lobby.
         let painter = kit.painter();
-        let shared = lobby
-            .code
-            .clone()
-            .map(|code| ("Invite code", code, "Copy code"))
-            .or_else(|| {
-                lobby
-                    .address
-                    .clone()
-                    .map(|address| ("Address", address, "Copy"))
-            });
-        match shared {
-            Some((label, value, copy)) => {
+        match lobby.code.clone() {
+            Some(value) => {
                 let caption = theme::text_in(
                     &painter,
                     invite,
                     vec2(0.0, 0.5),
-                    label,
+                    "Invite code",
                     0.72 * rem,
                     TextStyle::Plain(theme::INK_SOFT),
                 );
@@ -494,7 +484,7 @@ impl DesktopShell {
                 let state = kit.button(
                     Id::new("online-lobby-copy"),
                     button,
-                    copy,
+                    "Copy code",
                     ButtonStyle::Ghost,
                     true,
                 );
