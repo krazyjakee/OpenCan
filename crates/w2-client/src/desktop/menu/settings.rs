@@ -9,6 +9,7 @@ use theme::TextStyle;
 use workshop::controls::Scroll;
 
 mod controls;
+pub(super) mod match_options;
 mod music;
 mod pages;
 mod reset;
@@ -26,13 +27,17 @@ const TABS: [&str; 6] = [
 /// Height of a field row and the gap below it.
 const ROW: f32 = 2.7;
 const GAP: f32 = 0.32;
+/// Height of the help line under the rows.
+const HELP: f32 = 2.6;
+/// The scroll kept for the match menu's Options, after the tabs' own.
+const MATCH_OPTIONS: usize = TABS.len();
 
 /// What the Settings screen remembers between frames.
 #[derive(Default)]
 pub(in crate::desktop) struct SettingsState {
     tab: usize,
     /// Scroll offset, bar and last measured content height, per tab.
-    scroll: [Scroll; 6],
+    scroll: [Scroll; TABS.len() + 1],
     last_focus: Option<Id>,
     prefs: store::MenuPrefs,
     store: Option<store::MenuStore>,
@@ -174,81 +179,22 @@ impl DesktopShell {
         let width = area.width().min(46.0 * rem);
         let top = area.top() + 4.6 * rem;
         let pad = vec2(1.4 * rem, 1.3 * rem);
-        let help_height = 2.6 * rem;
         let content = self.menu.settings.scroll[tab].content();
-        let height = (content + 2.0 * pad.y + help_height)
+        let height = (content + 2.0 * pad.y + HELP * rem)
             .clamp(10.0 * rem, (area.bottom() - top).max(10.0 * rem));
         let panel = Rect::from_min_size(
             pos2(area.center().x - width / 2.0, top),
             vec2(width, height),
         );
         kit.paper(panel, 1.2 * rem, 41);
-        let inner = panel.shrink2(pad);
-        let view = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - help_height));
-        let max_scroll = (content - view.height()).max(0.0);
-        // The wheel over the rows and a held bar scroll the page; the
-        // controls under the pointer never take the wheel.
-        let mut scroll = self.menu.settings.scroll[tab].begin(kit, view);
-
-        let clip = kit.ui.clip_rect();
-        kit.ui
-            .set_clip_rect(view.expand2(vec2(0.9 * rem, 0.12 * rem)).intersect(clip));
-        let mut rows = Rows::new(view, scroll);
-        rows.autofocus = self.menu.settings.autofocus;
-        match tab {
-            0 => self.settings_audio(kit, &mut rows),
-            1 => self.settings_display(kit, &mut rows),
-            2 => self.settings_music(kit, &mut rows),
-            3 => self.settings_controls(kit, &mut rows),
-            4 => self.settings_access(kit, &mut rows),
-            _ => self.settings_data(kit, &mut rows),
-        }
-        kit.ui.set_clip_rect(clip);
-        let content = rows.height();
-        self.menu.settings.autofocus = rows.autofocus;
-
-        // Keep a newly focused row inside the viewport.
-        let focus = kit.nav.focused();
-        if focus != self.menu.settings.last_focus
-            && let Some(rect) = rows.focused
-        {
-            let top = rect.top() - view.top() + scroll;
-            let margin = 0.4 * rem;
-            if top < scroll {
-                scroll = (top - margin).max(0.0);
-            } else if top + rect.height() > scroll + view.height() {
-                scroll = (top + rect.height() - view.height() + margin).min(max_scroll);
-            }
-        }
-        self.menu.settings.last_focus = focus;
-        // The bar at the viewport's right edge, which can be held and dragged.
-        let bar = &mut self.menu.settings.scroll[tab];
-        bar.offset = scroll;
-        bar.end(kit, view, content);
-
-        let painter = kit.painter();
-        let help = match rows.help {
-            Some(help) if self.menu.settings.message.is_empty() => help,
-            _ => self.menu.settings.message.clone(),
-        };
-        let help_rect =
-            Rect::from_min_max(pos2(inner.left(), view.bottom() + 0.5 * rem), inner.max);
-        painter.line_segment(
-            [
-                pos2(inner.left(), view.bottom() + 0.25 * rem),
-                pos2(inner.right(), view.bottom() + 0.25 * rem),
-            ],
-            ui::Stroke::new(1.0, theme::with_alpha(theme::DIVIDER, 0.6)),
-        );
-        let galley = painter.layout(
-            help,
-            theme::body(0.8 * rem),
-            theme::INK_SOFT,
-            help_rect.width(),
-        );
-        painter
-            .with_clip_rect(help_rect)
-            .galley(help_rect.min, galley, theme::INK_SOFT);
+        self.settings_rows(kit, panel.shrink2(pad), tab, |shell, kit, rows| match tab {
+            0 => shell.settings_audio(kit, rows),
+            1 => shell.settings_display(kit, rows),
+            2 => shell.settings_music(kit, rows),
+            3 => shell.settings_controls(kit, rows),
+            4 => shell.settings_access(kit, rows),
+            _ => shell.settings_data(kit, rows),
+        });
 
         self.settings_reset_dialog(kit);
         self.menu.prompts = Some(if self.menu.settings.reset.is_some() {
@@ -275,8 +221,79 @@ impl DesktopShell {
         }
     }
 
+    /// Rows scrolled inside `inner`, with the focused row's help (or the
+    /// latest outcome) along the bottom. `slot` keeps this panel's scroll.
+    fn settings_rows(
+        &mut self,
+        kit: &mut Kit,
+        inner: Rect,
+        slot: usize,
+        draw: impl FnOnce(&mut Self, &mut Kit, &mut Rows),
+    ) {
+        let rem = kit.rem;
+        let content = self.menu.settings.scroll[slot].content();
+        let view = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - HELP * rem));
+        let max_scroll = (content - view.height()).max(0.0);
+        // The wheel over the rows and a held bar scroll the page; the
+        // controls under the pointer never take the wheel.
+        let mut scroll = self.menu.settings.scroll[slot].begin(kit, view);
+
+        let clip = kit.ui.clip_rect();
+        kit.ui
+            .set_clip_rect(view.expand2(vec2(0.9 * rem, 0.12 * rem)).intersect(clip));
+        let mut rows = Rows::new(view, scroll);
+        rows.autofocus = self.menu.settings.autofocus;
+        draw(self, kit, &mut rows);
+        kit.ui.set_clip_rect(clip);
+        let content = rows.height();
+        self.menu.settings.autofocus = rows.autofocus;
+
+        // Keep a newly focused row inside the viewport.
+        let focus = kit.nav.focused();
+        if focus != self.menu.settings.last_focus
+            && let Some(rect) = rows.focused
+        {
+            let top = rect.top() - view.top() + scroll;
+            let margin = 0.4 * rem;
+            if top < scroll {
+                scroll = (top - margin).max(0.0);
+            } else if top + rect.height() > scroll + view.height() {
+                scroll = (top + rect.height() - view.height() + margin).min(max_scroll);
+            }
+        }
+        self.menu.settings.last_focus = focus;
+        // The bar at the viewport's right edge, which can be held and dragged.
+        let bar = &mut self.menu.settings.scroll[slot];
+        bar.offset = scroll;
+        bar.end(kit, view, content);
+
+        let painter = kit.painter();
+        let help = match rows.help {
+            Some(help) if self.menu.settings.message.is_empty() => help,
+            _ => self.menu.settings.message.clone(),
+        };
+        let help_rect =
+            Rect::from_min_max(pos2(inner.left(), view.bottom() + 0.5 * rem), inner.max);
+        painter.line_segment(
+            [
+                pos2(inner.left(), view.bottom() + 0.25 * rem),
+                pos2(inner.right(), view.bottom() + 0.25 * rem),
+            ],
+            ui::Stroke::new(1.0, theme::with_alpha(theme::DIVIDER, 0.6)),
+        );
+        let galley = painter.layout(
+            help,
+            theme::body(0.8 * rem),
+            theme::INK_SOFT,
+            help_rect.width(),
+        );
+        painter
+            .with_clip_rect(help_rect)
+            .galley(help_rect.min, galley, theme::INK_SOFT);
+    }
+
     /// Stop what a page started: a music preview, a binding capture.
-    fn leave_settings_page(&mut self) {
+    pub(super) fn leave_settings_page(&mut self) {
         if self.menu.settings.preview.take().is_some() {
             self.audio.stop(AudioChannel::Music);
             self.menu.audio.music_on = false;
