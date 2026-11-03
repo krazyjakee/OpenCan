@@ -12,6 +12,18 @@ const CHANGELOG: &str = r#"# Changelog
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.1.10 — 2026-11-03
+
+- Clicking the map with the Teleport, Girder or a strike weapon out now uses it, as in the original; before, the click only placed the target.
+- Timed weapons show their fuse countdown once thrown, turning red for the last three seconds.
+- Super Shopper no longer crashes the match when a secret-weapon crate is collected, and no longer silences match sounds. It needs Secret weapons turned on in the scheme, as in the original.
+- Worms hit by explosions or blows throw the original's hit particles, which `**redblood**` turns red.
+- Worms hurt by an explosion play their hurt idle animation, as they already did after a direct hit.
+- Plain = (without Shift) sets the maximum bounce, like +.
+- The in-match Escape menu plays its sounds again.
+- The title screen no longer overlaps the version number on short, wide screens, and drops the click-the-island hint.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.1.9 — 2026-11-02
 
 - The in-match Escape menu has an Options page for sound volumes, battle view, fullscreen and chat censoring. It works in every match, online included.
