@@ -10,8 +10,32 @@ impl DesktopShell {
         let entrance = theme::ease_pop((self.menu.entrance(1.0) * 1.0).min(1.0));
         let painter = kit.painter();
         let mut y = screen.top() + screen.height() * 0.09;
+        let brand: String = "OPENCAN".chars().flat_map(|c| [c, '\u{2009}']).collect();
+        let brand = brand.trim_end();
+        let size = 3.6 * rem;
+        let measured = theme::measure(painter.ctx(), brand, size, TextStyle::Heading);
+        let label = "Press any button";
+        let label_size = theme::measure(
+            painter.ctx(),
+            label,
+            1.6 * rem,
+            TextStyle::DisplayPlain(theme::WHITE),
+        );
+        let footer = Rect::from_min_max(
+            pos2(screen.left(), screen.bottom() - 2.4 * rem),
+            pos2(screen.right(), screen.bottom() - 0.8 * rem),
+        );
         if let Some(logo) = kit.art.get("logo") {
-            let width = (screen.width() * 0.46).min(screen.height() * 0.7);
+            // Everything under the logo (brand, subtitle and the pulsing
+            // pill) must end above the version footer.
+            // Short, wide screens shrink the logo rather than overlap it.
+            let pill_height = (label_size.y + 1.6 * rem) * 1.06 + 8.0;
+            let below =
+                -2.0 * rem + measured.y + 0.2 * rem + 3.2 * rem + 2.0 * rem + pill_height / 2.0;
+            let room = (footer.top() - 0.4 * rem - y - below).max(0.0);
+            let width = (screen.width() * 0.46)
+                .min(screen.height() * 0.7)
+                .min(room * logo.size.x / logo.size.y);
             let height = logo.size.y / logo.size.x * width;
             let drop = (1.0 - entrance) * -0.4 * screen.height();
             let sway = if kit.anim.reduce_motion {
@@ -45,10 +69,6 @@ impl DesktopShell {
             y += 8.0 * rem;
         }
         // Brand line, letter-spaced, with an ink outline.
-        let brand: String = "OPENCAN".chars().flat_map(|c| [c, '\u{2009}']).collect();
-        let brand = brand.trim_end();
-        let size = 3.6 * rem;
-        let measured = theme::measure(painter.ctx(), brand, size, TextStyle::Heading);
         let pos = pos2(screen.center().x - measured.x / 2.0, y);
         for (dx, dy) in [
             (-2.0, 0.0),
@@ -88,13 +108,6 @@ impl DesktopShell {
         } else {
             0.5 + 0.5 * (time * std::f32::consts::TAU / 1.6).sin()
         };
-        let label = "Press any button";
-        let label_size = theme::measure(
-            painter.ctx(),
-            label,
-            1.6 * rem,
-            TextStyle::DisplayPlain(theme::WHITE),
-        );
         let pill = Rect::from_center_size(
             pos2(screen.center().x, y + 2.0 * rem),
             label_size + vec2(4.0 * rem, 1.6 * rem),
@@ -128,26 +141,8 @@ impl DesktopShell {
             1.6 * rem * (1.0 + 0.06 * pulse),
             TextStyle::DisplayPlain(theme::WHITE),
         );
-        if kit.device() == Device::Mouse {
-            let hint = Rect::from_min_size(
-                pos2(screen.left(), pill.bottom() + 1.2 * rem),
-                vec2(screen.width(), 1.4 * rem),
-            );
-            theme::text_in(
-                &painter,
-                hint,
-                vec2(0.5, 0.5),
-                "Psst — click the island.",
-                0.85 * rem,
-                TextStyle::Plain(theme::with_alpha(theme::WHITE, 0.7)),
-            );
-        }
         let version = format!("v{} · OpenCan", env!("CARGO_PKG_VERSION"));
         // Centred along the bottom, clear of the prompt bar on the right.
-        let footer = Rect::from_min_max(
-            pos2(screen.left(), screen.bottom() - 2.4 * rem),
-            pos2(screen.right(), screen.bottom() - 0.8 * rem),
-        );
         theme::text_in(
             &painter,
             footer,

@@ -6,6 +6,8 @@ mod catalogue;
 mod environment;
 pub mod music;
 pub mod producer;
+#[cfg(test)]
+mod tests;
 pub use crate::hotseat_match::common_audio::{CommonCue, CommonCueDelivery, CommonCueSource};
 pub use environment::EnvironmentPlayback;
 
@@ -610,10 +612,13 @@ impl CueAudio {
         let mut index = 0;
         while index < self.actors.len() {
             let voice = &self.actors[index];
-            let ended_queue = voice.entity.is_some()
-                && !voice.source_bound
+            // Every object's 3ea reaches 413e50, which releases its handle12c
+            // once 45bfc0 reports it finished (413e98..413ec4). Holding a
+            // finished contact sound until its crate, mine, drum or grave is
+            // removed ran out of handles and silenced the match (#95).
+            let ended = voice.entity.is_some()
                 && self.original.finished(audio, voice.handle).string_err()?;
-            if ended_queue
+            if ended
                 || voice.entity.is_some_and(|entity| {
                     voice.source_bound
                         && (!alive.contains(&entity) || (voice.looping && !loops.contains(&entity)))

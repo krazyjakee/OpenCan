@@ -1287,6 +1287,10 @@ impl MatchPresentation {
                     )?,
                     mut overlay => {
                         let mut overlay_frame = frame_view;
+                        if let Some(owner) = world_queue::fuse_owner(submission.owner, &overlay) {
+                            overlay_frame = frame_view
+                                .with_motion(self.transforms.painted(owner, motion_fraction))?;
+                        }
                         if let Some(
                             super::super::engine::common_registry::RegistryEntity::Actor { slot },
                         ) = submission.owner
@@ -1481,13 +1485,19 @@ impl MatchPresentation {
                         ))?,
                     )?;
                 } else {
+                    let overlay_frame =
+                        match world_queue::fuse_owner(submission.owner, &submission.draw) {
+                            Some(owner) => frame_view
+                                .with_motion(self.transforms.painted(owner, motion_fraction))?,
+                            None => frame_view,
+                        };
                     world_queue::paint_overlay(
                         submission.draw,
                         &painter,
                         &mut self.sprites,
                         ui,
                         core,
-                        frame_view,
+                        overlay_frame,
                         palette,
                     )?;
                 }

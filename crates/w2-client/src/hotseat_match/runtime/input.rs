@@ -57,12 +57,43 @@ impl NormalHotseatRuntime {
 
     ///The map producer may return a signed sky/search point outside the
     ///image. Numeric host requests remain strict; this records the same411.
+    ///A click that also fires (412e74) follows it with Fire press/release
+    ///(407/408); a refused Fire keeps the target for a later Space.
     pub(in crate::hotseat_match) fn action_clicked_target(
         &mut self,
         position: w2_sim::ground_step::GroundPosition,
     ) -> Result<(), String> {
+        let fires = self.clicked_target_fires();
         let request = self.clicked_target_request(position)?;
-        self.action_clicked_target_request(request)
+        self.action_clicked_target_request(request)?;
+        if fires && self.action(HotseatAction::BeginCharge).is_ok() {
+            self.action(HotseatAction::ReleaseFire)?;
+        }
+        Ok(())
+    }
+
+    ///412e74: after the clicked411, the original sends Fire press and
+    ///release (407/408) when the selection's403db0 click-fire output (team
+    ///d0) is set and the worm (4159a0) holds the weapon out (67) or hangs
+    ///attached (78..7a).
+    pub(crate) fn clicked_target_fires(&self) -> bool {
+        let Some(slot) = self.core.turn.active.map(physical_slot) else {
+            return false;
+        };
+        let Some(weapon) = self.core.controls.selected_profile(slot) else {
+            return false;
+        };
+        let id = self.core.configuration.weapons[weapon].id;
+        let [kind, subkind, _] = self.core.configuration.weapon_discriminators[id.index()];
+        click_fires(kind, subkind)
+            && self.core.movement().actors()[slot]
+                .as_ref()
+                .is_some_and(|actor| {
+                    matches!(
+                        actor.words().body.contact.landing.entry.word_8c,
+                        0x67 | 0x78..=0x7a
+                    )
+                })
     }
 
     pub(crate) fn clicked_target_request(
@@ -508,5 +539,39 @@ impl NormalHotseatRuntime {
             self.presentation.arm_target_cursor();
         }
         Ok(())
+    }
+}
+
+///403db0's click-fire output (team d0): every kind3 strike, and kind4
+///subkinds the 4040bc table sends to 404088 (9, 10 Teleport) or above 15
+///(16 Girder).
+fn click_fires(kind: u32, subkind: u32) -> bool {
+    kind == 3 || (kind == 4 && !matches!(subkind, 1..=8 | 11..=15))
+}
+
+#[cfg(test)]
+mod tests {
+    use w2_formats::game_weapon_dispatch::GameWeaponId;
+
+    #[test]
+    fn a_click_fires_teleport_girder_and_strikes_only() {
+        for (weapon, fires) in [
+            (32, true),  // Teleport
+            (27, true),  // Girder
+            (21, true),  // Air Strike
+            (44, true),  // Donkey
+            (2, false),  // Homing Missile
+            (48, false), // Magic Bullet
+            (16, false), // Prod
+            (29, false), // Ninja Rope
+            (45, false), // Skip Go
+        ] {
+            let metadata = GameWeaponId::new(weapon).unwrap().metadata();
+            assert_eq!(
+                super::click_fires(metadata.kind, metadata.subkind),
+                fires,
+                "weapon {weapon}"
+            );
+        }
     }
 }

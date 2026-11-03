@@ -723,6 +723,62 @@ fn the_camera_spotlights_a_teleport_destination() {
     );
 }
 
+/// A map click with the Teleport out teleports the worm: the original
+/// follows a clicked target with Fire (412e74), so no Space is needed (#96).
+/// Before the worm holds the Teleport, a click only chooses the target.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_map_click_teleports_once_the_teleport_is_out() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let mut runtime = runtime(&root);
+    let owner = settle_turn(&mut runtime);
+    let slot = crate::hotseat_match::controls::physical_slot(owner);
+    let words = |runtime: &NormalHotseatRuntime| {
+        runtime.core().movement().actors()[slot]
+            .unwrap()
+            .words()
+            .body
+            .contact
+            .landing
+    };
+    let start = words(&runtime).position;
+    runtime
+        .action(HotseatAction::SelectWeapon(GameWeaponId::new(32).unwrap()))
+        .unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    assert_eq!(words(&runtime).entry.word_8c, 0x65);
+    assert!(
+        !runtime.clicked_target_fires(),
+        "the Teleport is not out yet"
+    );
+    for _ in 0..200 {
+        if words(&runtime).entry.word_8c == 0x67 {
+            break;
+        }
+        runtime.advance_test_ticks(1).unwrap();
+    }
+    assert_eq!(words(&runtime).entry.word_8c, 0x67, "{}", state(&runtime));
+    assert!(runtime.clicked_target_fires());
+    let point = (1..30)
+        .flat_map(|step| [-1, 1].map(|side| (step, side)))
+        .find_map(|(step, side)| {
+            let point = w2_sim::ground_step::GroundPosition::new(
+                start.x.wrapping_add(side * step * (40 << 16)),
+                start.y.wrapping_sub(60 << 16),
+            );
+            runtime.core().clicked_teleport_target(point).ok().flatten()
+        })
+        .expect("a Teleport destination");
+    runtime.action_clicked_target(point).unwrap();
+    for _ in 0..300 {
+        runtime.advance_test_ticks(1).unwrap();
+        if (words(&runtime).position.x - start.x).abs() > 20 << 16 {
+            return;
+        }
+    }
+    panic!("the click never teleported the worm: {}", state(&runtime));
+}
+
 /// A crate parachuting in is the camera spotlight until it lands.
 #[test]
 #[ignore = "needs an original install in W2_MENU_ART_ROOT"]

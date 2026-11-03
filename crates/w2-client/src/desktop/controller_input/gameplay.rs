@@ -218,12 +218,12 @@ impl GameplayInput {
                         self.edge(Binding::Key(*key), *pressed, false, paused, &mut actions);
                         return true;
                     }
-                    //A logical '+' commonly carries Shift. Match only that
-                    //printable key exception; Ctrl/Alt/command chords remain
+                    //The original binds the physical '=' key (VK_OEM_PLUS,
+                    //402766) whether or not Shift is held, so '=' and its
+                    //shifted '+' are one key. Ctrl/Alt/command chords remain
                     //navigation/editor input. Its physical '=' release still
                     //retires a held '+' after Shift is released first.
-                    let plus = (*key == ui::Key::Plus
-                        || (*key == ui::Key::Equals && modifiers.shift))
+                    let plus = (*key == ui::Key::Plus || *key == ui::Key::Equals)
                         && !modifiers.alt
                         && !modifiers.ctrl
                         && !modifiers.command

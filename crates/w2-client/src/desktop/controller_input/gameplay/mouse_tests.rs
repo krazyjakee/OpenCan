@@ -374,3 +374,37 @@ fn a_held_walk_key_beats_pointer_aim_and_turning() {
         ]
     );
 }
+
+#[test]
+fn the_equals_key_sets_high_bounce_with_or_without_shift_in_both_presets() {
+    let key = |key, pressed, modifiers| ui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    for bindings in [Bindings::classic(), Bindings::modern()] {
+        let mut input = GameplayInput::new();
+        input.applied = bindings;
+        route(&mut input, Vec::new());
+        for (pressed_key, modifiers, control) in [
+            (ui::Key::Equals, ui::Modifiers::NONE, Control::HighBounce),
+            (ui::Key::Equals, ui::Modifiers::SHIFT, Control::HighBounce),
+            (ui::Key::Plus, ui::Modifiers::SHIFT, Control::HighBounce),
+            (ui::Key::Plus, ui::Modifiers::NONE, Control::HighBounce),
+            (ui::Key::Minus, ui::Modifiers::NONE, Control::LowBounce),
+        ] {
+            assert_eq!(
+                route(&mut input, vec![key(pressed_key, true, modifiers)]).0,
+                [GameInput::Press(control)],
+                "{pressed_key:?} {modifiers:?}"
+            );
+            // Bounce is a discrete choice: its release emits nothing.
+            assert_eq!(
+                route(&mut input, vec![key(pressed_key, false, modifiers)]).0,
+                []
+            );
+        }
+    }
+}

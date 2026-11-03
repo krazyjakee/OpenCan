@@ -1,4 +1,5 @@
-//! Incremental fall23/24 DTO transport into the existing task7 record owner.
+//! Incremental fall23/24 DTO transport into the existing task7 record owner,
+//! interleaved with 41a850's worm-hit packets at their place among the rows.
 //! The journal is append-only; a fresh staged journal owns a fresh cursor.
 //! No packet history, entity owner, clock or RNG is duplicated here.
 
@@ -10,6 +11,7 @@ use w2_sim::worm_movement::{MovementRequest, MovementSessionError};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct FallSpriteCursor {
     next: usize,
+    next_hit: usize,
 }
 
 impl FallSpriteCursor {
@@ -26,25 +28,36 @@ impl FallSpriteCursor {
     ///Both cursor and existing64-record pool install only after this entire
     ///suffix validates. The original65th append refusal still consumes the
     ///pair exactly once and can never become a delayed append after retirement.
+    ///
+    ///Each hit packet carries the row count observed when it was produced; it
+    ///enters the pool before any row appended after it.
     pub(super) fn drain(
         &mut self,
         rows: &[(usize, MovementRequest)],
+        hits: &[(usize, CommonExplosion)],
         records: &mut CommonSpriteRecords,
         complete: bool,
     ) -> Result<usize, MovementSessionError> {
         if rows.len() > MAX_COMMITTED_REQUESTS {
             return Err(MovementSessionError::Bounds("fall sprite request budget"));
         }
-        if self.next > rows.len() {
+        if self.next > rows.len() || self.next_hit > hits.len() {
             return Err(MovementSessionError::Bounds("fall sprite journal cursor"));
         }
-        if self.next == rows.len() {
-            return Ok(0);
-        }
         let mut next = self.next;
+        let mut next_hit = self.next_hit;
         let mut staged = *records;
         let mut retained = 0;
-        while let Some(&(slot, request)) = rows.get(next) {
+        loop {
+            while let Some(&(anchor, packet)) = hits.get(next_hit)
+                && anchor <= next
+            {
+                retained += usize::from(staged.append(packet));
+                next_hit += 1;
+            }
+            let Some(&(slot, request)) = rows.get(next) else {
+                break;
+            };
             match request.tag {
                 23 => {
                     if slot >= MATCH_WORMS {
@@ -102,6 +115,7 @@ impl FallSpriteCursor {
         }
         *records = staged;
         self.next = next;
+        self.next_hit = next_hit;
         Ok(retained)
     }
 }

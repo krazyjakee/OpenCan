@@ -80,7 +80,12 @@ impl NormalHotseatRuntime {
         let mut proposals = Vec::new();
         if let Some(point) = self.presentation.draw_with_clock(ui, &self.core, clock)? {
             match self.clicked_target_request(point) {
-                Ok(request) => proposals.push(HotseatAction::SetTarget(request)),
+                Ok(request) => {
+                    proposals.push(HotseatAction::SetTarget(request));
+                    if self.clicked_target_fires() {
+                        proposals.extend([HotseatAction::BeginCharge, HotseatAction::ReleaseFire]);
+                    }
+                }
                 Err(error) => self.presentation.target_feedback(error),
             }
         }

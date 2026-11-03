@@ -195,6 +195,18 @@ fn set_weapon_setting(
     bytes[offset..offset + 4].copy_from_slice(&raw.to_le_bytes());
 }
 
+/// The preview rules with secret weapons off. With OPT27 on, Start prepares
+/// every special weapon the supershopper shower can deal (#95), and the
+/// synthetic archive holds only the two-weapon baseline's art.
+pub(super) fn preview_options(health: u16) -> w2_formats::option_rules::ImportedOptions {
+    let mut options = SupportedMatchOptions::preview_rules(health)
+        .unwrap()
+        .raw_bytes()
+        .to_vec();
+    options[7 + 27 * 4..11 + 27 * 4].copy_from_slice(&0_i32.to_le_bytes());
+    w2_formats::option_rules::ImportedOptions::parse(&options).unwrap()
+}
+
 fn files_from_source(source: Source) -> Vec<(&'static str, Vec<u8>)> {
     use w2_formats::game_weapon_settings::WeaponSettingTarget;
     let mut teams = vec![0; 2 * w2_formats::team::TEAM_RECORD_BYTES];
@@ -208,10 +220,7 @@ fn files_from_source(source: Source) -> Vec<(&'static str, Vec<u8>)> {
             teams[offset..offset + name.len()].copy_from_slice(name.as_bytes());
         }
     }
-    let options = SupportedMatchOptions::preview_rules(100)
-        .unwrap()
-        .raw_bytes()
-        .to_vec();
+    let options = preview_options(100).raw_bytes().to_vec();
     let mut weapons = vec![0; w2_formats::schemes::WEAPON_SCHEME_BYTES];
     weapons[16..24].copy_from_slice(b"WEPFILE\0");
     for word in weapons[24..].as_chunks_mut::<4>().0 {
@@ -556,6 +565,97 @@ fn cheat_words_need_a_local_match_outside_missions_not_secret_weapons() {
         let mut core = MatchCore::new(start);
         assert_eq!(core.cheat_codes_available(), admitted, "{scope:?}");
         assert_eq!(core.activate_cheat(7).is_ok(), admitted, "{scope:?}");
+    }
+}
+
+/// #95: word 2's shower deals from the special bag. A match that did not
+/// prepare every weapon in it (secret weapons off) refuses the word rather
+/// than fault when such a crate is collected; other words are unaffected.
+#[test]
+fn supershopper_needs_every_weapon_its_shower_can_deal_prepared() {
+    use w2_sim::world_objects::{CrateChoice, SpecialCrateBag};
+    let mut start = start();
+    start.configuration.match_menu_scope = MatchMenuScope::LocalHotseat;
+    assert!(
+        start
+            .world
+            .state
+            .registry
+            .forced
+            .bag
+            .available()
+            .iter()
+            .any(|choice| matches!(choice, CrateChoice::Weapon(raw) if *raw != 1 && *raw != 5))
+    );
+    let mut core = MatchCore::new(start);
+    assert!(core.activate_cheat(2).is_err());
+    assert!(core.activate_cheat(4).is_ok());
+
+    let mut start = self::start();
+    start.configuration.match_menu_scope = MatchMenuScope::LocalHotseat;
+    start.world.state.registry.forced.bag = SpecialCrateBag::new(|raw| raw == 5);
+    let mut core = MatchCore::new(start);
+    assert!(core.activate_cheat(2).is_ok());
+}
+
+/// #97: 41a850 throws worm-hit particles off every worm a blast damages,
+/// `wormhit1.spr` normally and `wormhit2.spr` once `**redblood**` set 1154.
+#[test]
+fn blast_hits_throw_worm_hit_particles_that_redblood_turns_red() {
+    for (red_blood, sprite, other) in [(false, 0x297, 0x298), (true, 0x298, 0x297)] {
+        let mut start = start();
+        start.configuration.match_menu_scope = MatchMenuScope::LocalHotseat;
+        let mut core = MatchCore::new(start);
+        if red_blood {
+            core.activate_cheat(4).unwrap();
+            core.advance(&[]).unwrap();
+        }
+        let position = core.movement().actors()[0]
+            .unwrap()
+            .words()
+            .body
+            .contact
+            .landing
+            .position;
+        core.launch(
+            1,
+            [
+                1,
+                1,
+                position.x as u32,
+                position.y as u32,
+                0,
+                0,
+                0,
+                0,
+                0,
+                30,
+                20,
+            ],
+        )
+        .unwrap();
+        core.advance(&[]).unwrap();
+        assert!(core.common_sprite_records().is_empty(), "{red_blood}");
+        assert_eq!(core.advance(&[]).unwrap().blasts.len(), 1);
+        // The struck worm sits at the blast centre, which has no direction;
+        // the other team's worm is hit off-centre.
+        assert!(core.roster().team_health(2) < 100);
+        let hits: Vec<_> = core
+            .common_sprite_records()
+            .iter()
+            .filter(|record| matches!(record.words[11], 0x297 | 0x298))
+            .collect();
+        assert!(!hits.is_empty(), "{red_blood}");
+        assert!(hits.len() % 2 == 1, "{red_blood}: one fan of 2n+1");
+        assert!(
+            hits.iter()
+                .all(|record| record.words[11] == sprite && record.words[0] == 0x60000),
+            "{red_blood}"
+        );
+        assert!(
+            !hits.iter().any(|record| record.words[11] == other),
+            "{red_blood}"
+        );
     }
 }
 
