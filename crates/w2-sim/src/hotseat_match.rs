@@ -14,7 +14,7 @@ mod spawn;
 mod turn;
 mod vector;
 
-pub use blast::{BlastHit, BlastHitError, blast_hit, consume_blast_effect_random};
+pub use blast::{BlastHit, BlastHitError, blast_effect_particles, blast_hit};
 pub use contacts::{CollisionActor, MatchContacts};
 pub use crater::{CraterError, CraterShape, clear_ordinary_crater, crater_shape};
 pub use grave::{Grave, GraveEvent};

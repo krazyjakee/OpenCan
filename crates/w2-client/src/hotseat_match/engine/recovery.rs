@@ -3,7 +3,7 @@
 use super::{MatchBlast, MatchControls, PreparedMatchResources, TurnState};
 use crate::StringErr;
 use w2_sim::hotseat_match::MATCH_WORMS;
-use w2_sim::hotseat_match::{blast_hit, consume_blast_effect_random};
+use w2_sim::hotseat_match::{blast_effect_particles, blast_hit};
 use w2_sim::mobility_tools::constraint::constraint_blast_reach;
 use w2_sim::motion_step::MotionVelocity;
 use w2_sim::worm_movement::{MovementMatchServices, MovementTerrain, ToolEntryPlan};
@@ -17,7 +17,7 @@ pub(super) fn apply_registered(
     controls: &mut MatchControls,
     turn: &mut TurnState,
     registry: Option<super::terrain_tools::ExitRegistry<'_>>,
-    tiers: &mut super::request_journal::BlastTiers,
+    journal: &mut super::request_journal::MatchRequestJournal,
 ) -> Result<(), String> {
     for blast in blasts {
         for slot in 0..MATCH_WORMS {
@@ -70,11 +70,16 @@ pub(super) fn apply_registered(
                 continue;
             }
             //41b2a0 enters base413e50 after the same mode filter.
-            tiers.record(blast, hit.damage_word)?;
-            services.with_random(|random| {
-                consume_blast_effect_random(body.position, blast.position, hit.damage_word, random)
-                    .map_err(|error| format!("Blast effects are unavailable: {error:?}"))
-            })?;
+            journal.blast_tiers.record(blast, hit.damage_word)?;
+            hit_particles(
+                services,
+                journal,
+                controls,
+                body.position,
+                blast.position,
+                hit.damage_word,
+            )
+            .map_err(|error| format!("Blast effects are unavailable: {error}"))?;
             services.damage(slot, hit.damage_word, 0).string_err()?;
             let velocity = MotionVelocity::new(
                 body.velocity_x.wrapping_add(hit.impulse.x),
@@ -155,4 +160,31 @@ pub(super) fn apply_registered(
         }
     }
     Ok(())
+}
+
+///41a850's worm-hit particles, retained in task7 order by the journal. The
+///sprite follows the shared1154 word set by `**redblood**`.
+pub(super) fn hit_particles(
+    services: &mut MovementMatchServices<'_, MATCH_WORMS>,
+    journal: &mut super::request_journal::MatchRequestJournal,
+    controls: &MatchControls,
+    position: w2_sim::ground_step::GroundPosition,
+    origin: w2_sim::ground_step::GroundPosition,
+    amount: i32,
+) -> Result<(), String> {
+    let red_blood =
+        controls.cheat_shared & super::cheats::bit(w2_sim::cheat_codes::CheatCode::Four) != 0;
+    let gravity = services.environment().force_y;
+    services.with_random(|random| {
+        blast_effect_particles(
+            position,
+            origin,
+            amount,
+            red_blood,
+            gravity,
+            random,
+            |packet| journal.retain_hit_particle(packet),
+        )
+        .map_err(|error| format!("{error:?}"))
+    })
 }

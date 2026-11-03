@@ -28,6 +28,7 @@ pub(super) fn receive_with_registry(
     controls: &mut MatchControls,
     turn: &mut TurnState,
     registry: Option<super::terrain_tools::ExitRegistry<'_>>,
+    journal: &mut super::request_journal::MatchRequestJournal,
 ) -> Result<bool, String> {
     let actor = *services.actor(slot).string_err()?;
     let mut combat = *actor.combat();
@@ -98,15 +99,15 @@ pub(super) fn receive_with_registry(
         if services.actor(slot).string_err()?.combat().word_ec != 0 {
             damage = damage / 2 + 1;
         }
-        services.with_random(|random| {
-            w2_sim::hotseat_match::consume_blast_effect_random(
-                words.body.contact.landing.position,
-                hit.position,
-                damage,
-                random,
-            )
-            .map_err(|error| format!("Contact effects are unavailable: {error:?}"))
-        })?;
+        super::recovery::hit_particles(
+            services,
+            journal,
+            controls,
+            words.body.contact.landing.position,
+            hit.position,
+            damage,
+        )
+        .map_err(|error| format!("Contact effects are unavailable: {error}"))?;
         services.damage(slot, damage, 0).string_err()?;
     }
     Ok(true)

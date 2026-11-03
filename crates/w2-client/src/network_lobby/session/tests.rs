@@ -54,8 +54,7 @@ impl Install {
         let teams =
             crate::team_import::TeamImport::from_bytes(&self.file("Teams/Local.st1")).unwrap();
         shell.import_teams(teams, [0, 1, -1, -1, -1, -1]).unwrap();
-        let mut options = SupportedMatchOptions::preview_rules(200)
-            .unwrap()
+        let mut options = crate::hotseat_match::synthetic_preview_options(200)
             .raw_bytes()
             .to_vec();
         // Option word 1 is the turn time in seconds.

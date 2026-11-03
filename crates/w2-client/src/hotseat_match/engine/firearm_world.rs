@@ -130,6 +130,7 @@ impl FirearmWorld for World<'_, '_> {
                         projectiles: self.projectiles,
                         graves: self.graves,
                     }),
+                    self.journal,
                 )?;
             } else {
                 let super::EntityKey::Projectile(slot) = super::entity_key(slot) else {

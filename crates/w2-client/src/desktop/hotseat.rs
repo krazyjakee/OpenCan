@@ -892,7 +892,11 @@ impl DesktopShell {
         self.hotseat.focus_start |= self.hotseat.active.is_some();
         self.cancel_game_controls();
         self.notify_hotseat_removal();
-        self.hotseat.active = None;
+        // A faulted match leaves its error here; it must not greet the next
+        // Setup as if the next Start had failed (#95).
+        if self.hotseat.active.take().is_some() {
+            self.hotseat.message.clear();
+        }
         self.hotseat.announced_turn = None;
         self.hotseat.turn_notice.clear();
     }

@@ -462,6 +462,7 @@ impl FireWorld for NormalFireContext<'_, '_> {
                 projectiles: self.projectiles,
                 graves: self.graves,
             }),
+            self.journal,
         )?;
         self.journal.flush(self.services).string_err()
     }

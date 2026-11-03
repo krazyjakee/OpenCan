@@ -104,6 +104,11 @@ pub(in crate::hotseat_match::runtime::presentation) fn paint_overlay(
             position,
             selector,
             bytes,
+        }
+        | Draw::Fuse {
+            position,
+            selector,
+            bytes,
         } => {
             let position = frame.project(position)?;
             let center = frame.origin

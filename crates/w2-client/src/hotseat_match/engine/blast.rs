@@ -35,7 +35,7 @@ fn settle_blast_inner(
             projectiles,
             graves,
         }),
-        &mut journal.blast_tiers,
+        journal,
     )?;
     journal.flush(services).string_err()?;
     for grave in graves.iter_mut().flatten() {

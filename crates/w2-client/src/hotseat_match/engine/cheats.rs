@@ -9,7 +9,8 @@
 //! - `1148` (code 5): the walking boost in `41a850`/`41d3c0`.
 //! - `114c` (code 6): backflip during a mode-75 worm in `413200`.
 //! - `1150` (code 7): damage immunity in `419f60` and label lift in `41a2a0`.
-//! - `1154` (code 4): the landing exemption in `418f60` and `41a850`.
+//! - `1154` (code 4): `wormhit2.spr` for `wormhit1.spr` in `418f60`'s fall
+//!   impact and `41a850`'s blast and contact hit particles.
 //!
 //! Actor-local mirrors (health context and control boost) are written once
 //! here; the rest stay in [`MatchControls::cheat_shared`].

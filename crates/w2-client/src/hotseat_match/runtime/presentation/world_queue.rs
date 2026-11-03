@@ -1,5 +1,6 @@
 //! One normal draw admission union. Task traversal and mutable physical depth
 //! are separate retained owners; clipping never changes the pointer permutation.
+mod fuse_text;
 mod packets;
 mod paint;
 
@@ -49,6 +50,12 @@ pub(super) enum Draw {
         bytes: [u8; 16],
     },
     Text {
+        position: GroundPosition,
+        selector: u8,
+        bytes: Vec<u8>,
+    },
+    /// A body's remaining fuse; it follows its owner's painted motion.
+    Fuse {
         position: GroundPosition,
         selector: u8,
         bytes: Vec<u8>,
@@ -133,6 +140,14 @@ impl AdmissionBudget {
     }
 }
 
+/// A fuse follows its body's painted motion, as the body sprite does.
+pub(super) fn fuse_owner(owner: Option<RegistryEntity>, draw: &Draw) -> Option<RegistryEntity> {
+    match (owner, draw) {
+        (Some(owner @ RegistryEntity::Projectile { .. }), Draw::Fuse { .. }) => Some(owner),
+        _ => None,
+    }
+}
+
 fn record_bytes(draw: &Draw) -> Option<usize> {
     match draw {
         Draw::Root(_) | Draw::PreAction { .. } => Some(40),
@@ -146,7 +161,8 @@ fn record_bytes(draw: &Draw) -> Option<usize> {
         | Draw::HealthNotice { .. }
         | Draw::Label { .. }
         | Draw::MovingText { .. }
-        | Draw::Text { .. } => Some(52),
+        | Draw::Text { .. }
+        | Draw::Fuse { .. } => Some(52),
     }
 }
 
@@ -160,7 +176,8 @@ fn retain_arena_admissions(submissions: &mut Vec<Submission>) {
             Draw::Girder { position, .. }
             | Draw::HealthNotice { position, .. }
             | Draw::Label { position, .. }
-            | Draw::Text { position, .. } => {
+            | Draw::Text { position, .. }
+            | Draw::Fuse { position, .. } => {
                 position.x &= !0xffff;
                 position.y &= !0xffff;
             }
@@ -385,6 +402,7 @@ pub(super) fn fallback_children_with_team(
                             draw: Draw::World(packet.draw),
                         }),
                 );
+                fuse_text::append(core, identity, &mut submissions)?;
                 projectile_indicators::append(core, identity, &mut submissions)?;
             }
             DrawTaskVisit::SceneChild { slot, order } => {
@@ -462,6 +480,7 @@ fn children(
                     order: packet.order,
                     draw: Draw::World(packet.draw),
                 }));
+                fuse_text::append(core, identity, &mut submissions)?;
                 projectile_indicators::append(core, identity, &mut submissions)?;
                 if let RegistryEntity::Actor { slot } = identity {
                     let first = submissions.len();

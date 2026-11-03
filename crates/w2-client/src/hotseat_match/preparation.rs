@@ -206,21 +206,25 @@ impl MatchPreparationCache {
         let source = launch
             .data
             .ok_or("Choose the original game-data folder before starting.")?;
-        let mut cache = self
-            .0
-            .lock()
-            .map_err(|_| "The match resource cache is unavailable; restart the client.")?;
+        // A preparation that panicked or whose retained reads no longer match
+        // the data leaves nothing worth reusing. Start afresh rather than
+        // refuse every later Start until the client restarts (#95).
+        let mut cache = self.0.lock().unwrap_or_else(|poisoned| {
+            let mut cache = poisoned.into_inner();
+            *cache = Cache::default();
+            cache
+        });
         if cache
             .source
             .as_ref()
             .is_none_or(|retained| !Arc::ptr_eq(retained, source))
+            || PreparationReads::validate(source, &cache.reads).is_err()
         {
             *cache = Cache {
                 source: Some(Arc::clone(source)),
                 ..Default::default()
             };
         }
-        PreparationReads::validate(source, &cache.reads)?;
         let key = cache
             .prepared
             .as_ref()

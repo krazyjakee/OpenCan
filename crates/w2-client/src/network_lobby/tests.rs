@@ -43,7 +43,7 @@ impl Install {
         shell.import_teams(teams(), [0, 1, -1, -1, -1, -1]).unwrap();
         shell.import_teams(teams(), [0, 1, -1, -1, -1, -1]).unwrap();
         shell
-            .import_options(SupportedMatchOptions::preview_rules(200).unwrap())
+            .import_options(crate::hotseat_match::synthetic_preview_options(200))
             .unwrap();
         shell
             .import_weapons(&self.file("Weapons/Worms.wep"))

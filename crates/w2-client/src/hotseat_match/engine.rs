@@ -631,13 +631,34 @@ impl MatchCore {
     ///A recognised typed word. Repeating a pending code is the same single
     ///flag, as444270 only stores1 again.
     pub(in crate::hotseat_match) fn activate_cheat(&mut self, raw: u8) -> Result<(), String> {
-        w2_sim::cheat_codes::CheatCode::from_raw(raw)
+        let code = w2_sim::cheat_codes::CheatCode::from_raw(raw)
             .ok_or("This is not one of the seven original cheat words.")?;
         if !self.cheat_codes_available() {
             return Err("Cheat words work only in local matches outside missions.".into());
         }
+        if code == w2_sim::cheat_codes::CheatCode::Two && !self.forced_shower_prepared() {
+            return Err("Super Shopper needs Secret weapons turned on in the scheme.".into());
+        }
         self.pending_cheats |= 1 << raw;
         Ok(())
+    }
+    ///Word 2's 439c80 shower deals from the 4403e0 special bag. The original
+    ///only reads typed words with OPT27 set, when Start prepares every weapon
+    ///in that bag. The port reads them in other local matches too, where the
+    ///bag's weapons may be unprepared and collecting one would fault (#95).
+    fn forced_shower_prepared(&self) -> bool {
+        let bag = &self.world.registry.forced.bag;
+        bag.available()
+            .iter()
+            .chain(bag.dealt())
+            .all(|choice| match choice {
+                w2_sim::world_objects::CrateChoice::Sentinel => true,
+                w2_sim::world_objects::CrateChoice::Weapon(raw) => self
+                    .configuration
+                    .weapons
+                    .iter()
+                    .any(|weapon| weapon.id.value() == u32::from(*raw)),
+            })
     }
     pub(in crate::hotseat_match) fn draw_request_available(&self) -> bool {
         self.configuration.match_menu_scope.outcome_commands() && self.turn.outcome.is_none()

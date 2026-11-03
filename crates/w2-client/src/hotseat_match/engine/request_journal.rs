@@ -82,6 +82,8 @@ pub(super) struct MatchRequestJournal {
     overflow: bool,
     fall_sprites: fall_sprites::FallSpriteCursor,
     fall_error: Option<&'static str>,
+    ///41a850 packets with the row count observed when each was produced.
+    hit_particles: Vec<(usize, w2_sim::common_effects::CommonExplosion)>,
 }
 
 impl MatchRequestJournal {
@@ -103,6 +105,7 @@ impl MatchRequestJournal {
             overflow: false,
             fall_sprites: fall_sprites::FallSpriteCursor::default(),
             fall_error: None,
+            hit_particles: Vec::new(),
         }
     }
 
@@ -297,7 +300,18 @@ impl MatchRequestJournal {
                 "match committed request budget",
             ));
         }
-        self.fall_sprites.drain(&self.requests, sprites, complete)
+        self.fall_sprites
+            .drain(&self.requests, &self.hit_particles, sprites, complete)
+    }
+
+    ///41a850 appends its worm-hit packets to task7 synchronously, after every
+    ///row the caller has flushed. Rows a later flush brings in follow them;
+    ///none of those is a fall pair, as 41a850 runs between whole actor
+    ///visits. Past this bound the 64-record pool has long refused them.
+    pub fn retain_hit_particle(&mut self, packet: w2_sim::common_effects::CommonExplosion) {
+        if self.hit_particles.len() < MAX_PRESENTATION_RECEIPTS {
+            self.hit_particles.push((self.requests.len(), packet));
+        }
     }
 
     ///All earlier actual actor emissions must reach task7 before this packet.

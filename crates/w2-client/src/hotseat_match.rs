@@ -53,6 +53,12 @@ pub(crate) fn synthetic_playable_hotseat_files() -> Vec<(&'static str, Vec<u8>)>
     tests::playable_files()
 }
 
+/// The option scheme those files carry: the preview rules, secret weapons off.
+#[cfg(test)]
+pub(crate) fn synthetic_preview_options(health: u16) -> w2_formats::option_rules::ImportedOptions {
+    tests::preview_options(health)
+}
+
 ///Checked Setup projection of the same family eligibility used by Start.
 ///It grants no inventory and performs no external read or match mutation.
 pub(crate) fn strike_environment_availability(

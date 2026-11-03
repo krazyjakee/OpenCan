@@ -10,9 +10,10 @@ use w2_sim::world_objects::{
     CRATE_PRIORITY_FLAGS, CrateCandidateInputs, CrateCandidates, CrateChoice,
 };
 
-/// Union of outputs possible in either recovered ordinary priority phase and
-/// the enabled normal secret pool. This is an admission superset; the actual
-/// runtime controller retains ownership of its selected priority phase.
+/// Union of outputs possible in either recovered ordinary priority phase,
+/// the enabled normal secret pool and the forced shower of word 2
+/// (`**supershopper**`). This is an admission superset; the actual runtime
+/// controller retains ownership of its selected priority phase.
 fn possible_contents(
     catalog: &CrateCatalog,
     options: WorldObjectOptions,
@@ -20,6 +21,16 @@ fn possible_contents(
     terrain_scalar: u32,
 ) -> Result<[bool; 49], String> {
     let mut possible = [false; 49];
+    // 444270 reads typed words only with OPT27 (c4b) set, so 439c80's shower
+    // can deal from the 4403e0 special bag, which shares the secret pool's
+    // eligibility, even when the scheme drops no crates (#95).
+    if options.drop.secrets_enabled != 0 {
+        for &(choice, _) in catalog.special_candidates(terrain_scalar).entries() {
+            if let CrateChoice::Weapon(raw) = choice {
+                possible[usize::from(raw)] = true;
+            }
+        }
+    }
     if options.drop.chance == 0 {
         return Ok(possible);
     }
@@ -36,13 +47,6 @@ fn possible_contents(
                 if let CrateChoice::Weapon(raw) = choice {
                     possible[usize::from(raw)] = true;
                 }
-            }
-        }
-    }
-    if options.drop.secrets_enabled != 0 {
-        for &(choice, _) in catalog.special_candidates(terrain_scalar).entries() {
-            if let CrateChoice::Weapon(raw) = choice {
-                possible[usize::from(raw)] = true;
             }
         }
     }
@@ -118,5 +122,38 @@ impl CheckedHotseatSetup {
         )?;
         self.weapons.extend(appended);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #95: `**supershopper**` deals crates from the special bag. With
+    /// secret weapons on, every weapon it can deal must be prepared at Start
+    /// even when the scheme drops no crates, or collecting it faults.
+    #[test]
+    fn secret_weapons_admit_the_forced_shower_bag_without_crate_drops() {
+        let catalog = CrateCatalog::empty();
+        let mut options = WorldObjectOptions::empty();
+        assert_eq!(options.drop.chance, 0);
+        for scalar in [0, 1] {
+            let plain = possible_contents(&catalog, options, &[[0; 49]], scalar).unwrap();
+            assert_eq!(plain, [false; 49], "{scalar}");
+            options.drop.secrets_enabled = 1;
+            let shower = possible_contents(&catalog, options, &[[0; 49]], scalar).unwrap();
+            options.drop.secrets_enabled = 0;
+            let dealt: Vec<_> = catalog
+                .special_bag(scalar)
+                .available()
+                .iter()
+                .filter_map(|choice| match choice {
+                    CrateChoice::Weapon(raw) => Some(usize::from(*raw)),
+                    CrateChoice::Sentinel => None,
+                })
+                .collect();
+            assert!(!dealt.is_empty(), "{scalar}");
+            assert!(dealt.iter().all(|&raw| shower[raw]), "{scalar}");
+        }
     }
 }

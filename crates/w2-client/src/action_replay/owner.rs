@@ -603,6 +603,13 @@ impl HotseatRuntime for ActionReplayRuntime {
     fn crowd_gain(&self) -> Option<(w2_sim::TickIndex, i32)> {
         self.live.crowd_gain()
     }
+    //The match menu's cursor cues reach the live owner through this; the
+    //trait's default dropped them in every live match.
+    fn presentation_effect(&mut self, words: [u32; 5]) {
+        if self.viewing.is_none() {
+            HotseatRuntime::presentation_effect(&mut self.live, words);
+        }
+    }
 
     fn set_frontend_demo_limit(&mut self, seconds: u16) {
         self.live.set_frontend_demo_limit(seconds);

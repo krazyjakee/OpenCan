@@ -37,8 +37,8 @@ impl GameplayInput {
                     if *key == ui::Key::Escape {
                         canceled = true;
                     }
-                    let plus = (*key == ui::Key::Plus
-                        || (*key == ui::Key::Equals && modifiers.shift))
+                    //'=' and '+' share one physical key, as gameplay routes them.
+                    let plus = (*key == ui::Key::Plus || *key == ui::Key::Equals)
                         && !modifiers.alt
                         && !modifiers.ctrl
                         && !modifiers.command
