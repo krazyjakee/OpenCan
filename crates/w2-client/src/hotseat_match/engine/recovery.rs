@@ -71,16 +71,31 @@ pub(super) fn apply_registered(
             }
             //41b2a0 enters base413e50 after the same mode filter.
             journal.blast_tiers.record(blast, hit.damage_word)?;
+            //41b2f9 adds the full hit to1ec, which picks the hurt fidget.
+            //VirtualE8 (40a8a0, ec!=0) then halves it (41b301) before the
+            //particles and damage, and ends the receiver after the damage.
+            let mut combat = *services.actor(slot).string_err()?.combat();
+            combat.damage_1ec = combat.damage_1ec.wrapping_add(hit.damage_word);
+            services.set_combat(slot, combat).string_err()?;
+            let held = combat.word_ec != 0;
+            let damage = if held {
+                hit.damage_word / 2 + 1
+            } else {
+                hit.damage_word
+            };
             hit_particles(
                 services,
                 journal,
                 controls,
                 body.position,
                 blast.position,
-                hit.damage_word,
+                damage,
             )
             .map_err(|error| format!("Blast effects are unavailable: {error}"))?;
-            services.damage(slot, hit.damage_word, 0).string_err()?;
+            services.damage(slot, damage, 0).string_err()?;
+            if held {
+                continue;
+            }
             let velocity = MotionVelocity::new(
                 body.velocity_x.wrapping_add(hit.impulse.x),
                 body.entry.velocity_y.wrapping_add(hit.impulse.y),

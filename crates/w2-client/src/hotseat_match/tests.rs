@@ -640,6 +640,9 @@ fn blast_hits_throw_worm_hit_particles_that_redblood_turns_red() {
         // The struck worm sits at the blast centre, which has no direction;
         // the other team's worm is hit off-centre.
         assert!(core.roster().team_health(2) < 100);
+        // 41b2f9: the blast's full damage reaches1ec for the hurt fidget.
+        let struck = core.movement().actors()[0].unwrap();
+        assert!(struck.combat().damage_1ec > 0, "{red_blood}");
         let hits: Vec<_> = core
             .common_sprite_records()
             .iter()
