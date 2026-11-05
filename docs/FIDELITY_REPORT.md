@@ -26,6 +26,11 @@ Scheme rules come from the supplied files: four option and four weapon schemes,
 plus the frontend's built-in defaults. Other releases and patch levels are not
 compared.
 
+One rule departs from the original on purpose. Schemes fill unused words with
+`0xE0E0E0E0`, and the original keeps that word's low byte, so an unset Override
+fuse would be a fixed 224 s fuse. OpenCan reads it as no override. No supplied
+scheme has such a word.
+
 ## Rules versions
 
 Replays, network sessions and recorded traces are bound to these versions.
@@ -34,7 +39,7 @@ matching version, so mismatched builds refuse each other instead of diverging.
 
 | Version | Value | Meaning |
 | --- | --- | --- |
-| `NORMAL_NETWORK_RULES_VERSION` | 21 | Gameplay and command-admission rules |
+| `NORMAL_NETWORK_RULES_VERSION` | 25 | Gameplay and command-admission rules |
 | `SNAPSHOT_VERSION` | 37 | Canonical state projection schema |
 | `w2_replay::FORMAT_VERSION` | 1 | Replay command codec |
 | `w2_net::PROTOCOL_VERSION` | 11 | Session protocol |

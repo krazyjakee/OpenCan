@@ -72,6 +72,31 @@ fn exact_full_word_ten_sentinel_is_distinct_from_low_byte_aliases_and_negative_b
 }
 
 #[test]
+fn an_unset_override_fuse_word_is_no_override_on_every_store() {
+    let rows = [2, 3, 4, 5, 6, 15, 17, 30, 32, 36];
+    let stored = |raw| {
+        let mut bytes = fixture();
+        for row in rows {
+            set(&mut bytes, row, 19, raw);
+        }
+        let projection = WeaponProjection::from_scheme(WeaponSchemeWords::parse(&bytes).unwrap());
+        projection
+            .patches()
+            .filter(|patch| patch.source_word() == Some(19))
+            .map(|patch| {
+                assert_eq!(patch.packing(), WeaponPacking::UnsetFuseToZero);
+                patch.bytes()[0]
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stored(UNSET_WEAPON_WORD), [0; 10]);
+    // Only the exact word: its low byte alone is still a stored fuse.
+    assert_eq!(stored(0xe0), [0xe0; 10]);
+    assert_eq!(stored(0xe0e0_e0e1), [0xe1; 10]);
+    assert_eq!(stored(20), [20; 10]);
+}
+
+#[test]
 fn all_thirty_eight_rows_follow_explicit_permutation_and_unlisted_game_bytes_survive() {
     let bytes = fixture();
     let projection = WeaponProjection::from_scheme(WeaponSchemeWords::parse(&bytes).unwrap());

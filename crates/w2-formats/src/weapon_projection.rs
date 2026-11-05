@@ -4,6 +4,9 @@
 //! 0x1c). Only the 363 observed stores are represented: no gap is initialized.
 //! Raw low bits and explicit constants are packed without slider clamping,
 //! guessed units or gameplay dispatch. The checked input stays unchanged.
+//!
+//! One deliberate departure: an unset Override fuse word is no override. The
+//! original keeps its low byte, a 224 s fuse the number keys cannot change.
 
 mod stores;
 
@@ -13,12 +16,18 @@ use crate::weapon_scheme::WeaponSchemeWords;
 
 pub const WEAPON_PROJECTION_STORES: usize = 363;
 
+/// What schemes hold in every word their weapon does not use.
+pub const UNSET_WEAPON_WORD: u32 = 0xe0e0_e0e0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeaponPacking {
     Low8,
     Low16,
     /// Compare the full source word to10 before narrowing to a byte.
     ExactTenToFf,
+    /// Compare the full source word to [`UNSET_WEAPON_WORD`], then keep the
+    /// low byte of anything else. Only the Override fuse stores use this.
+    UnsetFuseToZero,
     Constant(u8),
 }
 
@@ -84,10 +93,10 @@ impl WeaponProjection {
                     )
                     .expect("proved checked row and word"),
             };
-            let packed = if store.packing == WeaponPacking::ExactTenToFf && value == 10 {
-                0xff
-            } else {
-                value
+            let packed = match store.packing {
+                WeaponPacking::ExactTenToFf if value == 10 => 0xff,
+                WeaponPacking::UnsetFuseToZero if value == UNSET_WEAPON_WORD => 0,
+                _ => value,
             };
             let bytes = packed.to_le_bytes();
             output.copy_from_slice(&bytes[..2]);
