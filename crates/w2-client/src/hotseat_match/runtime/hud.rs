@@ -384,9 +384,11 @@ impl NormalHotseatRuntime {
                     .find(|projectile| Some(projectile.weapon) == selected)
                     .map_or_else(
                         || {
-                            shooting.map_or_else(
+                            selected.zip(shooting).map_or_else(
                                 || "—".to_owned(),
-                                |state| format!("{} s", state.fuse + 1),
+                                |(weapon, state)| {
+                                    fuse_before_launch(&self.core.configuration, weapon, state.fuse)
+                                },
                             )
                         },
                         |projectile| {
@@ -440,5 +442,62 @@ impl NormalHotseatRuntime {
                 .push_str(super::super::controls::bounce::label(state.high_bounce));
         }
         hud
+    }
+}
+
+/// The fuse a throw would really take: a scheme's fixed fuse beats the
+/// number-key choice, and a weapon with neither has no fuse to show.
+fn fuse_before_launch(
+    configuration: &crate::hotseat_match::CheckedHotseatSetup,
+    weapon: usize,
+    chosen: u8,
+) -> String {
+    let fixed_ms = configuration.weapons[weapon].ballistic.primary_fuse_ms;
+    if fixed_ms != 0 {
+        format!("{} s", f64::from(fixed_ms) / 1000.0)
+    } else if super::super::controls::fuse::selectable(configuration, weapon) {
+        format!("{} s", chosen + 1)
+    } else {
+        "Not applicable".to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fuse_before_launch;
+
+    /// #99: a scheme's Override fuse locks the number keys, so the HUD must
+    /// not keep showing the retained choice while a 20 s fuse burns.
+    #[test]
+    fn the_hud_shows_the_fuse_a_throw_will_really_take() {
+        let mut configuration = crate::hotseat_match::tests::start().configuration;
+        let grenade = configuration
+            .weapons
+            .iter()
+            .position(|weapon| weapon.id.value() == 5)
+            .expect("the fixture arms the Grenade");
+        assert_eq!(fuse_before_launch(&configuration, grenade, 2), "3 s");
+        assert_eq!(fuse_before_launch(&configuration, grenade, 4), "5 s");
+
+        configuration.weapons[grenade].ballistic.primary_fuse_ms = 20_000;
+        assert_eq!(fuse_before_launch(&configuration, grenade, 2), "20 s");
+        configuration.weapons[grenade].ballistic.primary_fuse_ms = 2_500;
+        assert_eq!(fuse_before_launch(&configuration, grenade, 2), "2.5 s");
+    }
+
+    #[test]
+    fn a_weapon_without_a_fuse_does_not_show_the_retained_choice() {
+        let mut configuration = crate::hotseat_match::tests::start().configuration;
+        let weapon = configuration
+            .weapons
+            .iter()
+            .position(|weapon| weapon.id.value() == 5)
+            .expect("the fixture arms the Grenade");
+        let id = configuration.weapons[weapon].id.index();
+        configuration.weapon_discriminators[id] = [4, 0, 0];
+        assert_eq!(
+            fuse_before_launch(&configuration, weapon, 2),
+            "Not applicable"
+        );
     }
 }
