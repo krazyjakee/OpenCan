@@ -3,6 +3,12 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.2.0 — 2026-11-15
+
+- Before a throw, the weapon panel shows the weapon's actual fuse, including fixed timers and scheme overrides, or says "Not applicable" for weapons without a fuse.
+- An unset Override fuse in a scheme no longer locks timed weapons to a 224-second fuse.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.1.10 — 2026-11-03
 
 - Clicking the map with the Teleport, Girder or a strike weapon out now uses it, as in the original; before, the click only placed the target.
