@@ -3,6 +3,16 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.2.1 — 2026-11-16
+
+- Linux .deb and .rpm installs now update from inside the game: it downloads the new package, checks it, and asks for your password so the system package manager can install it.
+- Classic controls: moving the mouse scrolls the camera, as in the original, without holding a button.
+- Music plays `TrackNN.flac` in place of `TrackNN.ogg` when the lossless file is present.
+- A CPU team that changes worm between Shotgun shots now ends its turn, as in the original, instead of a second worm firing two more shots (Mission 12).
+- A dud mine puffs smoke, as in the original.
+- A placed Ming Vase no longer trails particles on land.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.2.0 — 2026-11-15
 
 - Before a throw, the weapon panel shows the weapon's actual fuse, including fixed timers and scheme overrides, or says "Not applicable" for weapons without a fuse.
