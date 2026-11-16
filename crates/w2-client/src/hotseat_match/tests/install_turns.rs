@@ -1039,8 +1039,8 @@ fn a_spent_rope_fires_again_once_selected() {
     panic!("the re-selected rope never caught: {}", state(&runtime));
 }
 
-/// Two CPU teams of two worms with only the Shotgun (GAME weapon 9).
-fn cpu_shotgun_runtime(root: &str) -> NormalHotseatRuntime {
+/// Two CPU teams of `worms` worms with only the Shotgun (GAME weapon 9).
+fn cpu_shotgun_runtime(root: &str, worms: u8) -> NormalHotseatRuntime {
     let source = OpenLandscape(NativeDirectory::open(root).unwrap());
     let mut weapons = w2_assets::AssetSource::read(&source, "Weapons/Worms.wep")
         .unwrap()
@@ -1078,7 +1078,7 @@ fn cpu_shotgun_runtime(root: &str) -> NormalHotseatRuntime {
         &shell,
         None,
         SupportedMatchOptions {
-            worms_per_team: [2, 2, 0, 0, 0, 0],
+            worms_per_team: [worms, worms, 0, 0, 0, 0],
             first_team: 0,
             gravity_percent: 100,
             fuse_seconds: 3,
@@ -1095,29 +1095,32 @@ fn cpu_shotgun_runtime(root: &str) -> NormalHotseatRuntime {
     NormalHotseatRuntime::new(setup.prepare_start(&source).unwrap()).unwrap()
 }
 
-/// The CPU cycles its worms while it plans. Coming back to the worm that
-/// already fired keeps that turn's first Shotgun shot spent, so the second
-/// shot ends the turn instead of the Shotgun firing until the timer runs out.
-#[test]
-#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
-fn a_cpu_shotgun_turn_ends_after_its_two_shots() {
+/// Shotgun shots of the first CPU turn, and the worms that fired them.
+fn first_cpu_shotgun_turn(worms: u8) -> (u32, Vec<usize>) {
     let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
-    let mut runtime = cpu_shotgun_runtime(&root);
+    let mut runtime = cpu_shotgun_runtime(&root, worms);
     let mut finishing = false;
     let mut shots = 0;
+    let mut shooters = Vec::new();
     for _ in 0..6000 {
         runtime.advance_test_ticks(1).unwrap();
         let core = runtime.core();
         if core.turn.active.is_some_and(|(team, _)| team != 1) {
-            assert_eq!(shots, 2, "the first CPU turn fired {shots} shots");
-            return;
+            return (shots, shooters);
         }
-        let firing = core.turn.active.is_some_and(|active| {
-            core.controls.firearms[crate::hotseat_match::controls::physical_slot(active)].phase
-                == w2_sim::firearms::FirearmPhase::Finishing
+        let slot = core
+            .turn
+            .active
+            .map(crate::hotseat_match::controls::physical_slot);
+        let firing = slot.is_some_and(|slot| {
+            core.controls.firearms[slot].phase == w2_sim::firearms::FirearmPhase::Finishing
         });
         if firing && !finishing {
             shots += 1;
+            let slot = slot.unwrap();
+            if !shooters.contains(&slot) {
+                shooters.push(slot);
+            }
         }
         finishing = firing;
     }
@@ -1125,6 +1128,115 @@ fn a_cpu_shotgun_turn_ends_after_its_two_shots() {
         "the first CPU turn never ended after {shots} shots: {}",
         state(&runtime)
     );
+}
+
+/// A lone CPU worm has no other worm to plan for, so it fires the Shotgun's
+/// second shot, which ends the turn rather than firing until the timer.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_lone_cpu_worm_fires_both_shotgun_shots() {
+    let (shots, shooters) = first_cpu_shotgun_turn(1);
+    assert_eq!((shots, shooters.len()), (2, 1), "shooters {shooters:?}");
+}
+
+/// The CPU cycles its worms (41e) while it plans the second Shotgun shot.
+/// 407500 sends the shooter416, whose258 is still 1, so it sends425 and the
+/// shot is acknowledged: the turn retreats. No other worm fires a fresh pair
+/// of shots in the same turn (#106).
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn a_cpu_worm_change_between_shotgun_shots_ends_the_turn() {
+    let (shots, shooters) = first_cpu_shotgun_turn(2);
+    assert_eq!((shots, shooters.len()), (1, 1), "shooters {shooters:?}");
+}
+
+/// Mission 12 (#106): one CPU team of six worms against the player's eight,
+/// armed with Shotgun, Handgun, Uzi, Minigun and Teleport. Within each CPU
+/// turn at most one worm uses a weapon; another worm never takes a second
+/// attack before the human team's turn.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn mission_12_cpu_turns_attack_with_one_worm() {
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = std::sync::Arc::new(NativeDirectory::open(&root).unwrap());
+    let id = crate::missions::MissionId::new(12).unwrap();
+    let bundle = crate::missions::MissionBundle::load(source.as_ref(), id).unwrap();
+    let border = u32::from(bundle.landscape().record().modes[1] == 2);
+    let request = crate::terrain_generation::mission_generation_request(
+        source.as_ref(),
+        bundle.landscape(),
+        0,
+        border,
+        &mut || Ok(()),
+    )
+    .unwrap();
+    let generation =
+        crate::terrain_generation::prepare_generation(source.as_ref(), request, || Ok(())).unwrap();
+    let teams = crate::team_library::TeamLibrary::starter_teams();
+    let setup = bundle
+        .prepare_setup_from(&Shell::default(), teams.teams()[0].record())
+        .unwrap();
+    let mut runtime = crate::hotseat_match::NormalHotseatFactory::prepare_runtime_for_mission(
+        crate::desktop::hotseat::HotseatLaunch {
+            setup: &setup.shell,
+            draft: setup.shell.app().draft(),
+            data: Some(&source),
+            scene: None,
+            resources: MatchResourceSelection {
+                landscape_path: "MissionTerrain/12.lnd".into(),
+                sprite_archive_path: "Data/Gfx/Gfx.dir".into(),
+            },
+            choices: setup.choices,
+            start_order: None,
+            new_seed: id.seed(),
+        },
+        generation.landscape.as_ref().unwrap(),
+        &setup,
+    )
+    .unwrap();
+    // The CPU team is team 1 (worm slots 0..8) and the player's team 2.
+    // A worm attacks when its action count rises; the count is retired to 0
+    // once the action ends, so watch it tick by tick, not at turn end.
+    let cpu = 0..8;
+    let used = |core: &crate::hotseat_match::MatchCore, slot: usize| {
+        core.controls.firearms[slot].actions_used
+            + core.controls.melee[slot].actions_used
+            + core.controls.terrain_tools[slot].actions_used
+    };
+    let mut counts = [0; 8];
+    let mut users: Vec<usize> = Vec::new();
+    let mut cpu_turns = 0;
+    let mut attacks = 0;
+    let mut previous = None;
+    for _ in 0..80_000 {
+        runtime.advance_test_ticks(1).unwrap();
+        let core = runtime.core();
+        for slot in cpu.clone() {
+            let now = used(core, slot);
+            if now > counts[slot] && previous == Some(1) && !users.contains(&slot) {
+                users.push(slot);
+            }
+            counts[slot] = now;
+        }
+        let Some((team, _)) = core.turn.active else {
+            continue;
+        };
+        if previous == Some(1) && team != 1 {
+            assert!(
+                users.len() <= 1,
+                "CPU turn {cpu_turns} attacked with {users:?}"
+            );
+            attacks += users.len();
+            users.clear();
+            cpu_turns += 1;
+            if cpu_turns == 3 {
+                assert!(attacks > 0, "the CPU never attacked in {cpu_turns} turns");
+                return;
+            }
+        }
+        previous = Some(team);
+    }
+    panic!("only {cpu_turns} CPU turns ended: {}", state(&runtime));
 }
 
 /// The install, with exactly two worm placements `gap` pixels apart.

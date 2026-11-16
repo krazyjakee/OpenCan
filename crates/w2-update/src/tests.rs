@@ -365,8 +365,15 @@ fn recognises_the_per_user_msi_folder() {
     ));
 }
 
+/// Downloads land in the shared temporary folder, which clean_previous
+/// sweeps; tests that download one take turns.
+static TEMPORARY_DOWNLOADS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn downloads_and_checks_the_windows_installer() {
+    let _turn = TEMPORARY_DOWNLOADS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
     let msi = b"pretend msi".to_vec();
     let asset = "opencan-9.9.8-windows-x86_64.msi";
     let download = format!("/o/r/releases/download/v9.9.8/{asset}");
@@ -394,4 +401,178 @@ fn downloads_and_checks_the_windows_installer() {
 fn file_name_starts(path: &Path, prefix: &str) -> bool {
     path.file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with(prefix))
+}
+
+#[test]
+fn names_the_linux_package_assets() {
+    let version = Version::parse("1.2.3").unwrap();
+    assert_eq!(
+        Package::Deb.asset(version),
+        "opencan-1.2.3-linux-x86_64.deb"
+    );
+    assert_eq!(
+        Package::Rpm.asset(version),
+        "opencan-1.2.3-linux-x86_64.rpm"
+    );
+}
+
+#[test]
+fn recognises_the_package_that_owns_the_client() {
+    let exe = Path::new(package::PACKAGED_CLIENT);
+    let list = "/.\n/usr\n/usr/bin\n/usr/bin/w2-client\n/usr/share/doc/opencan/README.md\n";
+    assert!(package::dpkg_lists(list, exe));
+    assert!(!package::dpkg_lists("/usr/bin/w2-client-old\n", exe));
+    assert!(package::rpm_names_package("opencan\n"));
+    assert!(!package::rpm_names_package("worms2\n"));
+    assert!(!package::rpm_names_package(
+        "file /usr/bin/w2-client is not owned by any package\n"
+    ));
+    // Only the packaged path can be package-owned; a portable copy is not.
+    let portable = std::env::temp_dir().join("w2-client");
+    assert_eq!(package::owner(&portable), None);
+    assert!(!matches!(plan(&portable), Install::Package(_)));
+}
+
+#[test]
+fn installs_packages_through_pkexec_and_the_system_package_manager() {
+    let file = Path::new("/tmp/OpenCan-update-1.2.3-7.deb");
+    let with = |tools: &'static [&'static str]| {
+        move |path: &Path| tools.iter().any(|tool| path == Path::new(tool))
+    };
+    let args = |command: package::PackageCommand| {
+        assert_eq!(command.program, Path::new("/usr/bin/pkexec"));
+        command
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let cases: [(Package, &'static [&'static str], &str); 5] = [
+        (
+            Package::Deb,
+            &["/usr/bin/pkexec", "/usr/bin/apt-get", "/usr/bin/dpkg"],
+            "/usr/bin/apt-get install --yes --no-remove",
+        ),
+        (
+            Package::Deb,
+            &["/usr/bin/pkexec", "/usr/bin/dpkg"],
+            "/usr/bin/dpkg --install",
+        ),
+        (
+            Package::Rpm,
+            &["/usr/bin/pkexec", "/usr/bin/dnf", "/usr/bin/rpm"],
+            "/usr/bin/dnf install --assumeyes",
+        ),
+        (
+            Package::Rpm,
+            &["/usr/bin/pkexec", "/usr/bin/zypper", "/bin/rpm"],
+            "/usr/bin/zypper --non-interactive install --allow-unsigned-rpm",
+        ),
+        (
+            Package::Rpm,
+            &["/usr/bin/pkexec", "/bin/rpm"],
+            "/bin/rpm --upgrade",
+        ),
+    ];
+    for (kind, tools, expected) in cases {
+        let command = package::command(kind, file, &with(tools)).unwrap();
+        assert_eq!(args(command), format!("{expected} {}", file.display()));
+    }
+    // Without pkexec, or without a tool for the format, nothing runs.
+    assert!(package::command(Package::Deb, file, &with(&["/usr/bin/apt-get"])).is_none());
+    assert!(
+        package::command(
+            Package::Rpm,
+            file,
+            &with(&["/usr/bin/pkexec", "/usr/bin/dpkg"])
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn reports_cancelled_and_failed_package_installs() {
+    assert_eq!(package::outcome(Some(0), ""), Ok(()));
+    let cancelled = package::outcome(Some(126), "").unwrap_err();
+    assert!(cancelled.contains("cancelled"), "{cancelled}");
+    let refused = package::outcome(Some(127), "").unwrap_err();
+    assert!(refused.contains("did not allow"), "{refused}");
+    let failed = package::outcome(
+        Some(100),
+        "Reading package lists...\nE: Could not get lock /var/lib/dpkg/lock-frontend\n\n",
+    )
+    .unwrap_err();
+    assert!(
+        failed.ends_with("E: Could not get lock /var/lib/dpkg/lock-frontend."),
+        "{failed}"
+    );
+    assert!(package::outcome(None, "").is_err(), "killed by a signal");
+}
+
+#[test]
+fn downloads_and_checks_a_linux_package() {
+    let _turn = TEMPORARY_DOWNLOADS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let deb = b"pretend deb".to_vec();
+    let version = Version::parse("9.9.7").unwrap();
+    let asset = Package::Deb.asset(version);
+    let download = format!("/o/r/releases/download/v9.9.7/{asset}");
+    let checksum = format!("{}  {asset}\n", sha256_hex(&deb));
+    let origin = serve(vec![
+        (download.clone(), 200, String::new(), deb.clone()),
+        (
+            format!("{download}.sha256"),
+            200,
+            String::new(),
+            checksum.into_bytes(),
+        ),
+        // The RPM's checksum describes a different download.
+        (
+            format!(
+                "/o/r/releases/download/v9.9.7/{}",
+                Package::Rpm.asset(version)
+            ),
+            200,
+            String::new(),
+            b"tampered".to_vec(),
+        ),
+        (
+            format!(
+                "/o/r/releases/download/v9.9.7/{}.sha256",
+                Package::Rpm.asset(version)
+            ),
+            200,
+            String::new(),
+            format!(
+                "{}  {}\n",
+                sha256_hex(b"genuine"),
+                Package::Rpm.asset(version)
+            )
+            .into_bytes(),
+        ),
+    ]);
+    let releases = Releases::new(&origin, "o/r", "test");
+    let path = releases
+        .download_package(version, Package::Deb, &mut |_, _| {})
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), deb);
+    assert!(file_name_starts(&path, INSTALLER_PREFIX));
+    assert!(path.extension().is_some_and(|extension| extension == "deb"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o022, 0, "only this user may change it");
+    }
+    assert!(
+        releases
+            .download_package(version, Package::Rpm, &mut |_, _| {})
+            .is_err()
+    );
+    assert!(!install::downloaded_installer("OpenCan-update-notes.txt"));
+    // The next launch clears it away.
+    clean_previous(&std::env::temp_dir().join("absent/w2-client"));
+    assert!(!path.exists());
 }

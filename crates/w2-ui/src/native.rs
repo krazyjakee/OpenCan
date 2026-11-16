@@ -16,7 +16,7 @@ use windows::Adapter as NativeAccessibilityAdapter;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key as NativeKey, NamedKey},
     window::{CursorGrabMode, Window, WindowId},
@@ -642,6 +642,23 @@ impl ApplicationHandler<accesskit_winit::Event> for Host {
         }
         if let Some(window) = &self.window {
             window.request_redraw();
+        }
+    }
+    /// Raw mouse motion, so a game can keep reading the mouse while the
+    /// pointer rests at a window edge. Only while focused and the pointer is
+    /// over or held in the window, so moving elsewhere is not activity here.
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        let DeviceEvent::MouseMotion { delta: (x, y) } = event else {
+            return;
+        };
+        if !self.focused || !(self.confined || self.pointer_present) {
+            return;
+        }
+        let delta = vec2(x as f32, y as f32);
+        // Several arrive per frame; one summed event carries them.
+        match self.input.events.last_mut() {
+            Some(Event::MouseMotion(sum)) => *sum += delta,
+            _ => self.input.events.push(Event::MouseMotion(delta)),
         }
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {

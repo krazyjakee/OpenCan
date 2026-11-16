@@ -2,6 +2,7 @@ use super::super::placed_host::MineWorld;
 use crate::StringErr;
 use w2_sim::hotseat_match::MATCH_WORMS;
 use w2_sim::{
+    fire_hazards::FireParticle,
     ground_step::GroundPosition,
     hotseat_match::{
         BallisticBody, BallisticError, BallisticReport, ProjectileContacts, ProjectileForces,
@@ -66,6 +67,9 @@ impl MineHost for NormalMineContext<'_, '_, '_> {
     }
     fn sound(&mut self, words: [u32; 5]) -> Result<(), String> {
         self.world.sound(self.source, words)
+    }
+    fn particle(&mut self, particle: FireParticle) -> Result<(), String> {
+        self.world.spark(self.services, particle)
     }
     fn blast(
         &mut self,

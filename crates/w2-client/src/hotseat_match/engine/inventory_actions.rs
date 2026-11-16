@@ -267,7 +267,7 @@ impl NormalUtilityContext<'_, '_> {
             .landing
             .entry;
         let old = self.controls.animal_actor[self.slot];
-        if old.uses_258 != 0 {
+        if self.controls.retire_between_actions(self.slot) || old.uses_258 != 0 {
             //41baf9 snapshots this payload BEFORE selected168 is cleared.
             //The zero-uses branch below never invents this explicit425.
             let cells = &mut self.controls.animal_actor[self.slot];

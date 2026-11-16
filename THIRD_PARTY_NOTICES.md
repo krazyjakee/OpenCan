@@ -11,6 +11,7 @@ notice with every binary package. The full MPL-2.0 text follows.
 | Package | Version | Licence | Exact source form |
 | --- | --- | --- | --- |
 | symphonia | 0.5.5 | MPL-2.0 | https://crates.io/api/v1/crates/symphonia/0.5.5/download |
+| symphonia-bundle-flac | 0.5.5 | MPL-2.0 | https://crates.io/api/v1/crates/symphonia-bundle-flac/0.5.5/download |
 | symphonia-codec-pcm | 0.5.5 | MPL-2.0 | https://crates.io/api/v1/crates/symphonia-codec-pcm/0.5.5/download |
 | symphonia-codec-vorbis | 0.5.5 | MPL-2.0 | https://crates.io/api/v1/crates/symphonia-codec-vorbis/0.5.5/download |
 | symphonia-core | 0.5.5 | MPL-2.0 | https://crates.io/api/v1/crates/symphonia-core/0.5.5/download |

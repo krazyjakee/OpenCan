@@ -3,16 +3,19 @@
 //! The newest release is read from the `releases/latest` redirect, so no
 //! API token, JSON or rate-limited endpoint is involved. Its portable archive
 //! for this platform is checked against the release's published SHA-256,
-//! unpacked in memory and swapped in beside the running client. Installs a
-//! package manager or installer owns are never touched; the player is pointed
-//! at the release page instead. A Windows Installer install is upgraded by
-//! handing the new, checked MSI to the system's msiexec, the only process
-//! this crate starts. Otherwise the player restarts.
+//! unpacked in memory and swapped in beside the running client. A Windows
+//! Installer install is upgraded by handing the new, checked MSI to the
+//! system's msiexec, and a `.deb` or `.rpm` install by handing the new,
+//! checked package to the system package manager under `pkexec`; these are
+//! the only processes this crate starts. Other installs a package manager
+//! owns are never touched; the player is pointed at the release page
+//! instead. Otherwise the player restarts.
 
 mod archive;
 mod install;
 mod msi;
 mod net;
+mod package;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -20,6 +23,7 @@ use std::path::{Path, PathBuf};
 pub use archive::Entry;
 pub use install::{Install, Target, clean_previous, developer_build, install, plan};
 pub use msi::run_installer;
+pub use package::{Package, install_package};
 
 /// Where releases are published.
 pub const REPOSITORY: &str = "krazyjakee/OpenCan";
@@ -27,7 +31,8 @@ const ORIGIN: &str = "https://github.com";
 
 /// The largest archive accepted; releases are about 35 MB.
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
-/// Downloaded MSIs wait in the temporary folder under this name.
+/// Downloaded MSIs and Linux packages wait in the temporary folder under
+/// this name.
 const INSTALLER_PREFIX: &str = "OpenCan-update-";
 
 /// A release version: major.minor.patch. Pre-releases are never offered.
@@ -172,6 +177,25 @@ impl Releases {
         Ok(path)
     }
 
+    /// Download `version`'s `.deb` or `.rpm`, check it and leave it in the
+    /// temporary folder for [`install_package`].
+    pub fn download_package(
+        &self,
+        version: Version,
+        package: Package,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<PathBuf, String> {
+        let bytes = self.fetch(version, &package.asset(version), progress)?;
+        let path = std::env::temp_dir().join(format!(
+            "{INSTALLER_PREFIX}{version}-{}.{}",
+            std::process::id(),
+            package.extension()
+        ));
+        save_private(&path, &bytes)
+            .map_err(|error| format!("Could not save the package: {error}"))?;
+        Ok(path)
+    }
+
     /// One release file, checked against its published SHA-256.
     fn fetch(
         &self,
@@ -191,6 +215,24 @@ impl Releases {
         }
         Ok(bytes)
     }
+}
+
+/// Write a file root will install from a shared temporary folder: a fresh
+/// file only this user can change (no existing file or link is followed),
+/// which the package manager's unprivileged download user can still read.
+fn save_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = std::fs::remove_file(path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o644);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// `<hex>  <name>` as written by `sha256sum`.

@@ -55,7 +55,7 @@ def licence_permitted(expression):
 
 
 MPL_PACKAGES = frozenset({
-    "symphonia", "symphonia-codec-pcm", "symphonia-codec-vorbis", "symphonia-core",
+    "symphonia", "symphonia-bundle-flac", "symphonia-codec-pcm", "symphonia-codec-vorbis", "symphonia-core",
     "symphonia-format-ogg", "symphonia-format-riff", "symphonia-metadata", "symphonia-utils-xiph",
 })
 MPL_VERSION = "0.5.5"

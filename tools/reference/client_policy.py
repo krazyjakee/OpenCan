@@ -65,7 +65,7 @@ DEPENDENCIES["w2-ui"] = {
 # applies UIA trees in callbacks and raises notifications between event pumps,
 # on the owning thread. No AT feature, process or game capability is disabled.
 UI_WINDOWS_DEPENDENCY = {"accesskit_windows": "=0.32.1"}
-AUDIO_DEPENDENCY = {"rodio": {"version": "=0.22.2", "default-features": False, "features": ["playback", "wav", "vorbis"]}}
+AUDIO_DEPENDENCY = {"rodio": {"version": "=0.22.2", "default-features": False, "features": ["playback", "wav", "vorbis", "flac"]}}
 CONTROLLER_DEPENDENCY = {"gilrs": {"version": "=0.11.2", "default-features": False, "features": ["wgi"]}}
 # Host input only. Gilrs owns native device enumeration/reads and hotplug;
 # no original executable, network or simulation capability is granted.
@@ -109,8 +109,9 @@ DEPENDENCIES["w2-terrain"] = {
 # certificate store (no bundled CA list). The archive is checked against its
 # published SHA-256 and unpacked in memory by owned tar/zip readers; the new
 # client is written beside the old one and swapped by rename, and the player
-# restarts. An MSI install instead gets its checked MSI run by msiexec (see
-# INSTALLER_LAUNCH). No game data, simulation or socket server.
+# restarts. An MSI install instead gets its checked MSI run by msiexec, and a
+# .deb/.rpm install its checked package run by the system package manager
+# under pkexec (see INSTALLER_LAUNCH). No game data, simulation or socket server.
 DEPENDENCIES["w2-update"] = {
     "ureq": {"version": "=3.5.0", "default-features": False,
              "features": ["rustls-no-provider", "_ring", "platform-verifier"]},
@@ -131,9 +132,12 @@ SOURCE_ROOTS = ("src", "examples", "tests")
 # crates other than alloc/core.
 PURE = {"w2-content", "w2-net", "w2-replay", "w2-sim", "w2-terrain"}
 SAFE_PROCESS_ITEMS = {"exit", "id", "ExitCode"}
-# The one reviewed production launch: the Windows updater hands an MSI it has
-# checked against the release's published SHA-256 to the system msiexec, which
-# upgrades the per-user install. Only this file may name process::Command.
+# The reviewed production launches: the updater hands a release installer it
+# has checked against the published SHA-256 to the system's own installer —
+# an MSI to msiexec (per-user Windows install), or a .deb/.rpm to apt-get,
+# dpkg, dnf, zypper or rpm under pkexec (#105), found only in system binary
+# folders, never PATH. `rpm --query --file` asks which package owns the
+# client. Only this file may name process::Command.
 INSTALLER_LAUNCH = ("w2-update", "src/msi.rs")
 
 

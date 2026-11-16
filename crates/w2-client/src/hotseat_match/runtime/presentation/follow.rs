@@ -118,6 +118,11 @@ impl Follow {
         None
     }
 
+    ///30b8: a manual move holds the follow back for this many more visits.
+    pub fn quiet(&self) -> bool {
+        self.quiet != 0
+    }
+
     pub fn clear_quiet(&mut self) {
         self.quiet = 0;
     }

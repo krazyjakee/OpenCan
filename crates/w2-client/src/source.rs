@@ -250,12 +250,8 @@ fn inspect_audio(
     path: &str,
     channel: AudioChannel,
 ) -> Result<Inspection, String> {
-    let format = if path.to_ascii_lowercase().ends_with(".wav") {
-        AudioFormat::Wav
-    } else if path.to_ascii_lowercase().ends_with(".ogg") {
-        AudioFormat::Vorbis
-    } else {
-        return Err("Choose a WAV or OGG file under the selected data folder.".to_owned());
+    let Some(format) = AudioFormat::from_path(path) else {
+        return Err("Choose a WAV, OGG or FLAC file under the selected data folder.".to_owned());
     };
     let maximum = if channel == AudioChannel::Music {
         MAX_INPUT_BYTES

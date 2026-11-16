@@ -1,4 +1,5 @@
 use super::*;
+use crate::fire_hazards::FireParticle;
 use crate::ground_step::GroundPosition;
 use crate::motion_step::MotionVelocity;
 use crate::random::{GameRandomStream, GameRandomStreams};
@@ -46,6 +47,7 @@ struct Host {
     last_blast: Option<(GroundPosition, i32, i32)>,
     failure: u8,
     sounds: Trace<[u32; 5], 16>,
+    particles: Trace<FireParticle, 16>,
 }
 
 impl Host {
@@ -64,6 +66,7 @@ impl Host {
             last_blast: None,
             failure: 0,
             sounds: Trace::new(),
+            particles: Trace::new(),
         }
     }
 }
@@ -119,6 +122,11 @@ impl MineHost for Host {
         } else {
             Ok(())
         }
+    }
+    fn particle(&mut self, particle: FireParticle) -> Result<(), Self::Error> {
+        self.log.push(9);
+        self.particles.push(particle);
+        Ok(())
     }
     fn blast(
         &mut self,
@@ -389,14 +397,19 @@ fn deployed_mines_draw_a_ticket_but_cannot_become_duds() {
 }
 
 #[test]
-fn unprotected_world_boundary_dud_uses_shared_ticket_and_thirty_113c_effect_draws() {
+fn unprotected_world_boundary_dud_emits_ten_smoke_sparks_from_thirty_113c_draws() {
     let mut mine = MineState::new(profile(), 0);
     mine.triggered = 1;
     let mut host = Host::new(1);
     let mut expected = host.random;
     expected.next_u32(GameRandomStream::State1138);
-    for _ in 0..30 {
-        expected.next_u32(GameRandomStream::State113c);
+    //4526e9..742: each smkdrk40 packet is built from its own three draws.
+    let mut particles = [FireParticle { words: [0; 7] }; 10];
+    for particle in &mut particles {
+        let mut draw = || (expected.next_u32(GameRandomStream::State113c) & 0xffff) as i32;
+        let (x, y) = (draw() - 0x8000, draw() - 0x8000);
+        let phase_delta = draw() / 200 + 0x20c;
+        particle.words = [0x6ff00, POSITION.x, POSITION.y, x, y, 0x281, phase_delta];
     }
     assert_eq!(
         mine.advance_event(
@@ -414,6 +427,14 @@ fn unprotected_world_boundary_dud_uses_shared_ticket_and_thirty_113c_effect_draw
     );
     assert_eq!(host.last_radius, 110);
     assert_eq!(host.random, expected);
+    assert_eq!(*host.particles, particles);
+    assert!(
+        host.particles
+            .iter()
+            .all(|p| (0x20c..0x20c + 328).contains(&p.words[6]))
+    );
+    assert_eq!(&host.log[..3], &[2, 1, 0x3a]);
+    assert_eq!(&host.log[3..], &[9; 10]);
     assert_eq!(host.last_blast, None);
     assert!(!mine.removed);
 }

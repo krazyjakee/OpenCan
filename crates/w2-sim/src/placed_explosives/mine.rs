@@ -1,4 +1,5 @@
 //! Mine451cb0/452480 rules after the unchanged common physical-body visit.
+use crate::fire_hazards::FireParticle;
 use crate::ground_step::GroundPosition;
 use crate::motion_step::MotionVelocity;
 use crate::random::{GameRandomStream, GameRandomStreams};
@@ -75,6 +76,9 @@ pub trait MineHost {
     fn request_turn_busy(&mut self);
     ///Exact immediate45c000 words: cue, kind, volume, rate, final word.
     fn sound(&mut self, words: [u32; 5]) -> Result<(), Self::Error>;
+    ///4526e9..73c: the shared45c3d0 smoke helper. Admit a retained spark in
+    ///the common registry only while fewer than24 live; refusal keeps draws.
+    fn particle(&mut self, particle: FireParticle) -> Result<(), Self::Error>;
     /// Deliver the existing synchronous blast before removing this receiver.
     fn blast(
         &mut self,
@@ -170,14 +174,30 @@ impl MineState {
                     self.trigger_radius = 0;
                     self.dud = 1;
                     host.sound([0x3a, 5, 0x20000, 0x10000, 0])?;
-                    host.with_random(|random| {
-                        // Ten retained particles, three45ca40 draws each. Their
-                        // rendering is optional; their original stream order is not.
-                        for _ in 0..30 {
-                            random.next_u32(GameRandomStream::State113c);
-                        }
-                        Ok(())
-                    })?;
+                    //4526e9..742: ten smkdrk40 puffs, three45ca40 draws each,
+                    // each submitted to45c3d0 before the next one's draws.
+                    let position = observation.position;
+                    for _ in 0..10 {
+                        let particle = host.with_random(|random| {
+                            let mut draw =
+                                || (random.next_u32(GameRandomStream::State113c) & 0xffff) as i32;
+                            let velocity_x = draw() - 0x8000;
+                            let velocity_y = draw() - 0x8000;
+                            let phase_delta = draw() / 200 + 0x20c;
+                            Ok(FireParticle {
+                                words: [
+                                    0x6ff00,
+                                    position.x,
+                                    position.y,
+                                    velocity_x,
+                                    velocity_y,
+                                    0x281,
+                                    phase_delta,
+                                ],
+                            })
+                        })?;
+                        host.particle(particle)?;
+                    }
                     event = MineEvent::Dud;
                 } else {
                     return self.explode(observation.position, host);

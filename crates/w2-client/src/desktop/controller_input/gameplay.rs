@@ -773,14 +773,23 @@ impl super::super::DesktopShell {
             self.game_input.world_active = false;
         }
         self.game_input.pointer = crate::world_pointer::WorldPointer::latest(ctx);
-        // Modern controls keep the pointer in the window during play, so edge
-        // scrolling works and a click never lands outside. Pausing, a menu or
-        // leaving the match lets it go.
-        let confine = self.game_input.applied.mouse_play != MousePlay::default()
-            && self.shell.view() == super::super::View::Match
+        // Play keeps the pointer in the window, so edge scrolling works and a
+        // click never lands outside; with classic controls the mouse keeps
+        // moving the camera at an edge, as the original's re-centred pointer
+        // (42b8bf) does. Pausing, a menu or leaving the match lets it go.
+        let confine = self.shell.view() == super::super::View::Match
             && context.is_some_and(|context| !context.paused)
             && !menu_open
             && !self.game_input.settings_open;
+        // Original controls: the mouse itself moves the camera (428b30)
+        // unless the weapon panel holds it. Chat here is pointer-driven too.
+        crate::world_pointer::set_mouse_camera(
+            ctx,
+            confine
+                && self.game_input.applied.mouse_play == MousePlay::default()
+                && !self.game_input.classic_ui.chat
+                && !self.game_input.classic_ui.weapons,
+        );
         if confine != self.game_input.confined {
             self.game_input.confined = confine;
             ctx.send_viewport_cmd(ui::ViewportCommand::ConfineCursor(confine));

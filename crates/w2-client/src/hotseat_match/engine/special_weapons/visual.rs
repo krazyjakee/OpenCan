@@ -4,6 +4,12 @@
 use super::super::{MatchProjectile, air_strikes::StrikeVisual};
 use w2_sim::cluster_weapons::ClusterTrailProfile;
 
+/// 42cde0's Ming Vase primary and fragment trail rates (dry, wet).
+const MING_TRAIL: ClusterTrailProfile = ClusterTrailProfile {
+    dry_rate: 0,
+    wet_rate: 50,
+};
+
 pub(in crate::hotseat_match) fn projectile_visual(
     physical: u32,
     entry: &MatchProjectile,
@@ -41,10 +47,9 @@ pub(in crate::hotseat_match) fn projectile_visual(
         sprite_kind: if secondary { 5 } else { 0 },
         extra_sprite: if secondary { 630 } else { 629 },
         trail_lifetime_percent: 100,
-        trail: ClusterTrailProfile {
-            dry_rate: 100,
-            wet_rate: 50,
-        },
+        //42efb9/42f0f0 store dry rate0 (ebx) at +a0 and +154; the100 beside
+        //them is the +a4/+158 lifetime. Only the submerged trail emits.
+        trail: MING_TRAIL,
     })
 }
 
@@ -112,4 +117,39 @@ pub(in crate::hotseat_match) fn render_words(
         order,
         static_resource,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MING_TRAIL;
+    use w2_sim::cluster_weapons::ClusterTrailState;
+    use w2_sim::ground_step::GroundPosition;
+    use w2_sim::random::GameRandomStreams;
+
+    #[test]
+    fn dry_ming_vase_emits_no_trail_or_draws_and_submerged_one_keeps_bubbles() {
+        let mut random = GameRandomStreams::new(7);
+        let untouched = random;
+        let mut state = ClusterTrailState::default();
+        let mut emitted = 0;
+        for _ in 0..100 {
+            state
+                .advance_with(MING_TRAIL, true, &mut random, |_| {
+                    emitted += 1;
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+        }
+        assert_eq!((emitted, random), (0, untouched));
+        for _ in 0..4 {
+            state
+                .advance_with(MING_TRAIL, false, &mut random, |emission| {
+                    assert!(emission.bubble_words(GroundPosition::new(0, 0)).is_some());
+                    emitted += 1;
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+        }
+        assert_eq!(emitted, 1);
+    }
 }

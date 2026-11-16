@@ -46,6 +46,20 @@ pub fn validate_cue_input(
 pub enum AudioFormat {
     Wav,
     Vorbis,
+    Flac,
+}
+
+impl AudioFormat {
+    /// The format named by a file extension (`.wav`, `.ogg` or `.flac`).
+    pub fn from_path(path: &str) -> Option<Self> {
+        let (_, extension) = path.rsplit_once('.')?;
+        match extension.to_ascii_lowercase().as_str() {
+            "wav" => Some(Self::Wav),
+            "ogg" => Some(Self::Vorbis),
+            "flac" => Some(Self::Flac),
+            _ => None,
+        }
+    }
 }
 
 pub struct AudioInput {
@@ -125,7 +139,7 @@ impl fmt::Display for AudioError {
                 }
                 BackendError::DeviceLost => "Audio output was lost. Retry your device.",
                 BackendError::InvalidStream => {
-                    "Could not decode this file. Choose a supported PCM WAV or OGG Vorbis file."
+                    "Could not decode this file. Choose a supported PCM WAV, OGG Vorbis or FLAC file."
                 }
                 BackendError::EmptyStream => "This audio file contains no samples.",
                 BackendError::InvalidChannels => "Audio must have between one and eight channels.",

@@ -185,6 +185,9 @@ pub enum Event {
     ModifiersChanged(Modifiers),
     PointerMoved(Pos2),
     PointerGone,
+    /// The mouse's own relative motion in device units (about one per screen
+    /// pixel), reported even while the pointer is held at a window edge.
+    MouseMotion(Vec2),
     PointerButton {
         pos: Pos2,
         button: PointerButton,
@@ -259,6 +262,8 @@ pub struct PointerState {
     pub down: BTreeSet<PointerButton>,
     pub pressed: BTreeSet<PointerButton>,
     pub released: BTreeSet<PointerButton>,
+    /// This frame's summed `Event::MouseMotion`.
+    pub motion: Vec2,
 }
 impl PointerState {
     pub fn hover_pos(&self) -> Option<Pos2> {
@@ -343,6 +348,7 @@ impl InputState {
         self.pointer.previous_pos = self.pointer.pos;
         self.pointer.pressed.clear();
         self.pointer.released.clear();
+        self.pointer.motion = Vec2::ZERO;
         self.modifiers = raw.modifiers;
         self.focused = raw.focused;
         self.events = raw.events.clone();
@@ -375,6 +381,7 @@ impl InputState {
                 Event::ModifiersChanged(modifiers) => self.modifiers = *modifiers,
                 Event::PointerMoved(pos) => self.pointer.pos = Some(*pos),
                 Event::PointerGone => self.pointer.pos = None,
+                Event::MouseMotion(delta) => self.pointer.motion += *delta,
                 Event::PointerButton {
                     pos,
                     button,
@@ -535,6 +542,22 @@ mod tests {
         assert!(input.focused);
         assert!(!input.key_down(Key::Space));
         assert!(!input.pointer.any_down());
+    }
+    #[test]
+    fn mouse_motion_sums_within_one_frame_only() {
+        let mut input = InputState::default();
+        input.begin_frame(RawInput {
+            events: vec![
+                Event::MouseMotion(vec2(3.0, -1.0)),
+                Event::MouseMotion(vec2(4.0, -2.0)),
+            ],
+            ..RawInput::default()
+        });
+        assert_eq!(input.pointer.motion, vec2(7.0, -3.0));
+        // Relative motion never moves the pointer position.
+        assert_eq!(input.pointer.pos, None);
+        input.begin_frame(RawInput::default());
+        assert_eq!(input.pointer.motion, Vec2::ZERO);
     }
     #[test]
     fn holds_keys_across_frames_and_clears_on_focus_loss() {

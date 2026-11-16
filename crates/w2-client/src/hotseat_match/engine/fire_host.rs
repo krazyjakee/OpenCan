@@ -80,6 +80,31 @@ impl CommonEffects<'_> {
         )
         .map(|_| ())
     }
+
+    ///A non-fire45c3d0 caller, such as the mine dud's4526e9 smoke: the same
+    ///quota-gated common spark, sharing the24 live count with fire.
+    pub fn spark(
+        &mut self,
+        inputs: TerrainEffectInputs<'_, '_>,
+        packet: FireParticle,
+    ) -> Result<(), String> {
+        dispatch(
+            inputs.services,
+            inputs.resources,
+            inputs.configuration,
+            inputs.controls,
+            inputs.turn,
+            inputs.projectiles,
+            self.sequence,
+            inputs.graves,
+            inputs.changes,
+            inputs.terrain,
+            inputs.journal,
+            self.state,
+            FireEvent::Spark { packet },
+        )
+        .map(|_| ())
+    }
 }
 
 pub(super) struct NormalFireContext<'a, 'session> {
@@ -576,6 +601,9 @@ pub(super) enum FireEvent<'a> {
         blast: super::MatchBlast,
         effect_word: i32,
     },
+    Spark {
+        packet: FireParticle,
+    },
     Emit {
         weapon: usize,
         packet: [u32; 11],
@@ -610,6 +638,7 @@ pub(super) fn dispatch(
     let (weapon, packet, current_slot) = match &event {
         FireEvent::Death { .. } | FireEvent::BaseChildren { .. } => (usize::MAX, [0; 11], None),
         FireEvent::TerrainBurst { .. }
+        | FireEvent::Spark { .. }
         | FireEvent::Sprite { .. }
         | FireEvent::SceneBubble { .. } => (usize::MAX, [0; 11], None),
         FireEvent::Emit { weapon, packet, .. } => (*weapon, *packet, None),
@@ -711,6 +740,10 @@ pub(super) fn dispatch(
                     .append_common_sprite(world.services, &mut world.state.common_sprites, packet)
                     .string_err()?;
             }
+            false
+        }
+        FireEvent::Spark { packet } => {
+            FireWorld::particle(&mut world, packet);
             false
         }
         FireEvent::Emit {

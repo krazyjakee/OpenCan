@@ -55,6 +55,8 @@ pub(super) struct MatchPresentation {
     display_reference_scale: f64,
     transforms: transforms::Transforms,
     follow: follow::Follow,
+    /// Classic controls: mouse motion not yet used by the camera (428b30).
+    mouse_camera: crate::world_pointer::MouseCamera,
     motion_fraction: f64,
     smooth_motion: bool,
     reduced_motion: bool,
@@ -361,6 +363,7 @@ impl MatchPresentation {
             display_reference_scale: 0.0,
             transforms: transforms::Transforms::new(core),
             follow: follow::Follow::default(),
+            mouse_camera: crate::world_pointer::MouseCamera::default(),
             motion_fraction: 1.0,
             smooth_motion: true,
             reduced_motion: false,
@@ -528,6 +531,8 @@ impl MatchPresentation {
             crowd.base_3ed(overlay.active());
         }
         //4287b5..4287da: follow occurs once on delivered3ed, before child traversal.
+        //428b30 reads the summed mouse moves just before; it never keeps them.
+        self.mouse_camera.visit();
         let mut follow = self.follow.clone();
         follow.before_children(core);
         //The worm3ed idle phrase reads9dd8 before this visit's446a60.
@@ -907,6 +912,11 @@ impl MatchPresentation {
                 && input.smooth_scroll_delta.y != 0.0
         });
         let edge_pan = crate::world_pointer::edge_pan(ui.ctx());
+        let classic_mouse = crate::world_pointer::mouse_camera(ui.ctx());
+        let drag_pan = !edge_pan && !classic_mouse;
+        //A map target cursor owns the mouse ahead of 428b30 (4125a4), as the
+        //weapon panel does; the input routing already leaves that one out.
+        let mouse_camera = classic_mouse && !self.targeting.accepts_map_pointer();
         let canvas = camera_ui::canvas_with_focus(
             ui,
             camera,
@@ -914,14 +924,31 @@ impl MatchPresentation {
             "Match camera",
             Color32::from_rgb(18, 29, 46),
             !immersive,
-            !edge_pan,
+            drag_pan,
         );
         let viewport = canvas.response.rect;
         manual |= edge_pan && edge_scroll(ui, camera, viewport);
+        if mouse_camera {
+            let motion = ui.input(|input| {
+                input
+                    .focused
+                    .then_some([input.pointer.motion.x, input.pointer.motion.y])
+            });
+            if let Some(motion) = motion
+                && let Some([x, y]) = self.mouse_camera.motion(motion, self.follow.quiet())
+            {
+                //428bf8..428c2e adds the move to the target: the view travels
+                //with the mouse, unlike a drag, which carries the world along.
+                let scale = camera.scale_points_per_pixel();
+                camera.pan_by(-f64::from(x) * scale, -f64::from(y) * scale);
+                ui.ctx().request_repaint();
+                manual = true;
+            }
+        }
         //Response focus queries borrow Context again; never nest one inside
         //the input reader, which already holds the same Context lock.
         let canvas_has_focus = canvas.response.has_focus();
-        manual |= (!edge_pan && canvas.response.dragged())
+        manual |= (drag_pan && canvas.response.dragged())
             || (zoom_was_eligible
                 && canvas.response.hovered()
                 && camera.physical_scale() != scale_before_canvas)
