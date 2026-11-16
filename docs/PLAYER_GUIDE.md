@@ -180,7 +180,7 @@ were; choose a preset to switch.
 | Skip turn | X | | North |
 | Pause | P | | Start |
 | Select worm (when the rules allow) | Tab | Mouse wheel | |
-| Move the camera | | Rest the pointer at a screen edge | |
+| Move the camera | Move the mouse | Rest the pointer at a screen edge | |
 | Centre on the active worm | Home | | |
 | Name and health labels | Delete (cycles both, health only, none) | | |
 | Action replay | R | | |
@@ -200,16 +200,24 @@ were; choose a preset to switch.
   choose another worm. Walking or the aim keys commit you, as in the
   original, so while you can still choose, a pointer behind the worm waits
   for a left click to take the worm and turn it round; that click does not
-  fire. During play the pointer stays inside the window; pausing,
-  the match menu, Settings or switching to another program lets it go. macOS
-  cannot hold the pointer in a window, so there it stays free. Classic controls show no pointer over the battlefield, as in the
-  original. While a weapon waits for a map target, the left button chooses the
+  fire. While a weapon waits for a map target, the left button chooses the
   target, and the next left click fires. Each wheel notch selects the next
   worm, whichever way the wheel turns, because the original game has no
   previous-worm command. With edge scrolling, dragging no longer moves the
   camera. **Mouse aims**, **Wheel selects worm** and **Edge scrolling** each
-  have their own switch under **Settings → Controls**. The mouse only plays
-  over the battlefield; clicks elsewhere stay with the interface.
+  have their own switch under **Settings → Controls**; with all three off the
+  mouse works as in Classic. The mouse only plays over the battlefield; clicks
+  elsewhere stay with the interface.
+- **Classic mouse.** As in the original, the battlefield shows no pointer and
+  moving the mouse moves the camera the same way, with or without a button
+  held. A small nudge leaves the camera alone unless you moved it a moment
+  ago. The weapon panel, a map target, chat and the match menu take the mouse
+  instead.
+- **Pointer in the window.** During play, with either preset, the pointer
+  stays inside the window, so edge scrolling works, the Classic mouse keeps
+  moving the camera at an edge, and a click never lands outside. Pausing, the
+  match menu, Settings or switching to another program lets it go. macOS
+  cannot hold the pointer in a window, so there it stays free.
 
 - **Remapping.** **Settings → Controls** holds one map covering keyboard,
   mouse and controller. Apply validates the whole map:
@@ -371,7 +379,8 @@ and mute. If the output device is lost (a headset unplugged or switched off),
 the game reopens it by itself every few seconds and the music carries on;
 **Retry sound output** tries at once. The Music options page chooses
 tracks. Instead of CD audio, **Music order tools → Game music files** plays
-track N from `music/TrackNN.ogg` in the data folder; a missing track stays
+track N from `music/TrackNN.ogg` in the data folder, or from
+`music/TrackNN.flac` when that lossless file is present; a missing track stays
 silent with a message.
 
 Until you choose your own order, battles use every track on the disc. The
@@ -389,9 +398,15 @@ If one is, Home shows an **Update to …** button. **Update** downloads that
 release for your platform, checks it against its published checksum and
 replaces your copy; restart the game to use it. If you installed with the
 Windows installer, it downloads the new installer instead, and **Install
-now** closes the game while it runs. Your settings, teams and progress are
-kept. Copies installed from a `.deb` or `.rpm` package, and copies in
-read-only folders, are not touched: the dialog gives the release page to
+now** closes the game while it runs. If you installed the `.deb` or `.rpm`
+package, it downloads and checks the new package, then your system asks for
+your password (through `pkexec`) so its package manager (`apt-get`, `dnf`,
+`zypper`, or `dpkg`/`rpm` without those) can install it; restart the game
+afterwards. Cancelling the password prompt, or a failed install, leaves your
+current version in place. Your settings, teams and progress are kept: they
+live in your own folders (see Storage), not in the game's install. Copies in
+read-only folders, systems without `pkexec`, and other packaged installs
+(Flatpak, Snap, Nix) are not touched: the dialog gives the release page to
 download from instead.
 
 Turn the check off, or look now, under **Settings → Game data → Updates**.

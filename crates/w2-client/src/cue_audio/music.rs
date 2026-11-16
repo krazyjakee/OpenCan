@@ -149,15 +149,6 @@ impl SourceMusicPlaylist {
     }
 }
 fn format(path: &AssetPath) -> Result<AudioFormat, String> {
-    match path
-        .as_str()
-        .rsplit('.')
-        .next()
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("wav") => Ok(AudioFormat::Wav),
-        Some("ogg") => Ok(AudioFormat::Vorbis),
-        _ => Err("Music must reference a checked WAV or OGG file.".to_owned()),
-    }
+    AudioFormat::from_path(path.as_str())
+        .ok_or_else(|| "Music must reference a checked WAV, OGG or FLAC file.".to_owned())
 }

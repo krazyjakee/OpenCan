@@ -239,6 +239,7 @@ fn decode(channel: AudioChannel, mut input: AudioInput) -> Result<CheckedSource,
     let hint = match input.format {
         AudioFormat::Wav => "wav",
         AudioFormat::Vorbis => "ogg",
+        AudioFormat::Flac => "flac",
     };
     let mut decoder = Decoder::builder()
         .with_data(BufReader::with_capacity(STREAM_BUFFER_BYTES, reader))

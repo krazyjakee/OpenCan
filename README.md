@@ -69,7 +69,7 @@ they are.
 - All 45 missions load, start and retry; 42 have verified winning paths.
 - Replays are kept in memory only; there is no replay file.
 - The original movies are not played, and music plays from
-  `music/TrackNN.ogg` instead of CD audio.
+  `music/TrackNN.ogg` (or `music/TrackNN.flac` when present) instead of CD audio.
 
 ## Build from source
 

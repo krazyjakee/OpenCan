@@ -27,6 +27,9 @@ pub(in crate::desktop) enum Phase {
         done: u64,
         total: Option<u64>,
     },
+    /// The checked `.deb` or `.rpm` is with the system package manager,
+    /// which asks the player for authorisation first.
+    Installing(Version),
     Installed(Version),
     /// The checked Windows installer waits to be run.
     InstallerReady {
@@ -72,6 +75,7 @@ impl Updates {
             self.phase(),
             Phase::Checking
                 | Phase::Downloading { .. }
+                | Phase::Installing(_)
                 | Phase::Installed(_)
                 | Phase::InstallerReady { .. }
         )
@@ -149,6 +153,16 @@ impl Updates {
                     .download(version, &mut progress)
                     .and_then(|entries| w2_update::install(target, &entries))
                     .map(|()| Phase::Installed(version)),
+                Install::Package(package) => releases
+                    .download_package(version, *package, &mut progress)
+                    .and_then(|path| {
+                        publish(shared, Phase::Installing(version));
+                        repaint.request_repaint();
+                        let result = w2_update::install_package(*package, &path);
+                        let _ = std::fs::remove_file(&path);
+                        result
+                    })
+                    .map(|()| Phase::Installed(version)),
                 _ => releases
                     .download_installer(version, &mut progress)
                     .map(|path| Phase::InstallerReady { version, path }),
@@ -224,6 +238,7 @@ impl DesktopShell {
                 Some(total) if total > 0 => format!("Updating… {}%", done * 100 / total),
                 _ => "Updating…".to_owned(),
             },
+            Phase::Installing(_) => "Installing…".to_owned(),
             Phase::Installed(_) => "Restart to update".to_owned(),
             Phase::InstallerReady { .. } => "Install update".to_owned(),
             Phase::Failed { .. } => "Update failed".to_owned(),
@@ -252,6 +267,7 @@ impl DesktopShell {
                 format!("OpenCan {version} is out. Home has the update.")
             }
             Phase::Downloading { version, .. } => format!("Downloading OpenCan {version}…"),
+            Phase::Installing(version) => format!("Installing OpenCan {version}…"),
             Phase::InstallerReady { version, .. } => {
                 format!("The OpenCan {version} installer is ready.")
             }
@@ -296,6 +312,16 @@ impl DesktopShell {
             ),
             Phase::Available {
                 version,
+                install: Install::Package(package),
+            } => (
+                format!("OpenCan {version} is out"),
+                format!(
+                    "You have {CURRENT}. Updating downloads its .{} package from GitHub and checks it, then your system asks for your password so its package manager can install it. Restart OpenCan afterwards. Your settings, teams and progress stay.",
+                    package.extension()
+                ),
+            ),
+            Phase::Available {
+                version,
                 install: Install::Manual(reason),
             } => (
                 format!("OpenCan {version} is out"),
@@ -311,6 +337,12 @@ impl DesktopShell {
                     Some(total) => format!("{} of {}", megabytes(*done), megabytes(*total)),
                     None => megabytes(*done),
                 },
+            ),
+            Phase::Installing(version) => (
+                format!("Installing OpenCan {version}"),
+                format!(
+                    "Enter your password if your system asks, so its package manager can install the update. Cancelling leaves OpenCan {CURRENT} as it is."
+                ),
             ),
             Phase::Installed(version) => (
                 format!("OpenCan {version} is installed"),
@@ -361,7 +393,7 @@ impl DesktopShell {
         // Ghost on the left closes; the primary action, if any, is on the right.
         let (close_label, primary) = match &phase {
             Phase::Available {
-                install: Install::InPlace(_) | Install::Installer,
+                install: Install::InPlace(_) | Install::Installer | Install::Package(_),
                 ..
             } => ("Later", Some("Update")),
             Phase::Available {
@@ -369,12 +401,12 @@ impl DesktopShell {
                 ..
             } => ("Close", Some("Copy link")),
             Phase::Failed {
-                install: Install::InPlace(_) | Install::Installer,
+                install: Install::InPlace(_) | Install::Installer | Install::Package(_),
                 ..
             } => ("Close", Some("Try again")),
             Phase::Installed(_) => ("Later", Some("Quit now")),
             Phase::InstallerReady { .. } => ("Later", Some("Install now")),
-            Phase::Downloading { .. } => ("Hide", None),
+            Phase::Downloading { .. } | Phase::Installing(_) => ("Hide", None),
             _ => ("Close", None),
         };
         let buttons_y = inner.bottom() - 3.4 * rem;

@@ -7,7 +7,11 @@ impl DesktopShell {
         &self,
         track: u8,
     ) -> Result<w2_assets::AssetPath, String> {
-        self.menu_panel.settings.cd.music.path(track)
+        self.menu_panel
+            .settings
+            .cd
+            .music
+            .path(track, self.source.as_deref())
     }
 
     /// Help or About is open over Home.

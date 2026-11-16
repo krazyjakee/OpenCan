@@ -272,6 +272,28 @@ impl MineWorld<'_> {
             )
             .string_err()
     }
+    ///4526e9..73c dud smoke: the shared45c3d0 spark, not a private effect.
+    pub(super) fn spark(
+        &mut self,
+        services: &mut MovementMatchServices<'_, MATCH_WORMS>,
+        packet: w2_sim::fire_hazards::FireParticle,
+    ) -> Result<(), String> {
+        self.effects.spark(
+            fire_host::TerrainEffectInputs {
+                services,
+                resources: self.resources,
+                configuration: self.configuration,
+                controls: self.controls,
+                turn: self.turn,
+                projectiles: self.entries,
+                graves: self.graves,
+                changes: self.changes,
+                terrain: self.terrain,
+                journal: self.journal,
+            },
+            packet,
+        )
+    }
     pub(super) fn blast(
         &mut self,
         services: &mut MovementMatchServices<'_, MATCH_WORMS>,

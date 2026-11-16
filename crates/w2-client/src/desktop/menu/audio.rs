@@ -215,11 +215,7 @@ impl MenuAudio {
             return;
         };
         let bytes = stream.info().bytes;
-        let format = if path.as_str().to_ascii_lowercase().ends_with(".wav") {
-            AudioFormat::Wav
-        } else {
-            AudioFormat::Vorbis
-        };
+        let format = AudioFormat::from_path(path.as_str()).unwrap_or(AudioFormat::Vorbis);
         if let Ok(input) = AudioInput::new(stream, bytes, format) {
             let _ = service.replace_looped(AudioChannel::Music, input);
         }

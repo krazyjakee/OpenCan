@@ -233,7 +233,7 @@ fn packet_mapping_keeps_full_signed_positions_low16_velocity_and_all_twelve_word
 
 #[test]
 fn existing_family_rates_retain_all_collected_words_and_selected_twenty_percent_lifetime() {
-    //The Ming visual's100 dry rate emits four records in this one visit;
+    //A100 dry rate emits four records in this one visit;
     //the MB visual's20 lifetime scales the SAME generic packet to delta418.
     let mut state = ClusterTrailState::default();
     let mut random = GameRandomStreams::new(0);

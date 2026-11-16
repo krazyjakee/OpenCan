@@ -1186,9 +1186,9 @@ impl MatchControls {
     ///after the active worm's selection is restored. A prior416/Skip may have
     ///retired them. Every worm of the team is rearmed here, so one a later
     ///manual41e hands the turn to has no spent action from an earlier turn
-    ///(#59); 41e itself rearms nothing, or a CPU that cycles its worms while
-    ///planning would refire a used shotgun forever. No turn/delay/random
-    ///state is resampled here.
+    ///(#59); 41e itself rearms nothing. Its416 ends a part-used action
+    ///instead (`retire_between_actions`). No turn/delay/random state is
+    ///resampled here.
     pub(in crate::hotseat_match) fn rearm_turn_actions(
         &mut self,
         slot: usize,
@@ -1216,6 +1216,36 @@ impl MatchControls {
                 0
             };
         }
+    }
+
+    ///Actor416 (41baef) tests actor258, which423490 increments on every
+    ///Fire and419480 zeroes once the action completes. The firearm, melee
+    ///and terrain-tool continuations keep that count as `actions_used`, so
+    ///an action waiting for its next trigger (the Shotgun's second shot) is
+    ///258 != 0: 416 then sends425 and the shot is acknowledged. Retire it
+    ///here so that this worm's later416 sends no second425. A CPU that
+    ///changes worm between Shotgun shots (41e/407500) thus ends its turn, as
+    ///the original does, instead of the next worm firing two more (#106).
+    pub(in crate::hotseat_match) fn retire_between_actions(&mut self, slot: usize) -> bool {
+        use w2_sim::{firearms::FirearmPhase, melee::MeleePhase, terrain_tools::TerrainToolPhase};
+        let mut used = false;
+        if self.firearms[slot].phase == FirearmPhase::Aiming && self.firearms[slot].actions_used > 0
+        {
+            self.firearms[slot].interrupt();
+            self.firearm_loop[slot] = false;
+            used = true;
+        }
+        if self.melee[slot].phase == MeleePhase::Aiming && self.melee[slot].actions_used > 0 {
+            self.melee[slot].interrupt();
+            used = true;
+        }
+        if self.terrain_tools[slot].phase == TerrainToolPhase::Aiming
+            && self.terrain_tools[slot].actions_used > 0
+        {
+            self.terrain_tools[slot].interrupt();
+            used = true;
+        }
+        used
     }
 
     pub(super) fn finish_ammunition(&mut self, slot: usize) {

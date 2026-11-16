@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rodio = { version = "=0.22.2", default-features = false, features = ["playback", "wav", "vorbis"] }
+rodio = { version = "=0.22.2", default-features = false, features = ["playback", "wav", "vorbis", "flac"] }
 gilrs = { version = "=0.11.2", default-features = false, features = ["wgi"] }
 
 [lints]

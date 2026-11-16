@@ -6,6 +6,7 @@ const ID: &str = "match-world-pointer";
 /// The mouse play switches the desktop hands the match canvas each frame.
 const PLAY_ID: &str = "match-mouse-play";
 const SHOW_ID: &str = "match-show-pointer";
+const CAMERA_ID: &str = "match-mouse-camera";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WorldPointer {
@@ -73,6 +74,53 @@ pub fn edge_pan(ctx: &ui::Context) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether moving the mouse moves the match camera, as in the original
+/// (classic controls: no pointer play is on).
+pub fn set_mouse_camera(ctx: &ui::Context, enabled: bool) {
+    ctx.data_mut(|data| data.insert_temp(ui::Id::new(CAMERA_ID), enabled));
+}
+
+pub fn mouse_camera(ctx: &ui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(ui::Id::new(CAMERA_ID)))
+        .unwrap_or(false)
+}
+
+/// Original 428b30, which 428650 runs on each 3ed before the follow (428c50).
+/// The window procedure (42b851) sums each mouse move and puts the hidden
+/// pointer back (SetCursorPos), so the mouse never stops at an edge; 428b30
+/// takes the sum, clears it and moves the camera target by it, one world pixel
+/// per unit, whatever the buttons. Unless the follow is already quiet (30b8),
+/// a sum below 16 (|dx| + |dy|) is dropped; any move sets 30b8 to 100.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MouseCamera {
+    pending: [f32; 2],
+}
+
+impl MouseCamera {
+    /// The smallest move, summed over one 3ed, that starts a scroll.
+    pub const START: f32 = 16.0;
+
+    /// Adds this frame's motion. Returns the world pixels to move the camera
+    /// by now, or `None` while the move is still too small to start.
+    pub fn motion(&mut self, delta: [f32; 2], quiet: bool) -> Option<[f32; 2]> {
+        if delta == [0.0; 2] {
+            return None;
+        }
+        self.pending = [self.pending[0] + delta[0], self.pending[1] + delta[1]];
+        let [x, y] = self.pending;
+        if !quiet && x.abs() + y.abs() < Self::START {
+            return None;
+        }
+        self.pending = [0.0; 2];
+        Some([x, y])
+    }
+
+    /// One 3ed has passed: whatever it did not use is gone.
+    pub fn visit(&mut self) {
+        self.pending = [0.0; 2];
+    }
+}
+
 /// Whether the match canvas draws the game's pointer over the battlefield.
 /// The original hides the system pointer there and draws none, so classic
 /// controls leave this off.
@@ -121,6 +169,23 @@ mod tests {
         assert_eq!(aim_word([0.0, 0.0], [0.0, 10.0]), 0);
         assert_eq!(aim_word([0.0, 0.0], [10.0, -10.0]), 0xc000);
         assert_eq!(aim_word([0.0, 0.0], [-10.0, -10.0]), 0xc000);
+    }
+
+    #[test]
+    fn mouse_motion_scrolls_once_a_visit_moves_far_enough() {
+        use super::MouseCamera;
+        let mut camera = MouseCamera::default();
+        // Small moves within one 3ed add up until they reach 16 (428bc1).
+        assert_eq!(camera.motion([5.0, -5.0], false), None);
+        assert_eq!(camera.motion([0.0, 0.0], false), None);
+        assert_eq!(camera.motion([3.0, -3.0], false), Some([8.0, -8.0]));
+        // A visit drops what it did not use.
+        assert_eq!(camera.motion([10.0, 0.0], false), None);
+        camera.visit();
+        assert_eq!(camera.motion([10.0, 0.0], false), None);
+        // Once the follow is quiet every move scrolls, in either direction.
+        assert_eq!(camera.motion([-1.0, 0.0], true), Some([9.0, 0.0]));
+        assert_eq!(camera.motion([0.0, 2.0], true), Some([0.0, 2.0]));
     }
 
     #[test]

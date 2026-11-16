@@ -167,11 +167,8 @@ impl DesktopShell {
                 .clone()
                 .ok_or("No game-data folder is selected.")?;
             let path = self.menu_music_file(track)?;
-            let format = if path.as_str().to_ascii_lowercase().ends_with(".wav") {
-                w2_platform::audio::AudioFormat::Wav
-            } else {
-                w2_platform::audio::AudioFormat::Vorbis
-            };
+            let format = w2_platform::audio::AudioFormat::from_path(path.as_str())
+                .unwrap_or(w2_platform::audio::AudioFormat::Vorbis);
             let stream = source
                 .open_stream(path.as_str(), w2_platform::audio::MAX_INPUT_BYTES)
                 .map_err(|error| format!("{} could not be opened: {error}", path.as_str()))?;

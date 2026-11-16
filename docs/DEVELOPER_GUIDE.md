@@ -38,7 +38,7 @@ Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), and the
 | `w2-app` | Platform-free navigation, retained drafts, editor transactions and cancellable previews. |
 | `w2-render` | Host-independent indexed drawing and line rasterisation (`no_std`). |
 | `w2-ui` | Game-owned drawing, controls, focus, GPU presentation and native accessibility. |
-| `w2-update` | Release updates: finds the newest GitHub release, checks its archive's SHA-256 and swaps the client in place, or hands a checked MSI to `msiexec` for an MSI install (the client's only process launch). |
+| `w2-update` | Release updates: finds the newest GitHub release, checks its archive's SHA-256 and swaps the client in place, or hands a checked MSI to `msiexec` for an MSI install, or a checked `.deb`/`.rpm` to the package manager under `pkexec` for a package install (the client's only process launches, all in `w2-update/src/msi.rs`). |
 | `w2-platform` | Audio output and decoding, audio settings and controller input. |
 | `w2-client` | The desktop client: frontend, setup, match runtime, editors, missions and network transport. |
 | `tools/asset-inspect` | `w2-asset-inspect`: read-only inspection of archives, terrain, themes and resource profiles. |
@@ -209,7 +209,9 @@ and enforces this. The in-game updater depends on the published names: it
 follows `releases/latest` to the newest `v<version>` tag, then downloads
 `opencan-<version>-<platform>.tar.gz` (Linux) or `.zip` (Windows, macOS) with
 its `.sha256` from that release, or `opencan-<version>-windows-x86_64.msi` for
-an MSI install. Keep those names if the packaging changes.
+an MSI install, or `opencan-<version>-linux-x86_64.deb`/`.rpm` for an install
+the `opencan` package owns at `/usr/bin/w2-client`. Keep those names if the
+packaging changes.
 Build one with the pipeline:
 
 ```sh

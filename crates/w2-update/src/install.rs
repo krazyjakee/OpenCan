@@ -5,8 +5,10 @@
 //! Unix keeps the open file alive, and Windows allows renaming (not deleting)
 //! a running .exe, so the old one is left as `.old` and removed next launch.
 //! On macOS the whole app bundle is swapped, keeping its signature intact.
-//! A Windows Installer (MSI) install is upgraded by its own new MSI instead.
+//! A Windows Installer (MSI) install is upgraded by its own new MSI instead,
+//! and a `.deb` or `.rpm` install by its new package and the package manager.
 use crate::Entry;
+use crate::package::{self, Package};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
@@ -30,6 +32,9 @@ pub enum Install {
     InPlace(Target),
     /// Installed by the Windows MSI: run the new release's MSI over it.
     Installer,
+    /// Installed by the release `.deb` or `.rpm`: hand the new package to the
+    /// system package manager.
+    Package(Package),
     /// Why the player must download the release themselves.
     Manual(String),
 }
@@ -85,6 +90,12 @@ fn writable(folder: &Path) -> bool {
 
 /// Decide how `exe` would be updated, before anything is downloaded.
 pub fn plan(exe: &Path) -> Install {
+    if let Some(package) = package::owner(exe) {
+        return match package::unsupported(package) {
+            Some(reason) => Install::Manual(reason),
+            None => Install::Package(package),
+        };
+    }
     if let Some(reason) = managed(exe) {
         return Install::Manual(reason.to_owned());
     }
@@ -223,13 +234,21 @@ fn install_bundle(app: &Path, entries: &[Entry]) -> Result<(), String> {
     result
 }
 
+/// A downloaded MSI or Linux package in the temporary folder.
+pub(crate) fn downloaded_installer(name: &str) -> bool {
+    name.starts_with(crate::INSTALLER_PREFIX)
+        && [".msi", ".deb", ".rpm"]
+            .iter()
+            .any(|extension| name.ends_with(extension))
+}
+
 /// Remove what an earlier update left behind: the old Windows binary, a
-/// downloaded installer and any staged or replaced app bundle.
+/// downloaded installer or package and any staged or replaced app bundle.
 pub fn clean_previous(exe: &Path) {
     if let Ok(children) = fs::read_dir(std::env::temp_dir()) {
         for child in children.flatten() {
             let name = child.file_name().to_string_lossy().into_owned();
-            if name.starts_with(crate::INSTALLER_PREFIX) && name.ends_with(".msi") {
+            if downloaded_installer(&name) {
                 let _ = fs::remove_file(child.path());
             }
         }

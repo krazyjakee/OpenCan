@@ -33,10 +33,27 @@ impl Default for MusicFiles {
 }
 
 impl MusicFiles {
-    ///`{NN}` is the two-digit and `{N}` the plain CD track number.
-    pub(in crate::desktop) fn path(&self, track: u8) -> Result<w2_assets::AssetPath, String> {
-        music_path(&self.pattern, track)
+    ///`{NN}` is the two-digit and `{N}` the plain CD track number. A FLAC
+    ///file of the same name in the data folder plays instead (#109: Worms 2
+    ///Plus ships its CD audio as lossless TrackNN.flac).
+    pub(in crate::desktop) fn path(
+        &self,
+        track: u8,
+        source: Option<&NativeDirectory>,
+    ) -> Result<w2_assets::AssetPath, String> {
+        let path = music_path(&self.pattern, track)?;
+        Ok(source
+            .and_then(|source| flac_beside(&path).filter(|flac| source.info(flac.as_str()).is_ok()))
+            .unwrap_or(path))
     }
+}
+
+fn flac_beside(path: &w2_assets::AssetPath) -> Option<w2_assets::AssetPath> {
+    let (stem, extension) = path.as_str().rsplit_once('.')?;
+    if extension.eq_ignore_ascii_case("flac") {
+        return None;
+    }
+    w2_assets::AssetPath::parse(&format!("{stem}.flac")).ok()
 }
 
 fn music_path(pattern: &str, track: u8) -> Result<w2_assets::AssetPath, String> {
@@ -47,8 +64,11 @@ fn music_path(pattern: &str, track: u8) -> Result<w2_assets::AssetPath, String> 
         .replace("{NN}", &format!("{track:02}"))
         .replace("{N}", &track.to_string());
     let lower = path.to_ascii_lowercase();
-    if !lower.ends_with(".ogg") && !lower.ends_with(".wav") {
-        return Err("Music files must be .ogg or .wav.".to_owned());
+    if ![".flac", ".ogg", ".wav"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
+    {
+        return Err("Music files must be .flac, .ogg or .wav.".to_owned());
     }
     w2_assets::AssetPath::parse(&path).map_err(|error| format!("Invalid music file path: {error}."))
 }
@@ -395,7 +415,14 @@ impl DesktopShell {
         for track in &tracks {
             let word = u32::from(*track);
             if !assets.iter().any(|(prior, _)| *prior == word) {
-                assets.push((word, self.menu_panel.settings.cd.music.path(*track)?));
+                assets.push((
+                    word,
+                    self.menu_panel
+                        .settings
+                        .cd
+                        .music
+                        .path(*track, Some(source.as_ref()))?,
+                ));
             }
         }
         let words = tracks.iter().copied().map(u32::from).collect::<Vec<_>>();
@@ -415,14 +442,14 @@ impl DesktopShell {
         let Some(source) = self.source.clone() else {
             return Ok(None);
         };
-        crate::cue_audio::music::SourceMusicPlaylist::results(
-            session,
-            source,
-            track,
-            repeat,
-            self.menu_panel.settings.cd.music.path(track)?,
-        )
-        .map(Some)
+        let path = self
+            .menu_panel
+            .settings
+            .cd
+            .music
+            .path(track, Some(source.as_ref()))?;
+        crate::cue_audio::music::SourceMusicPlaylist::results(session, source, track, repeat, path)
+            .map(Some)
     }
 
     fn apply_music_files(&mut self, pattern: String) -> Result<(), String> {
@@ -449,7 +476,7 @@ impl DesktopShell {
         ui.separator();
         ui.label("Game music files (additional setting, not part of the original game)");
         ui.label(
-            "The original game plays CD audio track N. This port plays the file below from the selected data folder instead; {NN} is the two-digit track number. A missing file stays silent.",
+            "The original game plays CD audio track N. This port plays the file below from the selected data folder instead; {NN} is the two-digit track number. A .flac file of the same name plays instead when present. A missing file stays silent.",
         );
         let response = ui.add(
             ui::TextEdit::singleline(&mut self.menu_panel.settings.cd.music.draft)
@@ -591,5 +618,27 @@ mod tests {
         let mut only = [3];
         open_away_from(&mut only, 3);
         assert_eq!(only, [3]);
+    }
+
+    #[test]
+    fn a_flac_track_plays_before_the_named_ogg() {
+        let root = std::env::temp_dir().join(format!("w2-flac-music-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Music")).unwrap();
+        for name in ["Track03.FLAC", "Track03.ogg", "Track04.ogg"] {
+            std::fs::write(root.join("Music").join(name), b"x").unwrap();
+        }
+        let source = NativeDirectory::open(&root).unwrap();
+        let music = MusicFiles::default();
+        let path = |track, source| music.path(track, source).unwrap().as_str().to_owned();
+        assert_eq!(
+            path(3, Some(&source)).to_ascii_lowercase(),
+            "music/track03.flac"
+        );
+        assert_eq!(path(4, Some(&source)), "music/Track04.ogg");
+        assert_eq!(path(3, None), "music/Track03.ogg");
+        assert!(music_path("music/Track{NN}.flac", 3).is_ok());
+        assert!(music_path("music/Track{NN}.mp3", 3).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
