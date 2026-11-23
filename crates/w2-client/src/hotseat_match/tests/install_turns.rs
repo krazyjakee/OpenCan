@@ -1139,15 +1139,20 @@ fn a_lone_cpu_worm_fires_both_shotgun_shots() {
     assert_eq!((shots, shooters.len()), (2, 1), "shooters {shooters:?}");
 }
 
-/// The CPU cycles its worms (41e) while it plans the second Shotgun shot.
-/// 407500 sends the shooter416, whose258 is still 1, so it sends425 and the
-/// shot is acknowledged: the turn retreats. No other worm fires a fresh pair
-/// of shots in the same turn (#106).
+/// A CPU team with other worms still fires the Shotgun's second shot with
+/// the worm that fired the first: it plans that shot without stepping through
+/// its team, so no other worm takes over or fires a fresh pair (#106).
 #[test]
 #[ignore = "needs an original install in W2_MENU_ART_ROOT"]
-fn a_cpu_worm_change_between_shotgun_shots_ends_the_turn() {
-    let (shots, shooters) = first_cpu_shotgun_turn(2);
-    assert_eq!((shots, shooters.len()), (1, 1), "shooters {shooters:?}");
+fn a_cpu_team_fires_both_shotgun_shots_with_one_worm() {
+    for worms in [2, 4] {
+        let (shots, shooters) = first_cpu_shotgun_turn(worms);
+        assert_eq!(
+            (shots, shooters.len()),
+            (2, 1),
+            "{worms} worms, shooters {shooters:?}"
+        );
+    }
 }
 
 /// Mission 12 (#106): one CPU team of six worms against the player's eight,

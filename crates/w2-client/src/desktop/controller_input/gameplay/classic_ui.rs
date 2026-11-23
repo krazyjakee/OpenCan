@@ -263,7 +263,8 @@ impl DesktopShell {
             let panel = crate::desktop::match_ui::weapon_palette_panel_at(viewport, hud, fraction);
             let id = ui::Id::new("classic129-weapon-panel");
             let layer = ui::LayerId::new(ui::Order::Foreground, id);
-            ui.ctx().register_floating_area(layer, panel);
+            ui.ctx()
+                .register_floating_area(layer, palette_pointer_area(panel, interactive));
             let mut palette_ui = ui::Ui::new(
                 ui.ctx().clone(),
                 id,
@@ -299,6 +300,10 @@ impl DesktopShell {
             if interactive && !open {
                 self.game_input.classic_ui.weapons = false;
                 self.classic_palette_changed(false);
+                // Hand the pointer back to the battlefield in this same pass,
+                // before the world below asks whether it is hovered.
+                ui.ctx()
+                    .register_floating_area(layer, palette_pointer_area(panel, false));
                 self.cancel_game_controls();
             }
         }
@@ -309,6 +314,20 @@ impl DesktopShell {
             self.game_input.classic_ui.chat_focused = false;
             self.cancel_game_controls();
         }
+    }
+}
+
+/// The area where the weapon panel holds the pointer. Only an open panel
+/// does: once it closes, the original routes the mouse to the world again
+/// (the target cursor 407c00 opens on selection, 412aa0 owns the next click)
+/// while the panel merely slides away. A sliding panel that still covered
+/// the battlefield would leave the world unhovered, so the system pointer
+/// showed and the target cursor stopped following the mouse.
+fn palette_pointer_area(panel: ui::Rect, interactive: bool) -> ui::Rect {
+    if interactive {
+        panel
+    } else {
+        ui::Rect::NOTHING
     }
 }
 
@@ -331,5 +350,51 @@ fn chat_text(line: &crate::network_chat::ChatLine) -> ui::RichText {
         ChatColour::Anonymous => text.color(ui::Color32::from_rgb(232, 216, 72)),
         ChatColour::Private => text.color(ui::Color32::from_rgb(112, 160, 255)),
         ChatColour::Whisper => text.color(ui::Color32::from_rgb(160, 160, 160)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the battlefield under `pointer` is hovered while the weapon
+    /// panel registers `area`, over two passes so the previous pass's
+    /// floating geometry is settled too.
+    fn world_hovered(area: ui::Rect, pointer: ui::Pos2) -> bool {
+        let context = ui::Context::default();
+        let mut hovered = false;
+        for _ in 0..2 {
+            let input = ui::RawInput {
+                events: vec![ui::Event::PointerMoved(pointer)],
+                ..Default::default()
+            };
+            context.run_ui(input, |ui| {
+                let id = ui::Id::new("synthetic-weapon-panel");
+                ui.ctx()
+                    .register_floating_area(ui::LayerId::new(ui::Order::Foreground, id), area);
+                hovered = ui
+                    .interact(
+                        ui.max_rect(),
+                        ui::Id::new("synthetic-world"),
+                        ui::Sense::hover(),
+                    )
+                    .hovered();
+            });
+        }
+        hovered
+    }
+
+    #[test]
+    fn a_closing_weapon_panel_hands_the_pointer_back_to_the_battlefield() {
+        let panel = ui::Rect::from_min_size(ui::pos2(40.0, 40.0), ui::vec2(150.0, 200.0));
+        let open = palette_pointer_area(panel, true);
+        let closing = palette_pointer_area(panel, false);
+        // Open, the panel owns the pointer over it but not beside it.
+        assert!(!world_hovered(open, panel.center()));
+        assert!(world_hovered(open, ui::pos2(400.0, 400.0)));
+        // Sliding away after a choice, it no longer hides the world from the
+        // pointer, so the target cursor follows it and the system pointer
+        // stays hidden over the battlefield.
+        assert!(world_hovered(closing, panel.center()));
     }
 }
