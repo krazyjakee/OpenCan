@@ -1126,7 +1126,10 @@ impl MatchPresentation {
                 0xa000,
             )?;
         }
-        if self.targeting.accepts_map_pointer() && canvas.response.hovered() {
+        // Only an open target cursor speaks for the system pointer. Once a
+        // click closes it (407b70) the weapon can still accept a target until
+        // its shot leaves aiming; the arrow must not flash meanwhile.
+        if canvas.response.hovered() {
             let available = self
                 .team_draw
                 .cursor_sprite()
@@ -1135,14 +1138,13 @@ impl MatchPresentation {
                 })
                 .transpose()?
                 .unwrap_or(false);
-            canvas.response.ctx.set_hover_cursor(
-                canvas.response.id,
-                if available {
-                    ui::CursorIcon::Hidden
-                } else {
-                    ui::CursorIcon::Default
-                },
-            );
+            if let Some(icon) = targeting::world_system_pointer(target_cursor.is_some(), available)
+            {
+                canvas
+                    .response
+                    .ctx
+                    .set_hover_cursor(canvas.response.id, icon);
+            }
         }
         let motion_fraction = if self.smooth_motion && !self.reduced_motion {
             self.motion_fraction

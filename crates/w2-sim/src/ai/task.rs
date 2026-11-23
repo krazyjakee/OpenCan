@@ -446,12 +446,18 @@ impl CpuTask {
             // so it stays with the worm that fired. The original went on to
             // step through every other worm before retreating this one,
             // which looked like dithering.
+            //Not original: a worm partway through its weapon (the Shotgun's
+            //second shot) plans only for itself. The original4554f9 still
+            //steps on through the team, and407500's416 then spends the
+            //unused shot (41baef), so a CPU team never took its second shot.
             if context.planning {
                 if refreshed {
                     self.choose_weapon(world, context)?;
                 }
-                self.cycle(CpuPhase::Plan);
-                return Ok(());
+                if !context.pending_debit {
+                    self.cycle(CpuPhase::Plan);
+                    return Ok(());
+                }
             }
         }
         if (revisit || !context.planning) && self.best.is_none() {

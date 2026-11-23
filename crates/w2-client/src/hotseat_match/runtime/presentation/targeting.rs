@@ -232,6 +232,13 @@ impl TargetUi {
     pub(super) fn accepts_map_pointer(&self) -> bool {
         self.accepting && (self.choose_on_map || self.classic)
     }
+    /// True while the live target cursor is open (407c00 sets d8 on a
+    /// weapon selection) and a click on the world would place it. A click
+    /// closes it (407b70 clears d8 before the 411) although the weapon may
+    /// still accept a target until its shot leaves the aiming phase.
+    pub(super) fn cursor_open(&self) -> bool {
+        self.accepts_map_pointer() && self.map_armed
+    }
     /// Observation for the priority-two world cursor. Painting never admits
     /// placement, consumes an input event or changes the retained Core target.
     pub(super) fn cursor_point(
@@ -241,7 +248,7 @@ impl TargetUi {
         core: &MatchCore,
         view: Option<crate::hotseat_match::runtime::presentation::environment::SceneWorldView>,
     ) -> Option<GroundPosition> {
-        if !self.accepts_map_pointer() || !self.map_armed {
+        if !self.cursor_open() {
             return None;
         }
         let slot = core
@@ -344,7 +351,7 @@ impl TargetUi {
         });
         crate::world_pointer::WorldPointer::new(
             pointer.is_some(),
-            self.accepts_map_pointer() && self.map_armed,
+            self.cursor_open(),
             steer.map(|(steps, _)| steps),
             steer.map_or(0, |(_, turn)| turn),
         )
@@ -452,6 +459,22 @@ impl TargetUi {
         self.map_armed = false;
         Some(position)
     }
+}
+/// The system pointer a drawn target cursor asks for over the battlefield:
+/// hidden behind the team cursor sprite, or the arrow when that sprite is
+/// unavailable. With no target cursor drawn (closed by a click, or no
+/// targeted weapon) the world keeps its own policy, which hides the system
+/// pointer during play as worms2.exe does (ShowCursor(FALSE)); forcing the
+/// arrow there flashed it while a clicked Teleport was being sent.
+pub(super) fn world_system_pointer(
+    cursor_drawn: bool,
+    sprite_available: bool,
+) -> Option<ui::CursorIcon> {
+    cursor_drawn.then_some(if sprite_available {
+        ui::CursorIcon::Hidden
+    } else {
+        ui::CursorIcon::Default
+    })
 }
 fn scroll(response: &ui::Response) {
     if response.gained_focus()
@@ -579,4 +602,58 @@ fn map_world_point(
         (point.x * 65536.0).floor() as i32,
         (point.y * 65536.0).floor() as i32,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Teleport turn with the classic map pointer: the weapon is aiming
+    /// and the target cursor was opened by its selection.
+    fn teleport_aiming() -> TargetUi {
+        TargetUi {
+            classic: true,
+            accepting: true,
+            map_armed: true,
+            weapon: w2_formats::game_weapon_dispatch::GameWeaponId::new(32).ok(),
+            ..TargetUi::default()
+        }
+    }
+
+    #[test]
+    fn a_click_closes_the_target_cursor_while_the_weapon_still_aims() {
+        let mut target = teleport_aiming();
+        assert!(target.cursor_open());
+        // map_proposal's success path: 407b70 closes the cursor.
+        target.map_armed = false;
+        assert!(target.accepts_map_pointer());
+        assert!(!target.cursor_open());
+        // A new selection (412 -> 407c00) opens it again.
+        target.arm_map();
+        assert!(target.cursor_open());
+        // The accessible panel layout picks on the map only once asked to.
+        let mut panel = TargetUi {
+            classic: false,
+            ..teleport_aiming()
+        };
+        assert!(!panel.cursor_open());
+        panel.choose_on_map = true;
+        assert!(panel.cursor_open());
+    }
+
+    #[test]
+    fn only_a_drawn_target_cursor_overrides_the_battlefield_pointer() {
+        assert_eq!(
+            world_system_pointer(true, true),
+            Some(ui::CursorIcon::Hidden)
+        );
+        assert_eq!(
+            world_system_pointer(true, false),
+            Some(ui::CursorIcon::Default)
+        );
+        // Closed after the click: never the arrow, whatever the art.
+        for available in [true, false] {
+            assert_eq!(world_system_pointer(false, available), None);
+        }
+    }
 }
