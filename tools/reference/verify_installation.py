@@ -141,7 +141,7 @@ def verify_signing(platform, signing, stage, installer):
                        'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
         app = stage / release_policy.MACOS_BUNDLE
         for path in (app, installer):
-            subprocess.run(["codesign", "--verify", "--strict", "-R", requirement, str(path)], check=True)
+            subprocess.run(["codesign", "--verify", "--strict", "-R", f"={requirement}", str(path)], check=True)
             subprocess.run(["xcrun", "stapler", "validate", str(path)], check=True)
         subprocess.run(["spctl", "--assess", "--type", "execute", "--verbose", str(app)], check=True)
         subprocess.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature",

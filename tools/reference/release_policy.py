@@ -126,10 +126,14 @@ def _open_regular(path, expected):
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     with os.fdopen(os.open(path, flags), "rb") as handle:
         actual = os.fstat(handle.fileno())
+        # Windows lstat infers execute bits from the file extension. fstat has
+        # only the handle and reports the file's attributes without those bits.
+        mode_mask = ~0o111 if os.name == "nt" else ~0
         if (not stat.S_ISREG(actual.st_mode)
                 or (actual.st_dev, actual.st_ino, actual.st_size)
                 != (expected.st_dev, expected.st_ino, expected.st_size)
-                or actual.st_mode != expected.st_mode or actual.st_nlink != expected.st_nlink):
+                or (actual.st_mode & mode_mask) != (expected.st_mode & mode_mask)
+                or actual.st_nlink != expected.st_nlink):
             raise ValueError(f"Release file changed before checking: {path.name}")
         yield handle
 
