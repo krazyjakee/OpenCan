@@ -21,7 +21,8 @@ import zipfile
 import export_source
 import release_policy
 
-PROFILES = ("source", "client-linux", "client-windows", "client-macos", "client-macos-app")
+MACOS_APP_PROFILES = ("client-macos-app", "client-macos-app-signed")
+PROFILES = ("source", "client-linux", "client-windows", "client-macos", *MACOS_APP_PROFILES)
 CLIENT_NAMES = {"client-linux": "w2-client", "client-windows": "w2-client.exe",
                 "client-macos": "w2-client"}
 CLIENT_FORMATS = {"client-linux": "linux", "client-windows": "windows",
@@ -225,20 +226,17 @@ def _members_zip(path):
             yield info.filename, info.file_size, lambda info=info: archive.open(info)
 
 
-def _inspect_macos_app(target, originals, root):
+def _inspect_macos_app(target, profile, originals, root):
     """Check a strict app directory or canonical ZIP without extraction/execution."""
     import package_macos
     target = pathlib.Path(target)
     if target.is_dir():
-        checked = release_policy.check(target, "macos", root=root, layout="macos-app")
+        checked = release_policy.check(target, "macos", root=root, layout=profile.removeprefix("client-"))
         kind = "directory"
     elif target.is_file() and zipfile.is_zipfile(target):
         kind = "zip"
-        expected = {release_policy.MACOS_CLIENT: release_policy.MAX_CLIENT_BYTES,
-                    release_policy.MACOS_README: release_policy.MAX_README_BYTES,
-                    release_policy.MACOS_PLIST: release_policy.MAX_PLIST_BYTES,
-                        release_policy.MACOS_NOTICES: release_policy.MAX_NOTICES_BYTES}
-        names = sorted([d + "/" for d in release_policy.MACOS_DIRECTORIES] + list(expected))
+        directories, expected = release_policy.macos_members(profile == "client-macos-app-signed")
+        names = sorted([d + "/" for d in directories] + list(expected))
         with zipfile.ZipFile(target) as archive:
             infos = archive.infolist()
             if [i.filename for i in infos] != names or archive.comment:
@@ -253,7 +251,8 @@ def _inspect_macos_app(target, originals, root):
                         or info.internal_attr or info.create_version != 20 or info.extract_version != 20):
                     raise ValueError("macOS app archive type, mode or metadata mismatch")
                 maximum = 0 if directory else expected[info.filename]
-                if info.file_size > maximum:
+                if (info.file_size > maximum
+                        or (info.filename in release_policy.MACOS_SIGNATURE_FILES and not info.file_size)):
                     raise ValueError("macOS app member exceeds its byte limit")
             plist = archive.read(release_policy.MACOS_PLIST)
             declared = release_policy.validate_macos_plist(plist)
@@ -279,7 +278,7 @@ def _inspect_macos_app(target, originals, root):
                 raise ValueError("macOS app notices must equal the owned root notices")
             if total > release_policy.MAX_TOTAL_BYTES:
                 raise ValueError("macOS app exceeds total byte limit")
-            checked = {"files": rows, "directories": list(release_policy.MACOS_DIRECTORIES),
+            checked = {"files": rows, "directories": list(directories),
                        "target": declared, "architecture": release_policy.MACOS_TARGETS[declared][0],
                        "total_bytes": total}
         package_macos.verify_archive(target, checked)
@@ -290,7 +289,7 @@ def _inspect_macos_app(target, originals, root):
             raise ValueError(f"Member matches an original file digest: {row['path']}")
     tree = hashlib.sha256("".join(f"{r['path']}\0{r['sha256']}\n" for r in sorted(
         checked["files"], key=lambda row: row["path"])).encode()).hexdigest()
-    return {"schema_version": 1, "profile": "client-macos-app", "kind": kind,
+    return {"schema_version": 1, "profile": profile, "kind": kind,
             "members": len(checked["files"]), "total_bytes": checked["total_bytes"],
             "tree_sha256": tree, "files": checked["files"], "target": checked["target"],
             "architecture": checked["architecture"], "directories": checked["directories"]}
@@ -304,10 +303,10 @@ def inspect(target, profile, originals=frozenset(), root=release_policy.REPO):
     if ".." in target.parts:
         raise ValueError("Inspected path cannot contain parent traversal")
     metadata = target.lstat()
-    if profile == "client-macos-app":
+    if profile in MACOS_APP_PROFILES:
         if not (stat.S_ISDIR(metadata.st_mode) or stat.S_ISREG(metadata.st_mode)):
             raise ValueError("Inspected app must not be a symlink or special file")
-        return _inspect_macos_app(target, originals, root)
+        return _inspect_macos_app(target, profile, originals, root)
     if stat.S_ISDIR(metadata.st_mode):
         members, kind = _members_directory(target), "directory"
     elif not stat.S_ISREG(metadata.st_mode):

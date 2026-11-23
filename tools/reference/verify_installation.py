@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import struct
 import subprocess
@@ -114,6 +115,39 @@ def check_code_signature(client, target):
         print(f"signed ({flags:#x}, {pages} pages): {client}", flush=True)
         return flags
     raise ValueError("Code signature has no code directory")
+
+
+def verify_signing(platform, signing, stage, installer):
+    if platform == "windows" and signing["method"] == "authenticode" and os.name == "nt":
+        script = """
+        $ErrorActionPreference = 'Stop'
+        foreach ($file in @($env:SIGNED_CLIENT, $env:SIGNED_MSI)) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+                $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED_CERTIFICATE) {
+                throw "Invalid signer or missing trusted timestamp for ${file}: $($signature.Status)"
+            }
+        }
+        """
+        subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], check=True,
+                       env={**os.environ, "SIGNED_CLIENT": str(stage / CLIENTS[platform]),
+                            "SIGNED_MSI": str(installer), "EXPECTED_CERTIFICATE": signing["certificate_thumbprint"]})
+        return
+    if platform == "macos" and signing["method"] == "developer-id" and sys.platform == "darwin":
+        team = signing["team_id"]
+        if not re.fullmatch(r"[A-Z0-9]{10}", team) or signing.get("notarized") is not True:
+            raise ValueError("macOS signing requires a Developer ID team and notarization")
+        requirement = (f'anchor apple generic and certificate leaf[subject.OU] = "{team}" '
+                       'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
+        app = stage / release_policy.MACOS_BUNDLE
+        for path in (app, installer):
+            subprocess.run(["codesign", "--verify", "--strict", "-R", requirement, str(path)], check=True)
+            subprocess.run(["xcrun", "stapler", "validate", str(path)], check=True)
+        subprocess.run(["spctl", "--assess", "--type", "execute", "--verbose", str(app)], check=True)
+        subprocess.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature",
+                        "--verbose", str(installer)], check=True)
+        return
+    raise ValueError(f"Unsupported signing verification for {platform} on {sys.platform}")
 
 
 def smoke(client):
@@ -251,11 +285,14 @@ def verify_dmg(dmg, stage, workspace, target):
             subprocess.run(["hdiutil", "detach", str(mount)], check=True, timeout=300)
 
 
-def verify(directory, platform, system_install=False, logs=None):
+def verify(directory, platform, system_install=False, logs=None, require_signing=False):
     provenance_path, installers = select(directory, platform)
     provenance, archive, inspected = package_installers.load(provenance_path)
     if provenance["platform"] != platform:
         raise ValueError(f"Provenance is for {provenance['platform']}, not {platform}")
+    signing = provenance.get("signing")
+    if require_signing and not signing:
+        raise ValueError("Release requires native signing")
     with tempfile.TemporaryDirectory(prefix="w2-verify-") as temporary:
         workspace = pathlib.Path(temporary)
         logs = pathlib.Path(logs) if logs else workspace
@@ -263,7 +300,13 @@ def verify(directory, platform, system_install=False, logs=None):
         stage = package_installers.extract(archive, inspected["files"], workspace / "portable")
         client = stage / CLIENTS[platform]
         check_architecture(client, platform, provenance["target"])
-        if platform == "macos":
+        if signing:
+            installer, = installers.values()
+            recorded = provenance["installers"][installer.suffix[1:]]
+            if recorded != {"path": installer.name, "bytes": installer.stat().st_size, "sha256": _digest(installer)}:
+                raise ValueError(f"Installer differs from its provenance: {installer.name}")
+            verify_signing(platform, signing, stage, installer)
+        elif platform == "macos":
             check_code_signature(client, provenance["target"])
         native = {"linux": sys.platform.startswith("linux"), "windows": os.name == "nt",
                   "macos": sys.platform == "darwin"}[platform]
@@ -288,10 +331,11 @@ def main():
     parser.add_argument("--system-install", action="store_true",
                         help="Linux: also install and remove the deb on this host with sudo apt-get")
     parser.add_argument("--logs", type=pathlib.Path, help="directory for installer logs")
+    parser.add_argument("--require-signing", action="store_true", help="verify the native release signatures")
     args = parser.parse_args()
     try:
-        verify(args.directory.resolve(), args.platform, args.system_install, args.logs)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        verify(args.directory.resolve(), args.platform, args.system_install, args.logs, args.require_signing)
+    except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"verify-installation: {error}\n")
 
 
