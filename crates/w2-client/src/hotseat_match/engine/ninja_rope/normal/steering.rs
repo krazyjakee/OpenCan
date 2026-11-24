@@ -1,4 +1,4 @@
-use super::super::super::rope_host;
+use super::super::super::{actor_access, rope_host};
 use super::*;
 use crate::StringErr;
 use w2_sim::{
@@ -13,40 +13,13 @@ struct World<'a, 'b, 'session, 'families> {
 impl HangSteeringWorld for World<'_, '_, '_, '_> {
     type Error = String;
     fn velocity_60(&mut self) -> Result<MotionVelocity, String> {
-        let body = self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body;
-        Ok(MotionVelocity::new(
-            body.contact.landing.velocity_x,
-            body.contact.landing.entry.velocity_y,
-        ))
+        actor_access::actor_velocity(self.context.services, self.slot)
     }
     fn mode(&self) -> Result<u32, String> {
-        Ok(self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        actor_access::actor_mode(self.context.services, self.slot)
     }
     fn inputs(&self) -> Result<HangInputs, String> {
-        let actor = self.context.services.actor(self.slot).string_err()?;
-        let common = actor.common();
-        Ok(HangInputs([
-            common.word_1c4,
-            common.word_1c8,
-            actor.words().control.word_1cc,
-            common.word_1d0,
-        ]))
+        actor_access::actor_hang_inputs(self.context.services, self.slot)
     }
     fn write_inputs(&mut self, inputs: HangInputs) -> Result<(), String> {
         rope_host::directional_inputs(self.context, self.slot, inputs)

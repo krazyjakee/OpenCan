@@ -93,21 +93,6 @@ impl From<crate::movement_entry::MovementEntryError<MovementPreparedError>>
         }
     }
 }
-impl From<crate::movement_idle::MovementIdleError<MovementPreparedError>>
-    for MovementPreparedError
-{
-    fn from(error: crate::movement_idle::MovementIdleError<MovementPreparedError>) -> Self {
-        use crate::movement_idle::MovementIdleError as E;
-        match error {
-            E::Service(error) => error,
-            E::Provider(error) => Self::Provider(error),
-            E::UnsupportedEdge { old_mode, new_mode } => {
-                Self::UnsupportedEntry { old_mode, new_mode }
-            }
-            E::UnsupportedTailWord { offset, word } => Self::EntryTail { offset, word },
-        }
-    }
-}
 impl fmt::Display for MovementPreparedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

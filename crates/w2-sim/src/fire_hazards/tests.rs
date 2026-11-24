@@ -67,7 +67,7 @@ fn constructor_uses_unsigned_draw_quotient_and_preserves_draws_on_invalid_span()
     let mut invalid_random = GameRandomStreams::new(0);
     assert_eq!(
         FlameState::construct(seed, 0, &mut invalid_random),
-        Err(FlameError::Numeric(FixedDivError::DivideByZero))
+        Err(FixedDivError::DivideByZero)
     );
     assert_eq!(invalid_random, random);
 }

@@ -1,4 +1,4 @@
-use super::world::TeleportStateWorld;
+use super::world::MobilityWorld;
 use crate::ground_step::GroundPosition;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub const fn teleport_draw_phase(clock_180: i32) -> i32 {
 ///421b10 uses its own180 timer, not the provider phase. It attempts the target
 ///once at the signed8000 crossing, ignoring the placement return for completion.
 ///A rejected destination therefore does not clobber the last accepted pose.
-pub fn visit_teleport_retained<W: TeleportStateWorld>(
+pub fn visit_teleport_retained<W: MobilityWorld>(
     world: &mut W,
     source: usize,
     target: GroundPosition,

@@ -3,18 +3,17 @@ use super::*;
 impl DesktopShell {
     pub(super) fn start_data_discovery(&mut self, roots: Vec<PathBuf>) {
         self.maintain_frontend_language();
-        let gate = Gate {
-            revision: &self.discovery_revision,
-            explicit_selection: self.discovery_explicit,
-            cancelled: self.discovery_cancelled,
-        };
+        let suppressed = self.discovery_explicit || self.discovery_cancelled;
         let profile = DiscoveryProfile {
             landscape_path: self.scene_landscape_path.clone(),
             sprite_archive_path: self.scene_sprite_archive_path.clone(),
             sprite_entry: self.scene_sprite_entry.clone(),
             anchor: self.scene_anchor,
         };
-        match self.worker.discover_roots(roots, &gate, profile) {
+        match self
+            .worker
+            .discover_roots(roots, self.discovery_revision, suppressed, profile)
+        {
             Ok(DiscoveryStart::Started) => {
                 self.discovery_pending = true;
                 self.discovery_inflight = true;
@@ -54,9 +53,7 @@ impl DesktopShell {
                 self.discovery_pending = false;
                 self.discovery_inflight = false;
                 match result {
-                    Ok(Outcome::Found(ready)) => {
-                        let root = ready.root;
-                        let value = ready.value;
+                    Ok(Outcome::Found { root, value }) => {
                         self.accept_worker_poll(
                             ctx,
                             WorkerPoll::Finished(Ok(Inspection::Directory {
@@ -176,99 +173,87 @@ impl DesktopShell {
         }
     }
 
-    pub(super) fn load_preview(&mut self) {
-        let Some(source) = self.source.as_ref() else {
-            self.data_message = "Choose a game-data folder in Settings first.".to_owned();
+    fn start_owned_source_job(
+        &mut self,
+        missing: &str,
+        pending: &str,
+        start: impl FnOnce(&mut Self, Arc<NativeDirectory>) -> Result<(), String>,
+    ) {
+        let Some(source) = self.source.as_ref().map(Arc::clone) else {
+            self.data_message = missing.to_owned();
             return;
         };
-        let entry = (!self.archive_entry.is_empty()).then(|| self.archive_entry.clone());
-        match self.worker.preview(
-            Arc::clone(source),
-            self.preview_file.clone(),
-            entry,
-            self.landscape_slot,
-        ) {
+        match start(self, source) {
             Ok(()) => {
                 self.worker.bind_owner(self.job_owner_stamp());
-                self.data_message = "Loading resource…".to_owned();
+                self.data_message = pending.to_owned();
             }
             Err(error) => self.data_message = error,
         }
+    }
+
+    pub(super) fn load_preview(&mut self) {
+        self.start_owned_source_job(
+            "Choose a game-data folder in Settings first.",
+            "Loading resource…",
+            |shell, source| {
+                let entry = (!shell.archive_entry.is_empty()).then(|| shell.archive_entry.clone());
+                shell.worker.preview(
+                    source,
+                    shell.preview_file.clone(),
+                    entry,
+                    shell.landscape_slot,
+                )
+            },
+        );
     }
 
     pub(super) fn check_scene_data(&mut self) {
-        let Some(source) = self.source.as_ref() else {
-            self.data_message =
-                "Choose a game-data folder before checking scene resources.".to_owned();
-            return;
-        };
-        match self.worker.scene_data(
-            Arc::clone(source),
-            self.scene_landscape_path.clone(),
-            self.scene_sprite_archive_path.clone(),
-            self.scene_sprite_entry.clone(),
-            self.scene_anchor,
-        ) {
-            Ok(()) => {
-                self.worker.bind_owner(self.job_owner_stamp());
-                self.data_message = "Checking terrain and worm resources…".to_owned();
-            }
-            Err(error) => self.data_message = error,
-        }
+        self.start_owned_source_job(
+            "Choose a game-data folder before checking scene resources.",
+            "Checking terrain and worm resources…",
+            |shell, source| {
+                shell.worker.scene_data(
+                    source,
+                    shell.scene_landscape_path.clone(),
+                    shell.scene_sprite_archive_path.clone(),
+                    shell.scene_sprite_entry.clone(),
+                    shell.scene_anchor,
+                )
+            },
+        );
     }
 
     pub(super) fn load_scene(&mut self) {
-        let Some(source) = self.source.as_ref() else {
-            self.data_message = "Choose a game-data folder in Settings first.".to_owned();
-            return;
-        };
-        match self.worker.scene(
-            Arc::clone(source),
-            self.scene_landscape_path.clone(),
-            self.scene_sprite_archive_path.clone(),
-            self.scene_sprite_entry.clone(),
-            self.scene_anchor,
-        ) {
-            Ok(()) => {
-                self.worker.bind_owner(self.job_owner_stamp());
-                self.data_message = "Loading terrain and worm…".to_owned();
-            }
-            Err(error) => self.data_message = error,
-        }
+        self.start_owned_source_job(
+            "Choose a game-data folder in Settings first.",
+            "Loading terrain and worm…",
+            |shell, source| {
+                shell.worker.scene(
+                    source,
+                    shell.scene_landscape_path.clone(),
+                    shell.scene_sprite_archive_path.clone(),
+                    shell.scene_sprite_entry.clone(),
+                    shell.scene_anchor,
+                )
+            },
+        );
     }
 
     pub(super) fn load_banks(&mut self) {
-        let Some(source) = self.source.as_ref() else {
-            self.data_message = "Choose a game-data folder in Settings first.".to_owned();
-            return;
-        };
-        match self
-            .worker
-            .banks(Arc::clone(source), self.bank_file.clone())
-        {
-            Ok(()) => {
-                self.worker.bind_owner(self.job_owner_stamp());
-                self.data_message = "Loading speech cue catalogue…".to_owned();
-            }
-            Err(error) => self.data_message = error,
-        }
+        self.start_owned_source_job(
+            "Choose a game-data folder in Settings first.",
+            "Loading speech cue catalogue…",
+            |shell, source| shell.worker.banks(source, shell.bank_file.clone()),
+        );
     }
 
     pub(super) fn load_setup(&mut self) {
-        let Some(source) = self.source.as_ref() else {
-            self.data_message = "Choose a game-data folder in Settings first.".to_owned();
-            return;
-        };
-        match self
-            .worker
-            .setup(Arc::clone(source), self.setup_file.clone())
-        {
-            Ok(()) => {
-                self.worker.bind_owner(self.job_owner_stamp());
-                self.data_message = "Importing setup record…".to_owned();
-            }
-            Err(error) => self.data_message = error,
-        }
+        self.start_owned_source_job(
+            "Choose a game-data folder in Settings first.",
+            "Importing setup record…",
+            |shell, source| shell.worker.setup(source, shell.setup_file.clone()),
+        );
     }
 
     pub(super) fn accept_setup(&mut self, import: Box<SetupImport>, info: AssetInfo) {
@@ -311,12 +296,10 @@ impl DesktopShell {
     }
 
     pub(super) fn poll_worker(&mut self, ctx: &ui::Context) {
-        let gate = Gate {
-            revision: &self.discovery_revision,
-            explicit_selection: self.discovery_explicit,
-            cancelled: self.discovery_cancelled,
-        };
-        let discovery = self.worker.poll_discovery(&gate);
+        let suppressed = self.discovery_explicit || self.discovery_cancelled;
+        let discovery = self
+            .worker
+            .poll_discovery(self.discovery_revision, suppressed);
         self.accept_discovery_poll(ctx, discovery);
         let result = self.worker.poll_owned(self.job_owner_stamp());
         self.accept_worker_poll(ctx, result);
@@ -501,7 +484,7 @@ impl DesktopShell {
                 self.audio_open_pending = false;
                 self.source = Some(source);
                 if let Some(store) = &self.data_root_store
-                    && let Err(error) = store.save(&root)
+                    && let Err(error) = data_root_store::save(store, &root)
                 {
                     self.data_message =
                         format!("The game-data folder will not be remembered: {error}");
@@ -748,7 +731,7 @@ impl DesktopShell {
                     sprites.path
                 );
                 self.scene_loaded_landscape = AssetPath::parse(&landscape.path).ok();
-                self.select_original_hotseat_terrain();
+                self.clear_retained_hotseat_landscape();
                 self.scene_anchor = scene.anchor();
                 self.scene = Some(scene);
                 self.update_scene_texture(ctx, true);

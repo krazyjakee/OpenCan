@@ -192,20 +192,6 @@ fn field(kit: &mut Kit, id: Id, rect: Rect, text: &mut String, hint: &str, live:
     );
 }
 
-/// A wrapped status message, clipped to `rect`.
-fn status_line(kit: &Kit, rect: Rect, text: &str) {
-    let painter = kit.painter();
-    let galley = painter.layout(
-        text.to_owned(),
-        theme::body(0.75 * kit.rem),
-        theme::INK_SOFT,
-        rect.width(),
-    );
-    painter
-        .with_clip_rect(rect)
-        .galley(rect.min, galley, theme::INK_SOFT);
-}
-
 impl DesktopShell {
     /// Whether the menu draws the terrain editor: Setup's from modern Play,
     /// the Library's from the Workshop.
@@ -246,7 +232,6 @@ impl DesktopShell {
             screen.code_seen = view.code.clone();
         }
 
-        // Layout: controls on top, the canvas, tools, status and the footer.
         let inner = kit.panel(area, None, 47);
         let gap = 0.6 * rem;
         let caption_h = 1.1 * rem;
@@ -305,7 +290,6 @@ impl DesktopShell {
             action = Some(Act::Use);
         }
 
-        // Theme, Water, Type, Code and Load code.
         let mut row = Row::new(top, gap);
         let theme_rect = row.next(10.5 * rem);
         let water_rect = row.next(9.0 * rem);
@@ -382,7 +366,6 @@ impl DesktopShell {
 
         self.terrain_screen_canvas(kit, id.with("canvas"), canvas, &view, layered);
 
-        // Tool, brush, size, New terrain, Browse and Import bitmap.
         let mut row = Row::new(tools, gap);
         let screen = &mut self.menu.workshop.terrain;
         let mut tool = usize::from(screen.erase);
@@ -433,9 +416,8 @@ impl DesktopShell {
             }
         }
 
-        status_line(kit, status, &view.message);
+        controls::status_line(kit, status, &view.message, false);
 
-        // Saved terrain, Name, Save … Cancel, Use terrain.
         let mut row = Row::new(footer, gap);
         let saved_rect = row.next(11.0 * rem);
         let saved_label = view

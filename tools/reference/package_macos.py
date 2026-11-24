@@ -136,6 +136,35 @@ def verify_archive(output, checked):
                     raise ValueError("Archived content differs from checked source")
 
 
+def archive_app(app_stage, output, checked):
+    """Write a new canonical ZIP of an already checked app bundle."""
+    created = False
+    try:
+        with output.open("xb") as raw:
+            created = True
+            with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+                for name, entry in _members(checked):
+                    member = _zip_info(name, entry)
+                    if entry is None:
+                        archive.writestr(member, b"")
+                        continue
+                    source = app_stage / name
+                    metadata = release_policy._regular_stat(source, entry["bytes"])
+                    with release_policy._open_regular(source, metadata) as handle:
+                        if release_policy._digest(handle, entry["bytes"], entry["bytes"]) != entry["sha256"]:
+                            raise ValueError("Staged input changed after app allowlist check")
+                        handle.seek(0)
+                        with archive.open(member, "w") as destination:
+                            _copy_stream(handle, destination, entry["bytes"])
+            raw.flush()
+            os.fsync(raw.fileno())
+        verify_archive(output, checked)
+    except BaseException:
+        if created:
+            output.unlink()
+        raise
+
+
 def package(stage, output, source_commit, target, root=release_policy.REPO):
     """Package flat owned inputs; return provenance and explicit delivery limits."""
     if re.fullmatch(r"[0-9a-f]{40}", source_commit) is None:
@@ -148,25 +177,8 @@ def package(stage, output, source_commit, target, root=release_policy.REPO):
         with tempfile.TemporaryDirectory(prefix="w2-macos-", dir=output.parent) as temporary:
             app_stage = pathlib.Path(temporary) / "stage"
             checked = stage_app(stage, app_stage, target, root=root)
-            with output.open("xb") as raw:
-                created = True
-                with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-                    for name, entry in _members(checked):
-                        member = _zip_info(name, entry)
-                        if entry is None:
-                            archive.writestr(member, b"")
-                            continue
-                        source = app_stage / name
-                        metadata = release_policy._regular_stat(source, entry["bytes"])
-                        with release_policy._open_regular(source, metadata) as handle:
-                            if release_policy._digest(handle, entry["bytes"], entry["bytes"]) != entry["sha256"]:
-                                raise ValueError("Staged input changed after app allowlist check")
-                            handle.seek(0)
-                            with archive.open(member, "w") as destination:
-                                _copy_stream(handle, destination, entry["bytes"])
-                raw.flush()
-                os.fsync(raw.fileno())
-            verify_archive(output, checked)
+            archive_app(app_stage, output, checked)
+            created = True
         with output.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha256").hexdigest()
         return {

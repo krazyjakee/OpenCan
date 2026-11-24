@@ -4,7 +4,7 @@
 
 use super::{
     CheckedHotseatSetup, MatchControls, MatchProjectile, PreparedMatchResources, TurnState,
-    direct_contact, homing, request_journal::MatchRequestJournal, terrain_changes::TerrainChanges,
+    direct_contact, request_journal::MatchRequestJournal, terrain_changes::TerrainChanges,
 };
 use crate::StringErr;
 use crate::hotseat_match::engine::ProjectilePool;
@@ -87,10 +87,10 @@ impl NormalMeleeContext<'_, '_> {
                 let pose = resource
                     .map(|resource| self.resources.pose(resource, 0))
                     .transpose()?;
-                let terrain = self.changes.staged(self.resources)?;
+                let collision = self.changes.collision(self.resources)?;
                 let mask = w2_sim::terrain::MonoMask::new(
                     self.resources.terrain.mask().layout(),
-                    &terrain.collision,
+                    &collision,
                 )
                 .string_err()?;
                 self.services
@@ -124,12 +124,12 @@ impl NormalMeleeContext<'_, '_> {
         self.journal.flush(self.services).string_err()
     }
     fn before_mode_entry(&mut self, slot: usize) -> Result<(), String> {
-        let terrain = self.changes.staged(self.resources)?;
+        let collision = self.changes.collision(self.resources)?;
         super::terrain_tools::before_entry(
             self.services,
             self.controls,
             self.resources,
-            &terrain.collision,
+            &collision,
             Some(super::terrain_tools::ExitRegistry {
                 configuration: self.configuration,
                 projectiles: self.projectiles,
@@ -139,12 +139,10 @@ impl NormalMeleeContext<'_, '_> {
         )
     }
     pub fn overlaps(&self, kind: super::melee::MeleeMask, pixel: [i32; 2]) -> Result<bool, String> {
-        let terrain = self.changes.staged(self.resources)?;
-        let destination = w2_sim::terrain::MonoMask::new(
-            self.resources.terrain.mask().layout(),
-            &terrain.collision,
-        )
-        .string_err()?;
+        let collision = self.changes.collision(self.resources)?;
+        let destination =
+            w2_sim::terrain::MonoMask::new(self.resources.terrain.mask().layout(), &collision)
+                .string_err()?;
         let footprint = self.resources.melee_mask(kind)?;
         let source = footprint.mask();
         for y in 0..i32::from(source.layout().height()) {
@@ -162,15 +160,14 @@ impl NormalMeleeContext<'_, '_> {
         Ok(false)
     }
     pub fn solid(&self, pixel: [i32; 2]) -> Result<bool, String> {
-        let terrain = self.changes.staged(self.resources)?;
-        super::terrain_changes::sample_417590(self.resources, &terrain, pixel)
+        let collision = self.changes.collision(self.resources)?;
+        super::terrain_changes::sample_417590(self.resources, &collision, pixel)
     }
     ///Complete4175b0 returns zero without sampling any plane or waterline.
     ///The legacy leaf name is retained to match the common host API. Actual
     ///Kamikaze drowning uses its separate Y/waterline comparison below.
     pub fn water(&self, pixel: [i32; 2]) -> Result<bool, String> {
-        let terrain = self.changes.staged(self.resources)?;
-        super::terrain_changes::sample_4175b0(self.resources, &terrain, pixel)
+        super::terrain_changes::sample_4175b0(self.resources, &[], pixel)
     }
     ///45c000 cue17, kind5, scale2/1, final word0.
     pub fn dragon_water_sound(&mut self, source: u32) -> Result<(), String> {
@@ -303,7 +300,7 @@ impl NormalMeleeContext<'_, '_> {
                 },
             );
         }
-        let terrain = self.changes.staged(self.resources)?;
+        let collision = self.changes.collision(self.resources)?;
         self.journal.flush(self.services).string_err()?;
         direct_contact::receive_with_registry(
             target as usize,
@@ -315,7 +312,7 @@ impl NormalMeleeContext<'_, '_> {
             },
             self.services,
             self.resources,
-            &terrain.collision,
+            &collision,
             self.controls,
             self.turn,
             Some(super::terrain_tools::ExitRegistry {
@@ -384,8 +381,9 @@ impl NormalMeleeContext<'_, '_> {
             impulse_percent: 100,
             percentage_notice: false,
         };
-        let mut terrain = self.changes.stage(self.resources)?;
-        self.effects.terrain_burst(
+        let mut terrain =
+            super::terrain_changes::LazyStagedTerrain::from_changes(self.resources, self.changes)?;
+        self.effects.immediate_blast(
             super::fire_host::TerrainEffectInputs {
                 services: self.services,
                 resources: self.resources,
@@ -399,25 +397,7 @@ impl NormalMeleeContext<'_, '_> {
                 journal: self.journal,
             },
             blast,
-            1,
-        )?;
-        super::settle_registered_blast(
-            blast,
-            self.services,
-            self.resources,
-            &terrain.collision,
-            self.controls,
-            self.turn,
-            self.graves,
-            self.journal,
-            self.configuration,
-            self.projectiles,
-        )?;
-        homing::receive_projectile_blast(
-            self.projectiles,
-            blast,
             None,
-            &mut self.journal.blast_tiers,
         )
     }
     pub fn spawn_dragon_ball(

@@ -69,12 +69,12 @@ enum AttractPhase {
 }
 
 /// Move the real owners out of the temporary demonstration. In particular,
-/// saved five-card state, user drawings and an installed custom factory are
+/// saved five-card state, user drawings and the installed hotseat engine are
 /// never reconstructed from a preview or written back from the demo.
 struct AttractSnapshot {
     shell: Shell,
     terrain: terrain_editor::TerrainPanel,
-    factory: Option<Box<dyn hotseat::HotseatFactory>>,
+    factory: Option<hotseat::HotseatEngine>,
     choices: crate::hotseat_match::SupportedMatchOptions,
     source: Arc<NativeDirectory>,
     root: Option<PathBuf>,
@@ -119,19 +119,7 @@ impl DesktopShell {
     ) -> bool {
         let pad_activity = std::mem::take(&mut self.menu_panel.attract.pad_activity);
         let activity = original_input || !input.events.is_empty() || pad_activity;
-        let available = input.focused
-            && !input
-                .events
-                .iter()
-                .any(|event| matches!(event, ui::Event::WindowFocused(false)))
-            && !input
-                .viewports
-                .get(&input.viewport_id)
-                .is_some_and(|viewport| {
-                    viewport.focused == Some(false)
-                        || viewport.minimized == Some(true)
-                        || viewport.occluded == Some(true)
-                });
+        let available = crate::desktop::controller_input::gameplay::window_available(input);
         if activity || !available {
             self.menu_panel.attract.idle_since = None;
         }
@@ -244,7 +232,7 @@ impl DesktopShell {
             factory: self
                 .hotseat
                 .factory
-                .replace(Box::new(crate::hotseat_match::NormalHotseatFactory)),
+                .replace(hotseat::HotseatEngine::default()),
             choices: self.hotseat_options,
             source,
             root: self.selected_root.clone(),
@@ -338,7 +326,7 @@ impl DesktopShell {
             self.scene_atlas_identity = None;
             self.scene_camera = None;
             self.scene_landscape_path = "Data/land.dat".to_owned();
-            self.select_original_hotseat_terrain();
+            self.clear_retained_hotseat_landscape();
         }
         self.menu_panel.attract.phase = AttractPhase::Idle;
         self.menu_panel.attract.idle_since = Some(ctx.input(|input| input.time));

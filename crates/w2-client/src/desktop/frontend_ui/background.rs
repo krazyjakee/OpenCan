@@ -74,3 +74,35 @@ impl MenuPanel {
         true
     }
 }
+
+impl DesktopShell {
+    /// Paint the shared black classic panel, scrollable canvas, centred origin
+    /// and tiling backdrop (bitmap 227), then invoke `body(self, ui, origin)`.
+    /// `extra_height` reserves space below `baseline` (such as an extension bar)
+    /// without participating in vertical centring of `baseline`.
+    pub(in crate::desktop) fn show_original_canvas<R>(
+        &mut self,
+        ui: &mut ui::Ui,
+        baseline: ui::Vec2,
+        extra_height: f32,
+        body: impl FnOnce(&mut Self, &mut ui::Ui, ui::Pos2) -> R,
+    ) -> R {
+        ui::CentralPanel::default()
+            .frame(ui::Frame::NONE.fill(ui::Color32::BLACK))
+            .show(ui, |ui| {
+                let viewport = ui.available_size();
+                let extent = viewport.max(baseline + ui::vec2(0.0, extra_height));
+                ui::ScrollArea::both()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let (space, _) = ui.allocate_exact_size(extent, ui::Sense::hover());
+                        let offset = ((viewport - baseline).max(ui::Vec2::ZERO) / 2.0).floor();
+                        let origin = space.min + offset;
+                        self.menu_panel.paint_background(ui.painter(), 227, origin);
+                        body(self, ui, origin)
+                    })
+                    .inner
+            })
+            .inner
+    }
+}

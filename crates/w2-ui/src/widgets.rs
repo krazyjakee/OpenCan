@@ -205,40 +205,25 @@ impl IntoImageSource for &TextureHandle {
 pub struct Image {
     texture: TextureId,
     size: Vec2,
-    tint: Color32,
-    sense: Sense,
 }
 impl Image {
     pub fn new(source: impl IntoImageSource) -> Self {
         let (texture, size) = source.image_source();
-        Self {
-            texture,
-            size,
-            tint: Color32::WHITE,
-            sense: Sense::hover(),
-        }
+        Self { texture, size }
     }
     pub fn fit_to_exact_size(mut self, size: Vec2) -> Self {
         self.size = size;
         self
     }
-    pub fn tint(mut self, tint: Color32) -> Self {
-        self.tint = tint;
-        self
-    }
-    pub fn sense(mut self, sense: Sense) -> Self {
-        self.sense = sense;
-        self
-    }
 }
 impl Widget for Image {
     fn ui(self, ui: &mut Ui) -> Response {
-        let (rect, response) = ui.allocate_exact_size(self.size, self.sense);
+        let (rect, response) = ui.allocate_exact_size(self.size, Sense::hover());
         ui.painter().image(
             self.texture,
             rect,
             Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-            self.tint,
+            Color32::WHITE,
         );
         response
             .widget_info(|| WidgetInfo::labeled(WidgetType::Image, response.enabled(), "Image"));

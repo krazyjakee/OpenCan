@@ -138,9 +138,11 @@ pub struct Renderer {
     images: BTreeMap<ImageKey, GpuImage>,
     vertex_buffer: Option<wgpu::Buffer>,
     vertex_capacity: u64,
-    /// Reused per-frame draw list and vertex encoding buffers.
+    /// Reused per-frame draw list, geometry scratch, and upload buffers.
     geometry: Geometry,
     vertex_bytes: Vec<u8>,
+    scratch_points: Vec<Pos2>,
+    upload_bytes: Vec<u8>,
     text_cache: HashMap<TextTileKey, CachedText>,
     text_bytes: usize,
     frame: u64,
@@ -260,6 +262,8 @@ impl Renderer {
             vertex_capacity: 0,
             geometry: Geometry::default(),
             vertex_bytes: Vec::new(),
+            scratch_points: Vec::new(),
+            upload_bytes: Vec::new(),
             text_cache: HashMap::new(),
             text_bytes: 0,
             frame: 0,
@@ -297,7 +301,13 @@ impl Renderer {
             && target.size == size
             && target.indexed.is_none()
         {
-            write_image(queue, &target.texture, [0, 0], image);
+            write_image(
+                queue,
+                &target.texture,
+                [0, 0],
+                image,
+                &mut self.upload_bytes,
+            );
             self.image_work.rgba_upload_bytes = self
                 .image_work
                 .rgba_upload_bytes
@@ -323,7 +333,7 @@ impl Renderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        write_image(queue, &texture, [0, 0], image);
+        write_image(queue, &texture, [0, 0], image, &mut self.upload_bytes);
         self.image_work.rgba_upload_bytes = self
             .image_work
             .rgba_upload_bytes
@@ -415,6 +425,7 @@ impl Renderer {
                 &target.texture,
                 [pos[0] as u32, pos[1] as u32],
                 image,
+                &mut self.upload_bytes,
             );
             if target.options != delta.options {
                 target.bind_group =
@@ -526,12 +537,21 @@ impl Renderer {
             return;
         }
         let mut geometry = std::mem::take(&mut self.geometry);
+        let mut points = std::mem::take(&mut self.scratch_points);
         self.pixels_per_point = screen.pixels_per_point;
         for clipped in jobs {
             if let Some(clip) = scissor(clipped.clip_rect, screen) {
-                self.append_shape(device, queue, &clipped.shape, clip, &mut geometry);
+                self.append_shape(
+                    device,
+                    queue,
+                    &clipped.shape,
+                    clip,
+                    &mut geometry,
+                    &mut points,
+                );
             }
         }
+        self.scratch_points = points;
         let mut bytes = std::mem::take(&mut self.vertex_bytes);
         encode_vertices(&geometry.vertices, screen, &mut bytes);
         if !bytes.is_empty() {
@@ -588,12 +608,13 @@ impl Renderer {
         shape: &Shape,
         clip: [u32; 4],
         geometry: &mut Geometry,
+        points: &mut Vec<Pos2>,
     ) {
         match shape {
             Shape::Noop => {}
             Shape::Vec(children) => {
                 for child in children {
-                    self.append_shape(device, queue, child, clip, geometry);
+                    self.append_shape(device, queue, child, clip, geometry, points);
                 }
             }
             Shape::Mesh(mesh) => append_mesh(
@@ -610,12 +631,8 @@ impl Renderer {
                 if rect.corner_radius == CornerRadius::ZERO {
                     append_rect(rect.rect, rect.fill, clip, geometry);
                 } else {
-                    append_polygon(
-                        &rounded_rect(rect.rect, rect.corner_radius),
-                        rect.fill,
-                        clip,
-                        geometry,
-                    );
+                    fill_rounded_rect(rect.rect, rect.corner_radius, points);
+                    append_polygon(points, rect.fill, clip, geometry);
                 }
                 if rect.stroke.width > 0.0 && rect.stroke.color.a() > 0 {
                     let offset = match rect.stroke_kind {
@@ -624,25 +641,20 @@ impl Renderer {
                         StrokeKind::Outside => rect.stroke.width * 0.5,
                     };
                     let edge = rect.rect.expand(offset);
-                    append_polyline(
-                        &rounded_rect(edge, rect.corner_radius),
-                        true,
-                        rect.stroke,
-                        clip,
-                        geometry,
-                    );
+                    fill_rounded_rect(edge, rect.corner_radius, points);
+                    append_polyline(points, true, rect.stroke, clip, geometry);
                 }
             }
             Shape::Circle(circle) => {
                 let count = ((circle.radius.abs() * 0.75).ceil() as usize).clamp(16, 96);
-                let points: Vec<_> = (0..count)
-                    .map(|index| {
-                        let a = index as f32 * std::f32::consts::TAU / count as f32;
-                        circle.center + vec2(a.cos(), a.sin()) * circle.radius
-                    })
-                    .collect();
-                append_polygon(&points, circle.fill, clip, geometry);
-                append_polyline(&points, true, circle.stroke, clip, geometry);
+                points.clear();
+                points.reserve(count);
+                for index in 0..count {
+                    let a = index as f32 * std::f32::consts::TAU / count as f32;
+                    points.push(circle.center + vec2(a.cos(), a.sin()) * circle.radius);
+                }
+                append_polygon(points, circle.fill, clip, geometry);
+                append_polyline(points, true, circle.stroke, clip, geometry);
             }
             Shape::LineSegment { points, stroke } => {
                 append_polyline(points, false, *stroke, clip, geometry)
@@ -657,16 +669,17 @@ impl Renderer {
                 let origin = drawn_text_origin(text, self.pixels_per_point);
                 for tile in visible_text_tiles(text, self.pixels_per_point, clip) {
                     if let Some((image, _)) = self.text_image(device, queue, text, tile) {
-                        let mut mesh = Mesh::default();
                         // Sampling borders overlap; drawn cores never overlap.
-                        mesh.add_rect_with_uv(
+                        append_rect_with_uv(
                             tile.core
                                 .rect(self.pixels_per_point)
                                 .translate(origin.to_vec2()),
                             tile.uv(),
                             Color32::WHITE,
+                            image,
+                            clip,
+                            geometry,
                         );
-                        append_mesh(&mesh, image, clip, geometry);
                     }
                 }
             }
@@ -778,11 +791,18 @@ fn image_bind_group(
     })
 }
 
-fn write_image(queue: &wgpu::Queue, texture: &wgpu::Texture, origin: [u32; 2], image: &ColorImage) {
+fn write_image(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    origin: [u32; 2],
+    image: &ColorImage,
+    bytes: &mut Vec<u8>,
+) {
     if image.size.contains(&0) {
         return;
     }
-    let mut bytes = Vec::with_capacity(image.pixels.len() * 4);
+    bytes.clear();
+    bytes.reserve(image.pixels.len() * 4);
     for pixel in &image.pixels {
         bytes.extend_from_slice(&pixel.to_array());
     }
@@ -797,7 +817,7 @@ fn write_image(queue: &wgpu::Queue, texture: &wgpu::Texture, origin: [u32; 2], i
             },
             aspect: wgpu::TextureAspect::All,
         },
-        &bytes,
+        bytes,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(image.size[0] as u32 * 4),

@@ -364,24 +364,3 @@ pub struct PreparedHotseat {
     pub acceptance: ValidationAcceptance,
     pub runtime: Box<dyn HotseatRuntime>,
 }
-
-/// Prepare resources and the supported engine profile before freezing navigation.
-/// Failure must retain the current runtime, setup and results; no original EXEs.
-pub trait HotseatFactory {
-    /// An explicitly applied user terrain can return to indexed original data
-    /// after a successful resource selection. Other installed factories retain
-    /// their existing replacement policy.
-    fn uses_retained_landscape(&self) -> bool {
-        false
-    }
-    fn prepare(&mut self, launch: HotseatLaunch<'_>) -> Result<PreparedHotseat, String>;
-    /// Optional off-thread path. Fixture/embedded factories retain their
-    /// synchronous API; the normal desktop enables the real factory worker.
-    fn prepare_background(
-        &mut self,
-        _launch: HotseatLaunch<'_>,
-        _cache: &crate::hotseat_match::MatchPreparationCache,
-    ) -> Option<Result<crate::hotseat_match::PreparationJob, String>> {
-        None
-    }
-}

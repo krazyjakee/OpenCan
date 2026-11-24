@@ -144,10 +144,12 @@ fn between_team_list(
 impl DesktopShell {
     ///435b04/43b46c→422f39 page9/10: original245/246 after Results.
     /// The initial203/205 lobby remains a separate retained page.
-    pub(super) fn between_round_page(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) {
-        let Some(view) = self.lobby_view() else {
-            return;
-        };
+    pub(super) fn between_round_page(
+        &mut self,
+        ui: &mut ui::Ui,
+        origin: ui::Pos2,
+    ) -> Option<LobbySummary> {
+        let view = self.lobby_view()?;
         let layout = Layout::new(&self.menu_panel, if view.host { 245 } else { 246 }, origin);
         layout.apply_font(ui);
         let tabs = if view.host {
@@ -324,13 +326,14 @@ impl DesktopShell {
             self.request_frontend_waveform(event);
         }
         layout.finish(ui);
-        self.multiplayer.lobby_state = Some(LobbySummary {
+        let summary = LobbySummary {
             host: view.host,
             ready: view.ready,
             blocker: view.blocker,
             setup: view.setup,
             starting: view.starting,
-        });
+        };
         self.apply_lobby_input(input);
+        Some(summary)
     }
 }

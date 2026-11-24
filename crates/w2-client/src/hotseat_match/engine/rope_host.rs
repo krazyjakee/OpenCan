@@ -133,11 +133,10 @@ pub(super) fn common_entry(
         ninja_rope::normal_release_constraint(ctx, slot)?;
     }
     if mode == 0x65 {
-        let mask = w2_sim::terrain::MonoMask::new(
-            ctx.resources.terrain.mask().layout(),
-            &ctx.terrain.collision,
-        )
-        .string_err()?;
+        let collision = ctx.families.changes.collision(ctx.resources)?;
+        let mask =
+            w2_sim::terrain::MonoMask::new(ctx.resources.terrain.mask().layout(), &collision)
+                .string_err()?;
         ctx.services
             .enter_match_tool_idle(
                 slot,
@@ -429,12 +428,10 @@ impl RopeFamilies<'_> {
     ) -> Result<R, String> {
         let resources = self.resources;
         let configuration = self.configuration;
-        let terrain = self.changes.stage(resources)?;
         let mut ctx = NormalRopeContext {
             services,
             resources,
             journal,
-            terrain: &terrain,
             configuration,
             controls,
             families: self,
@@ -592,12 +589,12 @@ impl RopeFamilies<'_> {
             .string_err()?;
         self.use_requests.push((slot, words));
         controls.ammo_pending[slot] = true;
-        let terrain = self.changes.stage(self.resources)?;
+        let collision = self.changes.collision(self.resources)?;
         inventory_actions::record_team_firing_sequence(
             services,
             self.turn,
             self.resources,
-            Some(&terrain.collision),
+            Some(&collision),
             slot,
             [words[2] as i32, words[3] as i32],
             crate::hotseat_match::configuration::descriptor_counts_attack(words[7]),
@@ -635,103 +632,25 @@ impl RopeFamilies<'_> {
         slot: usize,
         packet: [u32; 11],
     ) -> Result<(), String> {
-        let index = controls.selected_weapons[slot];
-        let weapon = configuration.weapons[index];
-        journal.flush(services).string_err()?;
-        journal
-            .retain_detached(
-                slot,
-                MovementRequest {
-                    tag: 0x424,
-                    words: [packet[0], packet[1], weapon.id.value()],
-                },
-            )
-            .string_err()?;
-        controls.ammo_pending[slot] = true;
-        let sequence = controls.animal_actor[slot];
-        let terrain = self.changes.stage(self.resources)?;
-        inventory_actions::record_team_firing_sequence(
-            services,
-            self.turn,
-            self.resources,
-            Some(&terrain.collision),
+        homing::dispatch_detached_launch(
             slot,
-            [sequence.uses_258 as i32, sequence.limit_25c],
-            weapon.counts_attack(),
-        )?;
-        self.turn.record_weapon_retirement(
-            weapon.fire_retreat_ms,
-            self.turn.active.map(physical_slot) == Some(slot)
-                && services
-                    .actor(slot)
-                    .string_err()?
-                    .health()
-                    .is_some_and(|h| h.current > 0),
-        );
-        let mask = w2_sim::terrain::MonoMask::new(
-            self.resources.terrain.mask().layout(),
-            &terrain.collision,
-        )
-        .string_err()?;
-        launch_into(
-            configuration,
-            self.resources,
-            services.actors(),
-            self.projectiles,
-            self.sequence,
-            Some(mask),
-            index,
+            [packet[0], packet[1]],
             packet,
-            journal,
-        )?;
-        self.launches.push((index, packet));
-        let resources = self.resources;
-        let journal_cell = RefCell::new(journal);
-        let common = RefCell::new((controls, &mut *self.turn, &mut *self.graves, &journal_cell));
-        let fire = &mut *self.fire;
-        homing::finish_constructors(
-            configuration,
-            resources,
-            services,
-            self.projectiles,
-            self.sequence,
-            self.changes,
-            &mut |services, blast, rows, projectiles| {
-                let mut common = common.borrow_mut();
-                let (controls, turn, graves, journal) = &mut *common;
-                settle_registered_blast(
-                    blast,
-                    services,
-                    resources,
-                    rows,
-                    controls,
-                    turn,
-                    graves,
-                    &mut journal.borrow_mut(),
-                    configuration,
-                    projectiles,
-                )
+            self.launches,
+            homing::ConstructorContext {
+                configuration,
+                resources: self.resources,
+                services,
+                controls,
+                turn: self.turn,
+                projectiles: self.projectiles,
+                sequence: self.sequence,
+                graves: self.graves,
+                changes: self.changes,
+                journal,
+                fire: Some(self.fire),
+                missing_fire_error: "The rope launch constructor lost its fire owner.",
             },
-            &mut |services, projectiles, sequence, changes, terrain, event| {
-                let mut common = common.borrow_mut();
-                let (controls, turn, graves, journal) = &mut *common;
-                fire_host::dispatch(
-                    services,
-                    resources,
-                    configuration,
-                    controls,
-                    turn,
-                    projectiles,
-                    sequence,
-                    graves,
-                    changes,
-                    terrain,
-                    &mut journal.borrow_mut(),
-                    fire,
-                    event,
-                )
-            },
-            &journal_cell,
         )
     }
     ///The existing animal425520 consumer at this SAME rope prefix, before

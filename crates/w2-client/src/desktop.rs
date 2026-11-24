@@ -18,7 +18,7 @@ use w2_platform::{
 use w2_ui as ui;
 
 use crate::bank_catalogue::{BankCatalogue, BankCue, SpeechPreviewPaths};
-use crate::data_detection::{Gate, Outcome};
+use crate::data_detection::Outcome;
 use crate::legacy_inspection::{BlockInspection, LegacyFileKind, LegacyInspection, LegacyMetadata};
 use crate::match_scene::{DEFAULT_WORM_ENTRY, SceneAnchor, WorldScene};
 use crate::preview_preferences::{PreviewPreferences, PreviewPreferencesStore};
@@ -75,7 +75,7 @@ pub struct DesktopShell {
     /// The modern full-window menu.
     menu: Box<menu::MenuUi>,
     /// Remembers the accepted game-data folder for the next launch.
-    data_root_store: Option<data_root_store::DataRootStore>,
+    data_root_store: Option<crate::preview_preferences::settings_file::TextFile>,
     quick_start: quick_start::QuickStart,
     missions: missions::MissionUi,
     team_panel: team_editor::TeamPanel,
@@ -94,7 +94,7 @@ pub struct DesktopShell {
     audio_draft: AudioSettings,
     audio_preferences: Option<AudioSettingsStore>,
     display_preferences: crate::ui_display::Selection,
-    display_store: Option<frontend_ui::DisplayStore>,
+    display_store: Option<crate::preview_preferences::settings_file::TextFile>,
     /// Comfort and accessibility choices (#101) and their store.
     comfort: crate::ui_display::Comfort,
     comfort_store: Option<comfort::ComfortStore>,
@@ -341,18 +341,20 @@ impl DesktopShell {
         desktop.game_input.draft = desktop.game_input.applied.clone();
         desktop.hotseat.background_preparation = true;
         desktop
-            .install_hotseat_factory(Box::new(crate::hotseat_match::NormalHotseatFactory))
+            .install_hotseat_factory()
             .expect("a new desktop has no active match");
         desktop
     }
 
     pub fn new(asset_root: Option<String>) -> Self {
         let explicit = asset_root.is_some();
-        let mut result = Self::with_preferences(asset_root, native_preview_preferences_store());
-        result.configure_user_storage(
-            native_preview_preferences_store()
-                .map(|store| store.map(|store| store.directory().to_path_buf())),
-        );
+        let preferences = native_preview_preferences_store();
+        let user_directory = preferences
+            .as_ref()
+            .map(|store| store.as_ref().map(|store| store.directory().to_path_buf()))
+            .map_err(Clone::clone);
+        let mut result = Self::with_preferences(asset_root, preferences);
+        result.configure_user_storage(user_directory);
         result.request_automatic_audio();
         if !explicit {
             let mut roots = native_data_candidates();
@@ -360,7 +362,7 @@ impl DesktopShell {
             if let Some(saved) = result
                 .data_root_store
                 .as_ref()
-                .and_then(|store| store.load().ok().flatten())
+                .and_then(|store| data_root_store::load(store).ok().flatten())
             {
                 roots.retain(|root| *root != saved);
                 roots.insert(0, saved);
@@ -391,7 +393,7 @@ impl DesktopShell {
                 .map_err(|error| error.to_string())
         }));
         self.configure_original_cd_preferences(directory.clone());
-        self.configure_display_preferences(stores(&directory, frontend_ui::DisplayStore::new));
+        self.configure_display_preferences(stores(&directory, frontend_ui::open_display_store));
         self.configure_comfort(stores(&directory, comfort::ComfortStore::new));
         // The modern menu's own choices (menu size, live background, …).
         self.configure_menu_preferences(directory.clone());
@@ -401,7 +403,7 @@ impl DesktopShell {
         self.data_root_store = directory
             .ok()
             .flatten()
-            .and_then(|directory| data_root_store::DataRootStore::new(directory).ok());
+            .and_then(|directory| data_root_store::open(directory).ok());
     }
 
     fn with_preferences(

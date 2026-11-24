@@ -95,8 +95,6 @@ impl CrateDropHost for Host {
         self.calls.push("finish");
         Ok(())
     }
-}
-impl ForcedCrateHost for Host {
     fn forced_position(&mut self) -> Result<Option<GroundPosition>, Self::Error> {
         self.calls.push("forced_position");
         Ok(self.assisted)

@@ -18,7 +18,6 @@ pub(super) use mode_exit::{ExitRegistry, before_entry};
 pub(super) use bindings::{GirderPlane, ToolRosterOperation};
 pub(super) use control::{aim_tool, begin_tool, normal_actor_control};
 pub(super) use girder::apply_girder;
-pub(super) use normal_world::NormalTerrainToolContext;
 pub(in crate::hotseat_match) use profile::{PreparedTerrainTool, profile};
 pub(in crate::hotseat_match) use resources::{
     PreparedGirderBank, PreparedGirderImage, PreparedToolMasks,

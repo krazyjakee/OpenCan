@@ -166,7 +166,7 @@ impl DesktopShell {
                 .source
                 .clone()
                 .ok_or("No game-data folder is selected.")?;
-            let path = self.menu_music_file(track)?;
+            let path = self.music_track_path(track)?;
             let format = w2_platform::audio::AudioFormat::from_path(path.as_str())
                 .unwrap_or(w2_platform::audio::AudioFormat::Vorbis);
             let stream = source

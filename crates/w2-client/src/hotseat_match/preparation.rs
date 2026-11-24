@@ -164,7 +164,7 @@ impl Drop for PreparationJob {
 }
 
 impl MatchPreparationCache {
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         &self,
         launch: HotseatLaunch<'_>,
         landscape: Option<Arc<[u8]>>,

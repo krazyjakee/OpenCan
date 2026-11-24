@@ -4,7 +4,7 @@ use super::*;
 pub(in crate::hotseat_match::runtime::presentation) fn paint_overlay(
     draw: Draw,
     painter: &ui::Painter,
-    sprites: &mut [Sprite],
+    (sprites, sprite_index): (&mut [Sprite], &std::collections::HashMap<u32, usize>),
     ui: &ui::Ui,
     core: &MatchCore,
     frame: WorldFrameView,
@@ -30,6 +30,7 @@ pub(in crate::hotseat_match::runtime::presentation) fn paint_overlay(
             environment_sprites::paint_admitted(
                 painter,
                 sprites,
+                sprite_index,
                 crate::hotseat_match::runtime::presentation::environment::SceneSprite {
                     origin: frame.origin,
                     scale: frame.scale,
@@ -446,7 +447,7 @@ pub(super) fn paint_label(
 ///normal body/event owner. No age or second animation counter is invented.
 pub(in crate::hotseat_match::runtime::presentation) fn paint_grave(
     painter: &ui::Painter,
-    sprites: &mut [Sprite],
+    (sprites, sprite_index): (&mut [Sprite], &std::collections::HashMap<u32, usize>),
     core: &MatchCore,
     slot: usize,
     words: [i32; 6],
@@ -463,6 +464,7 @@ pub(in crate::hotseat_match::runtime::presentation) fn paint_grave(
     environment_sprites::paint_admitted(
         painter,
         sprites,
+        sprite_index,
         crate::hotseat_match::runtime::presentation::environment::SceneSprite {
             origin: frame.origin,
             scale: frame.scale,

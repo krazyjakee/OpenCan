@@ -282,40 +282,12 @@ pub(super) fn prepare_terrain_indexed(
         .terrain_palette
         .as_ref()
         .ok_or("Normal terrain has no retained source palette.")?;
-    let mut needed = [false; 256];
-    let (blocks, tail) = surface.indexed.as_chunks::<8>();
-    for &[a, b, c, d, e, f, g, h] in blocks {
-        needed[usize::from(a)] = true;
-        needed[usize::from(b)] = true;
-        needed[usize::from(c)] = true;
-        needed[usize::from(d)] = true;
-        needed[usize::from(e)] = true;
-        needed[usize::from(f)] = true;
-        needed[usize::from(g)] = true;
-        needed[usize::from(h)] = true;
-    }
-    for &slot in tail {
-        needed[usize::from(slot)] = true;
-    }
-    let mut slots = [0; 256];
+    let slots = map_live_terrain_slots(&surface.indexed, source, "Terrain", |rgb| {
+        prefix.mapping(3, rgb)
+    })?;
     let mut rgba = Vec::with_capacity(1024);
-    for slot in 0..256 {
-        let [r, g, b] = surface.colors[slot];
+    for (slot, &[r, g, b]) in surface.colors.iter().enumerate() {
         rgba.extend_from_slice(&[r, g, b, if slot == 0 { 0 } else { 255 }]);
-        if slot != 0 && needed[slot] {
-            let rgb = source
-                .slot_rgb(slot as u8)
-                .ok_or_else(|| {
-                    format!("Terrain private slot{slot} has no retained source colour.")
-                })?
-                .map(|word| word as u8);
-            slots[slot] = prefix.mapping(3, &rgb).map_err(|error| {
-                format!("Terrain private slot{slot}, native group3, RGB{rgb:?}: {error}")
-            })?[0];
-            if slots[slot] == 0 {
-                return Err("A live terrain pixel has no registered group3 colour.".into());
-            }
-        }
     }
     let groups = PalettePixels::from_device_indices(&slots, &rgba, 256)?;
     let colours = groups
@@ -405,8 +377,28 @@ fn terrain_groups(core: &MatchCore, rgba: &[u8]) -> Result<Option<PalettePixels>
     //The private colour context also prepares unused tool colours. It is not
     //the native group3 registry. Resolve only the slots this indexed recipient
     //actually references; every nonzero live pixel still needs exact ownership.
+    let slots = map_live_terrain_slots(
+        &surface.indexed,
+        source,
+        "Terrain indexed recipient",
+        |rgb| prefix.mapping(3, rgb),
+    )?;
+    let indices: Vec<_> = surface
+        .indexed
+        .iter()
+        .map(|&index| slots[usize::from(index)])
+        .collect();
+    PalettePixels::from_device_indices(&indices, rgba, 1920 * 696).map(Some)
+}
+
+fn map_live_terrain_slots(
+    indexed: &[u8],
+    source: &w2_formats::palette_registry::PaletteRegistry,
+    label: &str,
+    mut map_group3: impl FnMut(&[u8; 3]) -> Result<Vec<u8>, String>,
+) -> Result<[u8; 256], String> {
     let mut needed = [false; 256];
-    let (blocks, tail) = surface.indexed.as_chunks::<8>();
+    let (blocks, tail) = indexed.as_chunks::<8>();
     for &[a, b, c, d, e, f, g, h] in blocks {
         needed[usize::from(a)] = true;
         needed[usize::from(b)] = true;
@@ -427,42 +419,33 @@ fn terrain_groups(core: &MatchCore, rgba: &[u8]) -> Result<Option<PalettePixels>
         }
         let rgb = source
             .slot_rgb(slot as u8)
-            .ok_or_else(|| {
-                format!(
-                    "Terrain indexed recipient private slot{slot} has no retained source colour."
-                )
-            })?
+            .ok_or_else(|| format!("{label} private slot{slot} has no retained source colour."))?
             .map(|word| word as u8);
-        slots[slot] = prefix.mapping(3, &rgb).map_err(|error| {
-            format!(
-                "Terrain indexed recipient private slot{slot}, native group3, RGB{rgb:?}: {error}"
-            )
+        slots[slot] = map_group3(&rgb).map_err(|error| {
+            format!("{label} private slot{slot}, native group3, RGB{rgb:?}: {error}")
         })?[0];
+        if slots[slot] == 0 {
+            return Err("A live terrain pixel has no registered group3 colour.".into());
+        }
     }
-    let indices = surface
-        .indexed
-        .iter()
-        .map(|&index| {
-            let mapped = slots[usize::from(index)];
-            if index != 0 && mapped == 0 {
-                Err("A live terrain pixel has no registered group3 colour.".to_owned())
-            } else {
-                Ok(mapped)
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    PalettePixels::from_device_indices(&indices, rgba, 1920 * 696).map(Some)
+    Ok(slots)
 }
 
-pub(super) fn font_colours(
-    font: &crate::desktop::match_ui::BitmapFont,
+pub(super) fn font_colours<'a>(
+    font: &'a crate::desktop::match_ui::BitmapFont,
     palette: PaletteTransform,
-) -> Vec<[u8; 3]> {
-    font.colours()
-        .iter()
-        .copied()
-        .map(|rgb| palette.colour(PaletteGroup::One, rgb))
-        .collect()
+) -> std::borrow::Cow<'a, [[u8; 3]]> {
+    if palette.is_identity() {
+        std::borrow::Cow::Borrowed(font.colours())
+    } else {
+        std::borrow::Cow::Owned(
+            font.colours()
+                .iter()
+                .copied()
+                .map(|rgb| palette.colour(PaletteGroup::One, rgb))
+                .collect(),
+        )
+    }
 }
 
 /// Reduce flashing (#101) drops the brightening gain (the nuclear whiteout)

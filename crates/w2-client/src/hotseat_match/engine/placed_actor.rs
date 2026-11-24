@@ -28,16 +28,7 @@ impl NormalPlacedActorContext<'_, '_> {
             .ok_or_else(|| "The selected actor has no checked placed profile.".into())
     }
     pub fn mode(&self) -> Result<u32, String> {
-        Ok(self
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        super::actor_access::actor_mode(self.services, self.slot)
     }
     pub fn counter(&self) -> i32 {
         self.controls.shooting[self.slot].remaining()
@@ -58,25 +49,16 @@ impl NormalPlacedActorContext<'_, '_> {
         clear: bool,
         poses: &[w2_sim::provider_phase::ProviderPhaseEntry],
     ) -> Result<(), String> {
-        self.journal.flush(self.services).string_err()?;
-        //An ordinary65 entry also runs41fd10's table row.
-        let idle = if mode == 0x65 && !clear && poses.is_empty() {
-            let actor = self.services.actor(self.slot).string_err()?;
-            Some(
-                super::idle_pose::entry(actor, &self.controls.surrendered, self.resources)
-                    .string_err()?,
-            )
-        } else {
-            None
-        };
-        let (clear, poses) = match &idle {
-            Some((clear, poses)) => (*clear, poses.as_slice()),
-            None => (clear, poses),
-        };
-        self.services
-            .enter_match_pose(self.slot, mode, clear, poses)
-            .string_err()?;
-        self.journal.flush(self.services).string_err()
+        super::actor_access::enter_actor_pose(
+            self.services,
+            self.resources,
+            self.controls,
+            self.journal,
+            self.slot,
+            mode,
+            clear,
+            poses,
+        )
     }
     pub fn deployment_input(&self) -> Result<DeploymentInput, String> {
         let settings = self.settings()?;
@@ -171,8 +153,6 @@ impl FactoryWorld<'_> {
         slot: usize,
         packet: [u32; 11],
     ) -> Result<(), String> {
-        let index = controls.selected_weapons[slot];
-        let weapon = configuration.weapons[index];
         let entry = services
             .actor(slot)
             .string_err()?
@@ -181,81 +161,25 @@ impl FactoryWorld<'_> {
             .contact
             .landing
             .entry;
-        journal.flush(services).string_err()?;
-        journal
-            .retain_detached(
-                slot,
-                MovementRequest {
-                    tag: 0x424,
-                    words: [entry.word_134, entry.word_138, weapon.id.value()],
-                },
-            )
-            .string_err()?;
-        controls.ammo_pending[slot] = true;
-        let sequence = controls.animal_actor[slot];
-        let terrain = self.changes.stage(self.resources)?;
-        inventory_actions::record_team_firing_sequence(
-            services,
-            self.turn,
-            self.resources,
-            Some(&terrain.collision),
+        homing::dispatch_detached_launch(
             slot,
-            [sequence.uses_258 as i32, sequence.limit_25c],
-            weapon.counts_attack(),
-        )?;
-        self.turn.record_weapon_retirement(
-            weapon.fire_retreat_ms,
-            self.turn.active.map(physical_slot) == Some(slot)
-                && services
-                    .actor(slot)
-                    .string_err()?
-                    .health()
-                    .is_some_and(|health| health.current > 0),
-        );
-        let mask = w2_sim::terrain::MonoMask::new(
-            self.resources.terrain.mask().layout(),
-            &terrain.collision,
-        )
-        .string_err()?;
-        launch_into(
-            configuration,
-            self.resources,
-            services.actors(),
-            self.projectiles,
-            self.sequence,
-            Some(mask),
-            index,
+            [entry.word_134, entry.word_138],
             packet,
-            journal,
-        )?;
-        self.launches.push((index, packet));
-        let journal = std::cell::RefCell::new(journal);
-        let resources = self.resources;
-        let turn = &mut *self.turn;
-        let graves = &mut *self.graves;
-        homing::finish_constructors(
-            configuration,
-            resources,
-            services,
-            self.projectiles,
-            self.sequence,
-            self.changes,
-            &mut |services, blast, rows, projectiles| {
-                settle_registered_blast(
-                    blast,
-                    services,
-                    resources,
-                    rows,
-                    controls,
-                    turn,
-                    graves,
-                    &mut journal.borrow_mut(),
-                    configuration,
-                    projectiles,
-                )
+            self.launches,
+            homing::ConstructorContext {
+                configuration,
+                resources: self.resources,
+                services,
+                controls,
+                turn: self.turn,
+                projectiles: self.projectiles,
+                sequence: self.sequence,
+                graves: self.graves,
+                changes: self.changes,
+                journal,
+                fire: None,
+                missing_fire_error: "A placed explosive cannot emit a Petrol root.",
             },
-            &mut |_, _, _, _, _, _| Err("A placed explosive cannot emit a Petrol root.".into()),
-            &journal,
         )
     }
 }
@@ -266,34 +190,7 @@ fn finish(
     journal: &mut request_journal::MatchRequestJournal,
     slot: usize,
 ) -> Result<(), String> {
-    let old = controls.animal_actor[slot].selected_168;
-    if old == 0 && !controls.ammo_pending[slot] {
-        return Ok(());
-    }
-    journal.flush(services).string_err()?;
-    let entry = services
-        .actor(slot)
-        .string_err()?
-        .words()
-        .body
-        .contact
-        .landing
-        .entry;
-    controls.animal_actor[slot].selected_168 = 0;
-    controls.animal_actor[slot].uses_258 = 0;
-    controls.animal_actor[slot].limit_25c = 0;
-    services.set_match_herd_total(slot, 0).string_err()?;
-    controls.finish_ammunition(slot);
-    controls.shooting[slot].interrupt();
-    journal
-        .retain_detached(
-            slot,
-            MovementRequest {
-                tag: 0x425,
-                words: [entry.word_134, entry.word_138, old],
-            },
-        )
-        .string_err()
+    super::actor_access::finish_actor_action(services, controls, journal, slot, true)
 }
 ///Common synchronous actor-word/command/factory receivers. The child owns
 ///the complete class2/drop algorithm and packet; ROOT only binds its existing

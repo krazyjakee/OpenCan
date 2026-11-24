@@ -212,7 +212,6 @@ pub struct DragValue<'a, T> {
     value: &'a mut T,
     range: Option<RangeInclusive<T>>,
     clamp: bool,
-    speed: f64,
     prefix: String,
     hexadecimal: Option<(usize, bool, bool)>,
 }
@@ -222,7 +221,6 @@ impl<'a, T: Numeric> DragValue<'a, T> {
             value,
             range: None,
             clamp: true,
-            speed: 1.0,
             prefix: String::new(),
             hexadecimal: None,
         }
@@ -235,15 +233,8 @@ impl<'a, T: Numeric> DragValue<'a, T> {
         self.clamp = clamp;
         self
     }
-    pub fn speed(mut self, speed: impl Into<f64>) -> Self {
-        self.speed = speed.into();
-        self
-    }
     pub fn prefix(mut self, prefix: impl ToString) -> Self {
         self.prefix = prefix.to_string();
-        self
-    }
-    pub fn suffix(self, _: impl ToString) -> Self {
         self
     }
     pub fn hexadecimal(mut self, digits: usize, twos_complement: bool, upper: bool) -> Self {
@@ -266,16 +257,16 @@ impl<T: Numeric> Widget for DragValue<'_, T> {
         let mut value = old.to_f64();
         let mut edited = false;
         if enabled {
-            edited = consume_numeric_actions(ui, id, self.speed, &mut value);
+            edited = consume_numeric_actions(ui, id, 1.0, &mut value);
         }
         if focused && enabled {
             ui.input_mut(|i| {
                 if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                    value += self.speed;
+                    value += 1.0;
                     edited = true;
                 }
                 if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                    value -= self.speed;
+                    value -= 1.0;
                     edited = true;
                 }
             });
@@ -311,7 +302,7 @@ impl<T: Numeric> Widget for DragValue<'_, T> {
             }
         }
         if response.enabled() && response.dragged() && !response.drag_started() {
-            value += f64::from(response.drag_delta().x) * self.speed;
+            value += f64::from(response.drag_delta().x);
             edited = true;
         }
         let range = self
@@ -340,7 +331,7 @@ impl<T: Numeric> Widget for DragValue<'_, T> {
             n.add_action(accesskit::Action::Increment);
             n.add_action(accesskit::Action::Decrement);
             n.add_action(accesskit::Action::SetValue);
-            n.set_numeric_value_step(self.speed);
+            n.set_numeric_value_step(1.0);
             if let Some((minimum, maximum)) = range {
                 n.set_min_numeric_value(minimum);
                 n.set_max_numeric_value(maximum);

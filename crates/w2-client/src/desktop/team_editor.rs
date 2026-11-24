@@ -88,6 +88,10 @@ impl TeamPanel {
             .filter(|cpu| *cpu != 0)
             .unwrap_or(50);
     }
+    fn select_first(&mut self) {
+        let first = self.editor.library().teams().first().map(|team| team.id());
+        self.select(first);
+    }
     fn commit_fields(&mut self) -> Result<(), String> {
         if let (Some(id), Some(fields)) = (self.selected, &self.fields) {
             self.editor.edit(id, fields)?;
@@ -188,14 +192,7 @@ impl DesktopShell {
         self.team_panel.frontend_reload = false;
         self.team_panel.frontend_restore_file = None;
         self.restore_team_slots();
-        let first = self
-            .team_panel
-            .editor
-            .library()
-            .teams()
-            .first()
-            .map(|team| team.id());
-        self.team_panel.select(first);
+        self.team_panel.select_first();
     }
 
     pub(super) fn restore_team_slots(&mut self) {

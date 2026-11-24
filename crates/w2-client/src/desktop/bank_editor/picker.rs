@@ -71,22 +71,12 @@ impl DesktopShell {
             .bank_choices()
             .into_iter()
             .collect();
-        if let Some(source) = &self.source {
-            for info in source.files() {
-                let parts: Vec<_> = info.path.split('/').collect();
-                if parts.len() >= 4
-                    && parts[0].eq_ignore_ascii_case("Data")
-                    && parts[1].eq_ignore_ascii_case("Wav")
-                    && parts[2].eq_ignore_ascii_case("Speech")
-                    && info.path.to_ascii_lowercase().ends_with(".wav")
-                {
-                    if parts.len() == 4 {
-                        names.insert("Default".to_owned());
-                    } else if parts.len() == 5 && validate_bank_name(parts[3]).is_ok() {
-                        names.insert(parts[3].to_owned());
-                    }
-                }
-            }
+        for folder in supplied_speech_bank_folders(self.source.as_deref()) {
+            names.insert(if folder.is_empty() {
+                "Default".to_owned()
+            } else {
+                folder
+            });
         }
         names.into_iter().collect()
     }

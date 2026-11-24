@@ -161,27 +161,13 @@ fn sample_segment(
     }
     let mut numerator = [0_i32; 2];
     let mut position = origin;
-    const OFFSETS: [[i32; 2]; 9] = [
-        [-4, -4],
-        [0, -4],
-        [4, -4],
-        [-4, 0],
-        [0, 0],
-        [-4, 0],
-        [-4, 4],
-        [0, 4],
-        [4, 4],
-    ];
     for _ in 0..=count {
         position = [
             origin[0].wrapping_add(numerator[0] / count),
             origin[1].wrapping_add(numerator[1] / count),
         ];
-        let [x, y] = position.map(|word| word >> 16);
-        if OFFSETS
-            .iter()
-            .any(|&[dx, dy]| occupied(x.wrapping_add(dx), y.wrapping_add(dy)))
-        {
+        let pixels = position.map(|word| word >> 16);
+        if super::terrain::footprint_occupied(pixels, occupied) {
             return Some((position, true));
         }
         numerator[0] = numerator[0].wrapping_add(delta[0]);

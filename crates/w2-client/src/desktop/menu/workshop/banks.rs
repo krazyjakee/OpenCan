@@ -73,7 +73,6 @@ impl DesktopShell {
                 .unwrap_or_else(|| "My voices".to_owned());
             self.menu.workshop.banks.name_for = Some(current.clone());
         }
-        // A finished save.
         if let Some(name) = self.menu.workshop.banks.saving.clone()
             && !status.busy
             && !self.modern_bank_saving()
@@ -135,12 +134,11 @@ impl DesktopShell {
             }
             anchor = Some(select);
 
-            // Cue list.
             let list = Rect::from_min_size(body.min, vec2(14.0 * rem, body.height()));
             let row = 2.0 * rem;
             let mut scroll = self.menu.workshop.banks.list;
             let offset = scroll.begin(kit, list);
-            controls::clipped(kit, list, |kit| {
+            kit.clipped(list, |kit| {
                 for (position, cue) in status.cues.iter().enumerate() {
                     let rect = Rect::from_min_size(
                         pos2(list.left(), list.top() + position as f32 * row - offset),
@@ -180,7 +178,6 @@ impl DesktopShell {
                 );
             }
 
-            // The selected cue.
             let detail = Rect::from_min_max(pos2(list.right() + 0.6 * rem, body.top()), body.max);
             let painter = kit.painter();
             let mut y = detail.top();
@@ -264,24 +261,8 @@ impl DesktopShell {
                 action = Some(BankAction::Restore);
             }
 
-            // Status line.
-            let message = if busy && status.message.is_empty() {
-                "Working…".to_owned()
-            } else {
-                status.message.clone()
-            };
-            let painter = kit.painter();
-            let galley = painter.layout(
-                message,
-                theme::body(0.75 * rem),
-                theme::INK_SOFT,
-                status_rect.width(),
-            );
-            painter
-                .with_clip_rect(status_rect)
-                .galley(status_rect.min, galley, theme::INK_SOFT);
+            controls::status_line(kit, status_rect, &status.message, busy);
 
-            // Footer: Delete bank · Save as [name] · Save bank · Close.
             let button = |x: f32, width: f32| {
                 Rect::from_min_size(pos2(x, footer.top()), vec2(width, footer.height()))
             };
@@ -348,7 +329,6 @@ impl DesktopShell {
             }
         });
 
-        // Layers above the editor.
         if self.menu.workshop.banks.picker.is_some()
             && let Some(anchor) = anchor
         {
@@ -408,34 +388,29 @@ impl DesktopShell {
                 }
             }
         } else if let Some(ask) = &self.menu.workshop.banks.ask {
-            let (title, message, buttons, cancel): (&str, String, &[(&str, ButtonStyle)], usize) =
-                match ask {
-                    Ask::Leave => (
+            let answer = match ask {
+                Ask::Leave => chrome::scoped(kit, |kit| {
+                    controls::confirm(
+                        kit,
+                        id.with("ask"),
                         "Unsaved changes",
-                        "Save this bank before closing, discard the changes, or keep editing."
-                            .to_owned(),
+                        "Save this bank before closing, discard the changes, or keep editing.",
                         &[
                             ("Save", ButtonStyle::Primary),
                             ("Discard", ButtonStyle::Ghost),
                             ("Keep editing", ButtonStyle::Ghost),
                         ],
                         2,
-                    ),
-                    Ask::Delete(name) => (
-                        "Delete bank?",
-                        format!(
-                            "Delete the saved bank {name}? The game's own banks are not affected."
-                        ),
-                        &[
-                            ("Delete", ButtonStyle::Primary),
-                            ("Keep it", ButtonStyle::Ghost),
-                        ],
-                        1,
-                    ),
-                };
-            let answer = chrome::scoped(kit, |kit| {
-                controls::confirm(kit, id.with("ask"), title, &message, buttons, cancel)
-            });
+                    )
+                }),
+                Ask::Delete(name) => {
+                    let name = name.clone();
+                    chrome::scoped(kit, |kit| {
+                        controls::confirm_delete(kit, id.with("ask"), "bank", "banks", &name)
+                    })
+                    .map(|yes| usize::from(!yes))
+                }
+            };
             if let Some(answer) = answer {
                 match (self.menu.workshop.banks.ask.take(), answer) {
                     (Some(Ask::Leave), 0) => {

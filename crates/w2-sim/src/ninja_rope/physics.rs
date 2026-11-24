@@ -20,22 +20,7 @@ pub fn attached_base_velocity(velocity: MotionVelocity, coefficient_c4: i32) -> 
     )
 }
 
-///Actual418ef0 virtual30 over the SAME actor. Its base414630 is a distinct
-///delegate from free-body virtual2c, and cannot be replaced by edge reflection.
-pub trait RopeAttachedContactHost {
-    type Error;
-    type Contact: Copy;
-    fn base_contact_414630(&mut self, hit: Self::Contact) -> Result<(), Self::Error>;
-    fn current_velocity(&mut self) -> Result<MotionVelocity, Self::Error>;
-    fn word_2ac(&self) -> Result<u32, Self::Error>;
-    fn clear_2ac(&mut self) -> Result<(), Self::Error>;
-    fn impulse_114(&mut self, velocity: MotionVelocity) -> Result<(), Self::Error>;
-}
-
-pub fn attached_contact<H: RopeAttachedContactHost>(
-    host: &mut H,
-    hit: H::Contact,
-) -> Result<(), H::Error> {
+pub fn attached_contact<W: RopeSweepWorld>(host: &mut W, hit: W::Contact) -> Result<(), W::Error> {
     host.base_contact_414630(hit)?;
     let velocity = host.current_velocity()?;
     if host.word_2ac()? != 0
@@ -62,6 +47,13 @@ pub trait RopeSweepWorld: ConstraintWorld {
     ) -> Result<Option<Self::Contact>, Self::Error>;
     /// A successful sweep writes CC/D0 directly; it does not invoke FC or wake.
     fn swept_position(&mut self, position: GroundPosition) -> Result<(), Self::Error>;
+    /// Actual418ef0 virtual30 over the SAME actor. Its base414630 is a distinct
+    /// delegate from free-body virtual2c, and cannot be replaced by edge reflection.
+    fn base_contact_414630(&mut self, hit: Self::Contact) -> Result<(), Self::Error>;
+    fn current_velocity(&mut self) -> Result<MotionVelocity, Self::Error>;
+    fn word_2ac(&self) -> Result<u32, Self::Error>;
+    fn clear_2ac(&mut self) -> Result<(), Self::Error>;
+    fn impulse_114(&mut self, velocity: MotionVelocity) -> Result<(), Self::Error>;
 }
 
 #[derive(Clone, Copy)]

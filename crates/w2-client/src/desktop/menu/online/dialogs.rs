@@ -56,8 +56,12 @@ impl DesktopShell {
         } else {
             self.menu.online.name_draft = None;
             match self.menu.online.modal {
-                Some((Modal::HostGame, opened)) => self.online_host_game(kit, screen, opened),
-                Some((Modal::CreateRoom, opened)) => self.online_create_room(kit, screen, opened),
+                Some((Modal::HostGame, opened)) => {
+                    self.online_create_dialog(kit, screen, opened, false);
+                }
+                Some((Modal::CreateRoom, opened)) => {
+                    self.online_create_dialog(kit, screen, opened, true);
+                }
                 Some((Modal::RoomChat, opened)) => self.online_room_chat(kit, screen, opened),
                 Some((Modal::Servers, opened)) => self.online_servers(kit, screen, opened),
                 Some((Modal::Leave, _)) | None => {}
@@ -196,19 +200,21 @@ impl DesktopShell {
         }
     }
 
-    /// Host game: an optional name and password, both changeable later in
-    /// the lobby (then Apply), and on the Internet tab whether the game is
-    /// left out of the public list.
-    fn online_host_game(&mut self, kit: &mut Kit, screen: Rect, opened: f64) {
+    /// Host game or Create room: name, optional password, and (for Internet
+    /// games) whether the game is left out of the public list.
+    fn online_create_dialog(&mut self, kit: &mut Kit, screen: Rect, opened: f64, room: bool) {
         let rem = kit.rem;
-        let lan = self.mp_lan_tab();
-        let title = if lan {
-            "Host on your network"
+        let lan = !room && self.mp_lan_tab();
+        let default_name = (!room).then(|| self.mp_default_game_name());
+        let (height, title, art) = if room {
+            (26.0, "Create room", Some("s438"))
+        } else if lan {
+            (28.0, "Host on your network", None)
         } else {
-            "Host game"
+            (28.0, "Host game", None)
         };
-        let inner = kit.modal_box(screen, vec2(34.0 * rem, 28.0 * rem), title, None, opened);
-        caption(kit, inner.min, "Game name");
+        let inner = kit.modal_box(screen, vec2(34.0 * rem, height * rem), title, art, opened);
+        caption(kit, inner.min, if room { "Room name" } else { "Game name" });
         let name = Rect::from_min_size(
             inner.min + vec2(0.0, 1.5 * rem),
             vec2(inner.width(), 2.8 * rem),
@@ -226,33 +232,62 @@ impl DesktopShell {
             pos2(inner.left(), password.bottom() + 1.2 * rem),
             vec2(inner.width(), 2.8 * rem),
         );
-        let default_name = self.mp_default_game_name();
-        let (cancel, host) = dialog_buttons(inner, rem, (8.0 * rem, 8.0 * rem));
+        let (cancel, submit) = dialog_buttons(inner, rem, (8.0 * rem, 8.0 * rem));
+        let status_top = if room {
+            password.bottom() + 1.0 * rem
+        } else {
+            unlisted.bottom() + 0.8 * rem
+        };
         let status = Rect::from_min_max(
-            pos2(inner.left(), unlisted.bottom() + 0.8 * rem),
-            pos2(inner.right(), host.top() - 0.6 * rem),
+            pos2(inner.left(), status_top),
+            pos2(inner.right(), submit.top() - 0.6 * rem),
         );
         let waiting = self.menu.online.hosting && self.mp_registering();
-        let (entered, cancel, host) = scoped(kit, |kit| {
+        let (entered, cancel, submit) = scoped(kit, |kit| {
+            let (name_id, name_text, name_hint, name_limit) = if room {
+                ("online-room-name", Text::RoomName, "Your room's name", 48)
+            } else {
+                (
+                    "online-game-name",
+                    Text::NewGameName,
+                    default_name.as_deref().unwrap_or(""),
+                    crate::network_discovery::MAX_LISTED_NAME,
+                )
+            };
             self.online_field(
                 kit,
-                Id::new("online-game-name"),
+                Id::new(name_id),
                 name,
-                Text::NewGameName,
-                &default_name,
-                crate::network_discovery::MAX_LISTED_NAME,
+                name_text,
+                name_hint,
+                name_limit,
                 false,
             );
+            let (pass_id, pass_text, pass_hint, pass_limit) = if room {
+                (
+                    "online-room-new-password",
+                    Text::RoomPassword,
+                    "Leave empty for an open room",
+                    64,
+                )
+            } else {
+                (
+                    "online-game-new-password",
+                    Text::NewGamePassword,
+                    "Leave empty for an open game",
+                    w2_net::lobby::MAX_NAME_BYTES,
+                )
+            };
             let (entered, _) = self.online_field(
                 kit,
-                Id::new("online-game-new-password"),
+                Id::new(pass_id),
                 password,
-                Text::NewGamePassword,
-                "Leave empty for an open game",
-                w2_net::lobby::MAX_NAME_BYTES,
+                pass_text,
+                pass_hint,
+                pass_limit,
                 false,
             );
-            if !lan {
+            if !room && !lan {
                 kit.toggle(
                     Id::new("online-game-unlisted"),
                     unlisted,
@@ -262,20 +297,34 @@ impl DesktopShell {
                 );
             }
             let cancel = kit.button(
-                Id::new("online-game-cancel"),
+                Id::new(if room {
+                    "online-room-cancel"
+                } else {
+                    "online-game-cancel"
+                }),
                 cancel,
                 "Cancel",
                 ButtonStyle::Ghost,
                 true,
             );
-            let host = kit.button(
-                Id::new("online-game-host"),
-                host,
-                if waiting { "Waiting…" } else { "Host" },
+            let submit = kit.button(
+                Id::new(if room {
+                    "online-room-create"
+                } else {
+                    "online-game-host"
+                }),
+                submit,
+                if waiting {
+                    "Waiting…"
+                } else if room {
+                    "Create"
+                } else {
+                    "Host"
+                },
                 ButtonStyle::Primary,
                 !self.mp_busy(),
             );
-            (entered, cancel, host)
+            (entered, cancel, submit)
         });
         if waiting {
             kit.ui.ctx().request_repaint();
@@ -283,22 +332,28 @@ impl DesktopShell {
         } else if let Some(error) = &self.menu.online.host_error {
             status_line(kit, status, error, theme::CRIMSON);
         }
-        if !waiting {
+        if !room && !waiting {
             refused(
                 kit,
-                &host,
+                &submit,
                 "Just a moment",
                 "The lobby service is answering",
             );
         }
         let back = self.online_take_back(kit);
         let mut tried = false;
-        if host.activated || (entered && !self.mp_busy()) {
-            let name = self.menu.online.new_game_name.clone();
-            let password = self.menu.online.new_game_password.clone();
-            let unlisted = !lan && self.menu.online.new_game_unlisted;
+        if submit.activated || (entered && !self.mp_busy()) {
             self.menu.online.host_error = None;
-            self.mp_host(unlisted, &name, &password);
+            if room {
+                let name = self.menu.online.room_name.clone();
+                let password = self.menu.online.room_password.clone();
+                self.mp_create_room(&name, &password);
+            } else {
+                let name = self.menu.online.new_game_name.clone();
+                let password = self.menu.online.new_game_password.clone();
+                let unlisted = !lan && self.menu.online.new_game_unlisted;
+                self.mp_host(unlisted, &name, &password);
+            }
             self.menu.online.hosting = self.mp_registering();
             tried = !self.menu.online.hosting;
         } else if cancel.activated || back {
@@ -314,10 +369,22 @@ impl DesktopShell {
             tried = true;
         }
         if tried {
-            if self.mp_phase() == MpPhase::Menu {
-                self.online_host_failed(kit, "Game not created");
+            let ok = if room {
+                self.mp_room().is_some()
             } else {
+                self.mp_phase() != MpPhase::Menu
+            };
+            if ok {
                 self.online_hosted();
+            } else {
+                self.online_host_failed(
+                    kit,
+                    if room {
+                        "Room not created"
+                    } else {
+                        "Game not created"
+                    },
+                );
             }
         }
     }
@@ -346,104 +413,6 @@ impl DesktopShell {
                 state.scroll = 0;
             }
             other => state.modal = other,
-        }
-    }
-
-    fn online_create_room(&mut self, kit: &mut Kit, screen: Rect, opened: f64) {
-        let rem = kit.rem;
-        let inner = kit.modal_box(
-            screen,
-            vec2(34.0 * rem, 26.0 * rem),
-            "Create room",
-            Some("s438"),
-            opened,
-        );
-        caption(kit, inner.min, "Room name");
-        let name = Rect::from_min_size(
-            inner.min + vec2(0.0, 1.5 * rem),
-            vec2(inner.width(), 2.8 * rem),
-        );
-        caption(
-            kit,
-            pos2(inner.left(), name.bottom() + 0.8 * rem),
-            "Password (optional)",
-        );
-        let password = Rect::from_min_size(
-            pos2(inner.left(), name.bottom() + 2.3 * rem),
-            vec2(inner.width(), 2.8 * rem),
-        );
-        let (cancel, create) = dialog_buttons(inner, rem, (8.0 * rem, 8.0 * rem));
-        let status = Rect::from_min_max(
-            pos2(inner.left(), password.bottom() + 1.0 * rem),
-            pos2(inner.right(), create.top() - 0.6 * rem),
-        );
-        let waiting = self.menu.online.hosting && self.mp_registering();
-        let (entered, cancel, create) = scoped(kit, |kit| {
-            self.online_field(
-                kit,
-                Id::new("online-room-name"),
-                name,
-                Text::RoomName,
-                "Your room's name",
-                48,
-                false,
-            );
-            let (entered, _) = self.online_field(
-                kit,
-                Id::new("online-room-new-password"),
-                password,
-                Text::RoomPassword,
-                "Leave empty for an open room",
-                64,
-                false,
-            );
-            let cancel = kit.button(
-                Id::new("online-room-cancel"),
-                cancel,
-                "Cancel",
-                ButtonStyle::Ghost,
-                true,
-            );
-            let create = kit.button(
-                Id::new("online-room-create"),
-                create,
-                if waiting { "Waiting…" } else { "Create" },
-                ButtonStyle::Primary,
-                !self.mp_busy(),
-            );
-            (entered, cancel, create)
-        });
-        if waiting {
-            kit.ui.ctx().request_repaint();
-            status_line(kit, status, "Contacting the relay server…", theme::INK_SOFT);
-        } else if let Some(error) = &self.menu.online.host_error {
-            status_line(kit, status, error, theme::CRIMSON);
-        }
-        let back = self.online_take_back(kit);
-        let mut tried = false;
-        if create.activated || (entered && !self.mp_busy()) {
-            let name = self.menu.online.room_name.clone();
-            let password = self.menu.online.room_password.clone();
-            self.menu.online.host_error = None;
-            self.mp_create_room(&name, &password);
-            self.menu.online.hosting = self.mp_registering();
-            tried = !self.menu.online.hosting;
-        } else if cancel.activated || back {
-            if waiting {
-                self.mp_cancel_registering();
-            }
-            self.menu.online.hosting = false;
-            self.online_close(kit);
-        } else if self.menu.online.hosting && !self.mp_registering() {
-            self.menu.online.hosting = false;
-            tried = true;
-        }
-        if tried {
-            if self.mp_room().is_some() {
-                self.online_hosted();
-            } else {
-                self.online_host_failed(kit, "Room not created");
-            }
         }
     }
 
@@ -556,7 +525,6 @@ impl DesktopShell {
             );
             (step, entered, send, close)
         });
-        // Players, with their flags.
         let mut y = players.top() + 1.8 * rem;
         for member in &room.members {
             if y + 1.6 * rem > players.bottom() {
@@ -627,7 +595,6 @@ impl DesktopShell {
         );
         let field_height = 2.6 * rem;
         let (lobby, relay) = self.mp_servers();
-        // Left: the Internet lobby service and relay.
         kit.kicker(left.min, "Internet", theme::CRIMSON_DEEP);
         let mut y = left.top() + 1.6 * rem;
         let mut fields = Vec::new();
@@ -664,7 +631,6 @@ impl DesktopShell {
             pos2(left.left() + half + 0.8 * rem, y),
             vec2(half, 2.6 * rem),
         );
-        // Right: the local network and shared replays.
         kit.kicker(right.min, "Local network", theme::CRIMSON_DEEP);
         let mut y = right.top() + 1.6 * rem;
         for (field, label, hint, limit) in [
@@ -700,7 +666,6 @@ impl DesktopShell {
             pos2(replay.right() + 0.6 * rem, replay.top()),
             pos2(right.right(), replay.bottom()),
         );
-        // The latest result, above Close.
         let message = self.mp_message().to_owned();
         if !message.is_empty() {
             let size = theme::fit_size(

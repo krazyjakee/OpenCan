@@ -1,7 +1,10 @@
 //! Borrowed normal MatchCore firearm adapter. Every ray uses the existing
 //! staged movement/health/RNG and the terrain written by preceding rays.
 
-use super::{MatchBlast, MatchControls, PreparedMatchResources, TurnState, direct_contact, homing};
+use super::{
+    MatchBlast, MatchControls, PreparedMatchResources, TurnState, direct_contact,
+    terrain_changes::LazyStagedTerrain,
+};
 use crate::StringErr;
 use w2_sim::firearms::{
     FirearmCandidate, FirearmControl, FirearmImpact, FirearmMiss, FirearmPhase, FirearmProfile,
@@ -19,7 +22,7 @@ pub(super) struct World<'a, 'session> {
     pub effects: super::fire_host::CommonEffects<'a>,
     pub controls: &'a mut MatchControls,
     pub turn: &'a mut TurnState,
-    pub terrain: homing::StagedTerrain,
+    pub terrain: LazyStagedTerrain,
     pub journal: &'a mut super::request_journal::MatchRequestJournal,
     pub blasts: &'a mut super::terrain_changes::TerrainChanges,
     ///The same live registry used by placed physics/events and blast chains.
@@ -71,7 +74,7 @@ impl FirearmWorld for World<'_, '_> {
     fn terrain_solid(&mut self, x: i32, y: i32) -> Result<bool, String> {
         let mask = w2_sim::terrain::MonoMask::new(
             self.resources.terrain.mask().layout(),
-            &self.terrain.collision,
+            self.terrain.collision(self.resources),
         )
         .string_err()?;
         Ok(mask.get(x, y) != 0)
@@ -122,7 +125,7 @@ impl FirearmWorld for World<'_, '_> {
                     hit,
                     self.services,
                     self.resources,
-                    &self.terrain.collision,
+                    self.terrain.collision(self.resources),
                     self.controls,
                     self.turn,
                     Some(super::terrain_tools::ExitRegistry {
@@ -210,7 +213,7 @@ impl World<'_, '_> {
                         world.services,
                         world.turn,
                         world.resources,
-                        Some(&world.terrain.collision),
+                        Some(world.terrain.collision(world.resources)),
                         slot,
                         [action.actions_used, profile.actions],
                         crate::hotseat_match::configuration::descriptor_counts_attack(

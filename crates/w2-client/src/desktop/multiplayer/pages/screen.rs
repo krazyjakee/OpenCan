@@ -17,9 +17,7 @@ const MENU_TABS: [(MenuPage, &str, f32, f32); 4] = [
 ];
 
 /// A rectangle on the 636x431 canvas.
-pub(super) fn at(origin: ui::Pos2, x: f32, y: f32, w: f32, h: f32) -> ui::Rect {
-    ui::Rect::from_min_size(origin + ui::vec2(x, y), ui::vec2(w, h))
-}
+pub(super) use crate::desktop::frontend_ui::controls::rect as at;
 
 const HINTS_ALLOWED: &str = "multiplayer-hints-allowed";
 
@@ -153,26 +151,24 @@ impl DesktopShell {
                 "Leave this game and return to the multiplayer menu."
             },
         );
-        match &self.multiplayer.phase {
-            Phase::Menu => match self.multiplayer.page {
-                MenuPage::Internet => self.internet_tab(ui, origin),
-                MenuPage::Rooms => self.rooms_tab(ui, origin),
-                MenuPage::Lan => self.lan_tab(ui, origin),
-                MenuPage::Options => self.options_tab(ui, origin),
-            },
+        let summary = match &self.multiplayer.phase {
+            Phase::Menu => {
+                match self.multiplayer.page {
+                    MenuPage::Internet => self.internet_tab(ui, origin),
+                    MenuPage::Rooms => self.rooms_tab(ui, origin),
+                    MenuPage::Lan => self.lan_tab(ui, origin),
+                    MenuPage::Options => self.options_tab(ui, origin),
+                }
+                None
+            }
             // The running match owns its own view.
-            Phase::Match { .. } if self.multiplayer.between_round.is_none() => {}
+            Phase::Match { .. } if self.multiplayer.between_round.is_none() => None,
             _ if self.multiplayer.between_round.is_some() => {
-                self.between_round_page(ui, origin + ui::vec2(0.0, 26.0));
+                self.between_round_page(ui, origin + ui::vec2(0.0, 26.0))
             }
             _ => self.lobby_page(ui, origin),
-        }
-        let in_match = self.multiplayer.in_match() && self.multiplayer.between_round.is_none();
-        let note = if menu || in_match {
-            None
-        } else {
-            self.lobby_actions(ui, origin)
         };
+        let note = summary.and_then(|summary| self.lobby_actions(ui, origin, summary));
         self.password_dialog(ui, origin);
         let message = match note {
             Some(note) if self.multiplayer.message.is_empty() => note,

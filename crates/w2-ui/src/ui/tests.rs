@@ -235,3 +235,64 @@ fn wrapped_control_rows_move_whole_buttons_and_keep_ids_on_resize() {
     );
     assert_eq!(buttons[0].rect.min.y, buttons[1].rect.min.y);
 }
+
+#[test]
+fn scroll_to_me_does_not_reuse_stale_scroll_ancestors_after_leaving_scroll_area() {
+    let context = Context::default();
+    let shared_id = Id::new("relocated-widget");
+    let viewport = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 80.0));
+
+    context.run_ui(
+        RawInput {
+            screen_rect: Some(viewport),
+            ..RawInput::default()
+        },
+        |ui| {
+            ScrollArea::vertical()
+                .id_salt("relocated-scroll-area")
+                .max_height(80.0)
+                .show(ui, |ui| {
+                    let response = ui.interact(
+                        Rect::from_min_size(pos2(0.0, 200.0), vec2(40.0, 20.0)),
+                        shared_id,
+                        Sense::click(),
+                    );
+                    response.scroll_to_me(None);
+                });
+        },
+    );
+    let actual_scroll_id = context
+        .scroll_ancestors(shared_id)
+        .expect("inside scroll area on frame 1")[0]
+        .id;
+    assert!(
+        context
+            .data(|data| data.get_temp::<ScrollRequest>(actual_scroll_id.with("scroll-request")))
+            .is_some()
+    );
+    context.data_mut(|data| {
+        data.remove::<ScrollRequest>(actual_scroll_id.with("scroll-request"));
+    });
+
+    context.run_ui(
+        RawInput {
+            screen_rect: Some(viewport),
+            ..RawInput::default()
+        },
+        |ui| {
+            let response = ui.interact(
+                Rect::from_min_size(pos2(0.0, 200.0), vec2(40.0, 20.0)),
+                shared_id,
+                Sense::click(),
+            );
+            response.scroll_to_me(None);
+        },
+    );
+    assert!(context.scroll_ancestors(shared_id).is_none());
+    assert!(
+        context
+            .data(|data| data.get_temp::<ScrollRequest>(actual_scroll_id.with("scroll-request")))
+            .is_none(),
+        "widget outside any scroll area must not queue a stale scroll request"
+    );
+}

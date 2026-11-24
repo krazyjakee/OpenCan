@@ -85,39 +85,7 @@ impl DesktopShell {
     /// The per-frame upkeep `original_setup` does before drawing. Returns
     /// whether the speech banks are ready (a Start condition).
     pub(in crate::desktop) fn maintain_modern_setup(&mut self) -> bool {
-        self.finish_original_team_request();
-        if self.menu_panel.setup.pending_team && !self.worker.busy() {
-            self.menu_panel.setup.pending_team = false;
-            self.menu_panel.setup.message = self.data_message.clone();
-        }
-        if self.shell.view() != View::Setup {
-            return false;
-        }
-        if self.menu_panel.setup.pending_scheme && !self.worker.busy() {
-            self.menu_panel.setup.pending_scheme = false;
-            self.menu_panel.setup.message = self.data_message.clone();
-        }
-        self.menu_panel.setup.index_paths(self.source.as_deref());
-        // "More setup options" belongs to the original dialog only.
-        self.menu_panel.setup.resume_advanced = false;
-        self.menu_panel.setup.advanced = false;
-        self.prepare_initial_team_setup();
-        self.maintain_play_setup();
-        if self.quick_start.enabled {
-            self.maintain_quick_start();
-        }
-        self.maintain_quick_terrain();
-        let banks_ready = self.ensure_bank_audio_loaded();
-        if self.scene.is_none()
-            && !self.worker.busy()
-            && self.source.is_some()
-            && self.menu_panel.setup.preview_requested.as_deref()
-                != Some(self.scene_landscape_path.as_str())
-        {
-            self.menu_panel.setup.preview_requested = Some(self.scene_landscape_path.clone());
-            self.load_scene();
-        }
-        banks_ready
+        self.maintain_setup(false).unwrap_or(false)
     }
 
     /// Every team in the setup pool, in pool order.

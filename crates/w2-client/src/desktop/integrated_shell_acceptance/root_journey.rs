@@ -72,9 +72,7 @@ impl Workspace {
     fn desktop(&self) -> DesktopShell {
         let store = PreviewPreferencesStore::new(self.path("user")).unwrap();
         let mut desktop = DesktopShell::with_preferences(None, Ok(Some(store)));
-        desktop
-            .install_hotseat_factory(Box::new(crate::hotseat_match::NormalHotseatFactory))
-            .unwrap();
+        desktop.install_hotseat_factory().unwrap();
         desktop.teams_path = "Teams/Local.st1".to_owned();
         desktop.options_path = "Options/Local.opt".to_owned();
         desktop.weapon_path = "Weapons/Worms.wep".to_owned();

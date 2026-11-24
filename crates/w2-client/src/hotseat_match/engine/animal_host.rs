@@ -15,7 +15,7 @@ use w2_sim::worm_movement::MovementMatchServices;
 /// each call. A hit can mutate all three staged planes before the next query.
 pub(super) struct StagedContacts<'world> {
     pub inner: MatchContacts<'world, MATCH_WORMS>,
-    pub stage: &'world RefCell<homing::StagedTerrain>,
+    pub stage: &'world RefCell<terrain_changes::LazyStagedTerrain>,
     pub resources: &'world PreparedMatchResources,
     pub world: world_objects::WorldContactView,
 }
@@ -35,7 +35,7 @@ impl ProjectileContacts for StagedContacts<'_> {
         let stage = self.stage.borrow();
         let mask = w2_sim::terrain::MonoMask::new(
             self.resources.terrain.mask().layout(),
-            &stage.collision,
+            stage.collision(self.resources),
         )
         .expect("checked staged collision row length");
         let ordinary = self
@@ -296,7 +296,7 @@ impl NormalAnimalContext<'_, '_, '_> {
             impulse_percent,
             percentage_notice: false,
         };
-        self.effects.terrain_burst(
+        self.effects.immediate_blast(
             super::fire_host::TerrainEffectInputs {
                 services: self.services,
                 resources: self.resources,
@@ -310,26 +310,7 @@ impl NormalAnimalContext<'_, '_, '_> {
                 journal: self.journal,
             },
             blast,
-            1,
-        )?;
-        let rows = self.contacts.stage.borrow().collision.clone();
-        settle_registered_blast(
-            blast,
-            self.services,
-            self.resources,
-            &rows,
-            self.controls,
-            self.turn,
-            self.graves,
-            self.journal,
-            self.configuration,
-            self.projectiles,
-        )?;
-        homing::receive_projectile_blast(
-            self.projectiles,
-            blast,
             Some(self.order),
-            &mut self.journal.blast_tiers,
         )
     }
 }

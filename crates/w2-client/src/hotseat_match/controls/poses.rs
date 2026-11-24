@@ -1,6 +1,9 @@
 //! Recovered selected, aimed and prefire actor pose projection.
 
-use super::*;
+use super::super::{MatchWeapon, PreparedMatchResources};
+use super::{animal_aim_resource, inventory};
+use w2_sim::hotseat_match::ShotPhase;
+use w2_sim::worm_movement::{MovementMatchServices, MovementSessionError};
 
 pub(super) fn prefire_pose(
     services: &mut MovementMatchServices<'_, 48>,

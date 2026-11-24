@@ -115,9 +115,9 @@ pub(super) fn enter(
         ctx.controls.rope[slot].word_23c = 0;
     }
     if plan.mode == 0x65 {
-        let stage = ctx.changes.stage(ctx.resources)?;
+        let collision = ctx.changes.collision(ctx.resources)?;
         let mask =
-            w2_sim::terrain::MonoMask::new(ctx.resources.terrain.mask().layout(), &stage.collision)
+            w2_sim::terrain::MonoMask::new(ctx.resources.terrain.mask().layout(), &collision)
                 .string_err()?;
         ctx.services
             .enter_match_tool_idle(
@@ -354,91 +354,51 @@ pub(super) fn dispatch_class1(
 ) -> Result<(), String> {
     let index = ctx.controls.selected_weapons[slot];
     let weapon = ctx.configuration.weapons[index];
-    let terrain = ctx.changes.stage(ctx.resources)?;
-    let mask =
-        w2_sim::terrain::MonoMask::new(ctx.resources.terrain.mask().layout(), &terrain.collision)
+    {
+        ctx.journal.flush(ctx.services).string_err()?;
+        ctx.journal
+            .retain_detached(
+                slot,
+                MovementRequest {
+                    tag: 0x424,
+                    words: [packet[0], packet[1], weapon.id.value()],
+                },
+            )
             .string_err()?;
-    ctx.journal.flush(ctx.services).string_err()?;
-    ctx.journal
-        .retain_detached(
-            slot,
-            MovementRequest {
-                tag: 0x424,
-                words: [packet[0], packet[1], weapon.id.value()],
-            },
-        )
-        .string_err()?;
-    ctx.controls.ammo_pending[slot] = true;
-    ctx.record_retirement(slot, weapon.fire_retreat_ms)?;
-    super::super::launch_into(
-        ctx.configuration,
-        ctx.resources,
-        ctx.services.actors(),
-        ctx.projectiles,
-        ctx.projectile_sequence,
-        Some(mask),
-        index,
-        packet,
-        ctx.journal,
-    )?;
+        ctx.controls.ammo_pending[slot] = true;
+        ctx.record_retirement(slot, weapon.fire_retreat_ms)?;
+        let collision = ctx.changes.collision(ctx.resources)?;
+        let mask =
+            w2_sim::terrain::MonoMask::new(ctx.resources.terrain.mask().layout(), &collision)
+                .string_err()?;
+        super::super::launch_into(
+            ctx.configuration,
+            ctx.resources,
+            ctx.services.actors(),
+            ctx.projectiles,
+            ctx.projectile_sequence,
+            Some(mask),
+            index,
+            packet,
+            ctx.journal,
+        )?;
+    }
     ctx.launches.push((index, packet));
-    let journal_cell = std::cell::RefCell::new(&mut *ctx.journal);
-    let common = std::cell::RefCell::new((
-        &mut *ctx.controls,
-        &mut *ctx.turn,
-        &mut *ctx.graves,
-        &journal_cell,
-    ));
-    let foreign = std::cell::RefCell::new(ctx.foreign.as_mut());
-    let resources = ctx.resources;
-    let configuration = ctx.configuration;
-    super::super::homing::finish_constructors(
-        configuration,
-        resources,
-        ctx.services,
-        ctx.projectiles,
-        ctx.projectile_sequence,
-        ctx.changes,
-        &mut |services, blast, rows, projectiles| {
-            let mut common = common.borrow_mut();
-            let (controls, turn, graves, journal) = &mut *common;
-            super::super::settle_registered_blast(
-                blast,
-                services,
-                resources,
-                rows,
-                controls,
-                turn,
-                graves,
-                &mut journal.borrow_mut(),
-                configuration,
-                projectiles,
-            )
+    super::super::homing::finish_constructors_with_context(
+        super::super::homing::ConstructorContext {
+            configuration: ctx.configuration,
+            resources: ctx.resources,
+            services: ctx.services,
+            controls: ctx.controls,
+            turn: ctx.turn,
+            projectiles: ctx.projectiles,
+            sequence: ctx.projectile_sequence,
+            graves: ctx.graves,
+            changes: ctx.changes,
+            journal: ctx.journal,
+            fire: ctx.foreign.as_mut().map(|foreign| &mut *foreign.fire),
+            missing_fire_error: "The attached fire factory owners were not lent by this transaction.",
         },
-        &mut |services, projectiles, sequence, changes, terrain, event| {
-            let mut common = common.borrow_mut();
-            let (controls, turn, graves, journal) = &mut *common;
-            let mut foreign = foreign.borrow_mut();
-            let foreign = foreign
-                .as_mut()
-                .ok_or("The attached fire factory owners were not lent by this transaction.")?;
-            super::super::fire_host::dispatch(
-                services,
-                resources,
-                configuration,
-                controls,
-                turn,
-                projectiles,
-                sequence,
-                graves,
-                changes,
-                terrain,
-                &mut journal.borrow_mut(),
-                foreign.fire,
-                event,
-            )
-        },
-        &journal_cell,
     )
 }
 

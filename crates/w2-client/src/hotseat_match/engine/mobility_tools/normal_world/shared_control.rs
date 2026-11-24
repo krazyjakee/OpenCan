@@ -1,7 +1,10 @@
 //!Actual61 borrowed side of60's sole common steering/attached-use exports.
 //!The wrapper adds only the physical slot; no body, tether or clock is copied.
 
-use super::super::super::ninja_rope::{NormalAttachedWorld, normal_attached_fire};
+use super::super::super::{
+    actor_access,
+    ninja_rope::{NormalAttachedWorld, normal_attached_fire},
+};
 use super::super::installed;
 use super::*;
 use crate::StringErr;
@@ -22,40 +25,13 @@ impl HangSteeringWorld for World<'_, '_, '_> {
     type Error = String;
 
     fn velocity_60(&mut self) -> Result<MotionVelocity, String> {
-        let body = self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body;
-        Ok(MotionVelocity::new(
-            body.contact.landing.velocity_x,
-            body.contact.landing.entry.velocity_y,
-        ))
+        actor_access::actor_velocity(self.context.services, self.slot)
     }
     fn mode(&self) -> Result<u32, String> {
-        Ok(self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        actor_access::actor_mode(self.context.services, self.slot)
     }
     fn inputs(&self) -> Result<HangInputs, String> {
-        let actor = self.context.services.actor(self.slot).string_err()?;
-        let common = actor.common();
-        Ok(HangInputs([
-            common.word_1c4,
-            common.word_1c8,
-            actor.words().control.word_1cc,
-            common.word_1d0,
-        ]))
+        actor_access::actor_hang_inputs(self.context.services, self.slot)
     }
     fn write_inputs(&mut self, inputs: HangInputs) -> Result<(), String> {
         installed::directional_inputs(self.context, self.slot, inputs)

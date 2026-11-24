@@ -12,15 +12,11 @@ mod runtime;
 mod start;
 pub use preparation::{MatchPreparationCache, PreparationJob};
 mod start_order;
-pub(crate) use engine::environment_rules::{
-    EnvelopeAudioHost, EnvironmentLoop, synchronize_crowd_audio, synchronize_envelope_audio,
-};
 pub use factory::NormalHotseatFactory;
 pub use resources::{MatchFootprint, MatchResourceSelection, PreparedMatchResources};
 pub(crate) use runtime::ActionReplayAnchor;
 pub use runtime::{
-    AcceptedMatchAction, AcceptedMatchCommand, NormalHotseatRuntime, ReplayDivergence,
-    ReplayReport, replay_headlessly,
+    AcceptedMatchAction, AcceptedMatchCommand, NormalHotseatRuntime, ReplayDivergence, ReplayReport,
 };
 pub use start::PreparedHotseatStart;
 pub use start_order::StartOrderRequest;

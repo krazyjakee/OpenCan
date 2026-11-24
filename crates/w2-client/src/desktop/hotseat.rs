@@ -9,11 +9,11 @@ mod preparation;
 use crate::StringErr;
 use crate::cue_audio::music::SourceMusicPlaylist;
 use crate::cue_audio::producer::{CommittedCueAudio, MatchAudioPause, MovementAudioCommit};
+pub(in crate::desktop) use crate::viewer::presentation::scroll_focused;
 pub use api::{
-    ActiveWorm, HotseatAction, HotseatAudioScope, HotseatFactory, HotseatHud, HotseatLaunch,
-    HotseatOutcome, HotseatResult, HotseatRuntime, HudTeam, HudWeapon, PreparedHotseat, TurnNotice,
+    ActiveWorm, HotseatAction, HotseatAudioScope, HotseatHud, HotseatLaunch, HotseatOutcome,
+    HotseatResult, HotseatRuntime, HudTeam, HudWeapon, PreparedHotseat, TurnNotice,
 };
-pub(in crate::desktop) use panels::scroll_focused;
 use w2_app::{
     FrozenSession, MatchDraft, MatchResult, RematchSeed, ReportId, SessionId, TeamId,
     ValidationAcceptance,
@@ -36,13 +36,30 @@ struct ActiveMatch {
     local_victory_target: Option<w2_app::round_series::OriginalVictoryTarget>,
 }
 
+/// Installed match-engine state, holding an optional user-generated landscape
+/// bound to its Setup path identity so rematches reuse it until an original
+/// indexed terrain is selected.
+#[derive(Clone, Default)]
+pub(in crate::desktop) struct HotseatEngine {
+    pub(super) retained_landscape: Option<(String, Arc<[u8]>)>,
+}
+
+impl HotseatEngine {
+    pub(super) fn landscape_for(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.retained_landscape
+            .as_ref()
+            .filter(|(selected, _)| selected == path)
+            .map(|(_, bytes)| Arc::clone(bytes))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct HotseatUi {
     pub(super) victory_target: w2_app::round_series::OriginalVictoryTarget,
     pub(super) background_preparation: bool,
     pub(super) preparation: Option<preparation::PendingPreparation>,
     preparation_cache: crate::hotseat_match::MatchPreparationCache,
-    pub(super) factory: Option<Box<dyn HotseatFactory>>,
+    pub(super) factory: Option<HotseatEngine>,
     active: Option<ActiveMatch>,
     competition: competition::CompetitionUi,
     pub(super) message: String,
@@ -293,15 +310,13 @@ impl DesktopShell {
         self.hotseat.active.is_some()
     }
 
-    pub(super) fn restore_original_hotseat_terrain_factory(&mut self) {
+    /// Release a retained user-generated landscape after selecting an original
+    /// indexed scene so later Start/rematch load ordinary data.
+    pub(super) fn clear_retained_hotseat_landscape(&mut self) {
         if self.hotseat.active.is_none()
-            && self
-                .hotseat
-                .factory
-                .as_ref()
-                .is_some_and(|factory| factory.uses_retained_landscape())
+            && let Some(engine) = &mut self.hotseat.factory
         {
-            self.hotseat.factory = Some(Box::new(crate::hotseat_match::NormalHotseatFactory));
+            engine.retained_landscape = None;
         }
     }
 
@@ -327,14 +342,25 @@ impl DesktopShell {
     }
     /// Connect the production engine once its supported profile is available.
     /// The ordinary executable installs no synthetic or partial-match substitute.
-    pub fn install_hotseat_factory(
+    pub fn install_hotseat_factory(&mut self) -> Result<(), String> {
+        if self.hotseat.active.is_some() || self.hotseat.preparation.is_some() {
+            return Err("Return to setup before replacing the match engine.".to_owned());
+        }
+        self.hotseat.factory = Some(HotseatEngine::default());
+        Ok(())
+    }
+
+    pub(super) fn install_hotseat_landscape(
         &mut self,
-        factory: Box<dyn HotseatFactory>,
+        path: String,
+        landscape: Arc<[u8]>,
     ) -> Result<(), String> {
         if self.hotseat.active.is_some() || self.hotseat.preparation.is_some() {
             return Err("Return to setup before replacing the match engine.".to_owned());
         }
-        self.hotseat.factory = Some(factory);
+        self.hotseat.factory = Some(HotseatEngine {
+            retained_landscape: Some((path, landscape)),
+        });
         Ok(())
     }
 
@@ -344,20 +370,23 @@ impl DesktopShell {
         start_order: Option<crate::hotseat_match::StartOrderRequest>,
     ) -> Result<PreparedHotseat, String> {
         let proposal = self.prepare_roster_seed(draft, start_order.is_some())?;
-        let factory = self.hotseat.factory.as_mut().ok_or(ENGINE_UNAVAILABLE)?;
-        let prepared = factory.prepare(HotseatLaunch {
-            new_seed: proposal.as_ref().map_or(0, |proposal| proposal.seed),
-            start_order,
-            setup: &self.shell,
-            draft,
-            data: self.source.as_ref(),
-            scene: self.scene.as_deref(),
-            resources: crate::hotseat_match::MatchResourceSelection {
-                landscape_path: self.scene_landscape_path.clone(),
-                sprite_archive_path: self.scene_sprite_archive_path.clone(),
+        let engine = self.hotseat.factory.as_ref().ok_or(ENGINE_UNAVAILABLE)?;
+        let prepared = crate::hotseat_match::NormalHotseatFactory::prepare(
+            HotseatLaunch {
+                new_seed: proposal.as_ref().map_or(0, |proposal| proposal.seed),
+                start_order,
+                setup: &self.shell,
+                draft,
+                data: self.source.as_ref(),
+                scene: self.scene.as_deref(),
+                resources: crate::hotseat_match::MatchResourceSelection {
+                    landscape_path: self.scene_landscape_path.clone(),
+                    sprite_archive_path: self.scene_sprite_archive_path.clone(),
+                },
+                choices: self.hotseat_options,
             },
-            choices: self.hotseat_options,
-        })?;
+            engine.landscape_for(&self.scene_landscape_path).as_deref(),
+        )?;
         validate_hud(&prepared.runtime.hud(), draft)?;
         if let Some(proposal) = proposal {
             self.commit_roster_seed(proposal)?;

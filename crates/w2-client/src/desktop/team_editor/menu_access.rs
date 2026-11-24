@@ -198,14 +198,7 @@ impl DesktopShell {
         }
         self.save_team_library();
         let started = self.team_panel.pending.is_some();
-        let first = self
-            .team_panel
-            .editor
-            .library()
-            .teams()
-            .first()
-            .map(|team| team.id());
-        self.team_panel.select(first);
+        self.team_panel.select_first();
         if started {
             Ok(true)
         } else {

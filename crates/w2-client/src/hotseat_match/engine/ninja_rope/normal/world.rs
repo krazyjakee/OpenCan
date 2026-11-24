@@ -20,16 +20,13 @@ impl RopeFlightWorld for NormalRopeContext<'_, '_, '_> {
         })
     }
     fn velocity(&self, slot: usize) -> Result<MotionVelocity, String> {
-        let body = self.services.actor(slot).string_err()?.words().body;
-        Ok(MotionVelocity::new(
-            body.contact.landing.velocity_x,
-            body.contact.landing.entry.velocity_y,
-        ))
+        super::super::super::actor_access::actor_velocity(self.services, slot)
     }
     fn terrain_solid(&mut self, x: i32, y: i32) -> Result<bool, String> {
+        let collision = self.families.changes.collision(self.resources)?;
         crate::hotseat_match::engine::terrain_changes::sample_417590(
             self.resources,
-            self.terrain,
+            &collision,
             [x, y],
         )
     }

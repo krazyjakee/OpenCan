@@ -56,7 +56,6 @@ pub enum SoundPlanError {
     Closed,
     InvalidId(u32),
     MissingSource(u32),
-    VoicesFull,
     FrequencyDivisionByZero,
     FrequencyDivisionOverflow,
 }

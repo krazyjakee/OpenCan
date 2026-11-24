@@ -1,6 +1,6 @@
 //! Screen, focus and bounded validation messages shared by the app owner.
 
-use crate::{MAX_MESSAGE_CHARS, SessionId, TeamId};
+use crate::{MAX_MESSAGE_CHARS, SessionId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeAction {
@@ -42,7 +42,6 @@ pub enum FocusTarget {
     Weapons,
     Terrain,
     Seed,
-    SoundBank(TeamId),
     Editor(EditorKind),
     Match,
     Results,

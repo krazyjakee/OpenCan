@@ -145,7 +145,7 @@ impl DesktopShell {
             self.terrain_panel.previous_pointer = None;
         }
         if enabled && response.has_focus() {
-            //The drawing owns both arrow axes. Keep egui's focus navigation
+            // The drawing owns both arrow axes. Keep w2-ui's focus navigation
             //from consuming the next cursor key, including shifted steps.
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(

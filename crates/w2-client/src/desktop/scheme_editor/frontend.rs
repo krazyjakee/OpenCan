@@ -15,9 +15,7 @@ mod weapons;
 /// The scheme editors as data, for the modern menu's Workshop.
 pub(in crate::desktop) mod modern;
 
-fn rect(origin: ui::Pos2, x: f32, y: f32, w: f32, h: f32) -> ui::Rect {
-    ui::Rect::from_min_size(origin + ui::vec2(x, y), ui::vec2(w, h))
-}
+use controls::rect;
 
 impl DesktopShell {
     pub(in crate::desktop) fn original_scheme_escape(&mut self) -> bool {
@@ -76,47 +74,80 @@ impl DesktopShell {
         let mut target_tab = None;
         let mut root_tab_clicked = false;
         let mut apply = false;
-        ui::CentralPanel::default().frame(ui::Frame::NONE.fill(ui::Color32::BLACK)).show(ui, |ui| {
-            let viewport = ui.available_size();
-            let baseline = ui::vec2(636.0, 431.0);
-            ui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                let extent = viewport.max(ui::vec2(636.0, 453.0));
-                let (space, _) = ui.allocate_exact_size(extent, ui::Sense::hover());
-                // Extensions do not participate in centring the original canvas.
-                let offset = ((viewport - baseline).max(ui::Vec2::ZERO) / 2.0).floor();
-                let origin = space.min + offset;
-                self.menu_panel.paint_background(ui.painter(), 227, origin);
-                let modal = self.scheme_panel.option_prompt || self.weapon_back.is_some() || self.scheme_panel.frontend_more
-                    || self.scheme_panel.frontend_delete.is_some() || self.scheme_panel.frontend_save_as
-                    || self.scheme_panel.frontend_overwrite.is_some();
-                controls::at(ui, ui::Rect::from_min_size(origin, baseline), "original-option-editor", |ui| {
-                    if modal { ui.disable(); }
-                    if let Some(texture) = self.menu_panel.original_texture(227) {
-                        ui.painter().image(texture.id(), rect(origin, 0.0, -23.0, 638.0, 454.0),
-                            ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)), ui::Color32::WHITE);
+        let baseline = ui::vec2(636.0, 431.0);
+        self.show_original_canvas(ui, baseline, 22.0, |this, ui, origin| {
+            let modal = this.scheme_panel.option_prompt
+                || this.weapon_back.is_some()
+                || this.scheme_panel.frontend_more
+                || this.scheme_panel.frontend_delete.is_some()
+                || this.scheme_panel.frontend_save_as
+                || this.scheme_panel.frontend_overwrite.is_some();
+            controls::at(
+                ui,
+                ui::Rect::from_min_size(origin, baseline),
+                "original-option-editor",
+                |ui| {
+                    if modal {
+                        ui.disable();
                     }
-                    if let Some(texture) = self.menu_panel.original_texture(248) {
-                        ui.painter().image(texture.id(), rect(origin, 3.0, 5.0, 630.0, 360.0),
-                            ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)), ui::Color32::WHITE);
+                    if let Some(texture) = this.menu_panel.original_texture(227) {
+                        ui.painter().image(
+                            texture.id(),
+                            rect(origin, 0.0, -23.0, 638.0, 454.0),
+                            ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
+                            ui::Color32::WHITE,
+                        );
+                    }
+                    if let Some(texture) = this.menu_panel.original_texture(248) {
+                        ui.painter().image(
+                            texture.id(),
+                            rect(origin, 3.0, 5.0, 630.0, 360.0),
+                            ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
+                            ui::Color32::WHITE,
+                        );
                     } else {
-                        controls::bevel(ui.painter(), rect(origin, 3.0, 25.0, 630.0, 340.0), false, Some(controls::GRAY));
+                        controls::bevel(
+                            ui.painter(),
+                            rect(origin, 3.0, 25.0, 630.0, 340.0),
+                            false,
+                            Some(controls::GRAY),
+                        );
                     }
-                    let from_setup = matches!(self.shell.view(), View::Editor(_));
+                    let from_setup = matches!(this.shell.view(), View::Editor(_));
                     let mut tabs = Vec::new();
-                    for (index,((label, x, width), target)) in controls::EDITOR_TABS.into_iter().zip([
-                        None,
-                        Some(EditorKind::Options),
-                        Some(EditorKind::Weapons),
-                        Some(EditorKind::Terrain),
-                    ]).enumerate() {
-                        let selected = target == Some(if options { EditorKind::Options } else { EditorKind::Weapons });
-                        let response = controls::selection_button(ui, rect(origin, x, controls::TAB_Y, width, controls::TAB_HEIGHT),
-                            ("scheme-tab", label), label, !self.worker.busy() && (from_setup || selected || target.is_none()), selected);
-                        track(&response, &mut self.scheme_panel);
-                        self.original_root_tab_hint(ui,&response,283+index as u16);
+                    for (index, ((label, x, width), target)) in controls::EDITOR_TABS
+                        .into_iter()
+                        .zip([
+                            None,
+                            Some(EditorKind::Options),
+                            Some(EditorKind::Weapons),
+                            Some(EditorKind::Terrain),
+                        ])
+                        .enumerate()
+                    {
+                        let selected = target
+                            == Some(if options {
+                                EditorKind::Options
+                            } else {
+                                EditorKind::Weapons
+                            });
+                        let response = controls::selection_button(
+                            ui,
+                            rect(origin, x, controls::TAB_Y, width, controls::TAB_HEIGHT),
+                            ("scheme-tab", label),
+                            label,
+                            !this.worker.busy() && (from_setup || selected || target.is_none()),
+                            selected,
+                        );
+                        track(&response, &mut this.scheme_panel);
+                        this.original_root_tab_hint(ui, &response, 283 + index as u16);
                         root_tab_clicked |= controls::button_press(ui, &response);
                         if response.clicked() && !selected {
-                            if let Some(target) = target { target_tab = Some(target); } else { back = true; }
+                            if let Some(target) = target {
+                                target_tab = Some(target);
+                            } else {
+                                back = true;
+                            }
                         }
                         tabs.push(response);
                     }
@@ -130,64 +161,193 @@ impl DesktopShell {
                             _ => (),
                         }
                     }
-                    controls::tab_semantics(ui, "Scheme editor pages", &tabs, if options { 1 } else { 2 });
-                    let back_response = controls::bitmap_button(ui, &self.menu_panel,
-                        rect(origin, 554.0, 0.0, 80.0, 25.0), [451,452,451], "Back", !self.worker.busy(), false);
-                    track(&back_response, &mut self.scheme_panel);
+                    controls::tab_semantics(
+                        ui,
+                        "Scheme editor pages",
+                        &tabs,
+                        if options { 1 } else { 2 },
+                    );
+                    let back_response = controls::bitmap_button(
+                        ui,
+                        &this.menu_panel,
+                        rect(origin, 554.0, 0.0, 80.0, 25.0),
+                        [451, 452, 451],
+                        "Back",
+                        !this.worker.busy(),
+                        false,
+                    );
+                    track(&back_response, &mut this.scheme_panel);
                     back |= back_response.clicked();
-                    let geometry=crate::desktop::frontend_ui::dialog_geometry::Layout::new(&self.menu_panel,if options {155} else {200},origin+ui::vec2(3.0,25.0));
+                    let geometry = crate::desktop::frontend_ui::dialog_geometry::Layout::new(
+                        &this.menu_panel,
+                        if options { 155 } else { 200 },
+                        origin + ui::vec2(3.0, 25.0),
+                    );
                     geometry.apply_font(ui);
                     if options {
-                        let viewport = geometry.control(2071,[9,9,401,154]);
-                        controls::bevel(ui.painter(), geometry.item(5,[7,7,405,158]).shrink(1.0), true, None);
-                        controls::bevel(ui.painter(), viewport.expand(1.0), true, Some(controls::GRAY));
-                        geometry.capture(ui,2071,|ui|controls::at(ui, viewport, "original-options-scroll", |ui| {
-                            ui::ScrollArea::vertical().animated(false).auto_shrink([false, false])
-                                .max_height(viewport.height()).id_salt("original-options-page").show(ui, |ui| {
-                                    if self.scheme_panel.options.is_some() { self.original_option_fields(ui); }
-                                    else { ui.label("Choose a scheme below or use Default to begin."); }
-                                });
-                        }));
-                    } else { self.original_weapon_page(ui, &geometry); }
-                    self.original_scheme_presets(ui, origin, kind, &geometry);
+                        let viewport = geometry.control(2071, [9, 9, 401, 154]);
+                        controls::bevel(
+                            ui.painter(),
+                            geometry.item(5, [7, 7, 405, 158]).shrink(1.0),
+                            true,
+                            None,
+                        );
+                        controls::bevel(
+                            ui.painter(),
+                            viewport.expand(1.0),
+                            true,
+                            Some(controls::GRAY),
+                        );
+                        geometry.capture(ui, 2071, |ui| {
+                            controls::at(ui, viewport, "original-options-scroll", |ui| {
+                                ui::ScrollArea::vertical()
+                                    .animated(false)
+                                    .auto_shrink([false, false])
+                                    .max_height(viewport.height())
+                                    .id_salt("original-options-page")
+                                    .show(ui, |ui| {
+                                        if this.scheme_panel.options.is_some() {
+                                            this.original_option_fields(ui);
+                                        } else {
+                                            ui.label(
+                                                "Choose a scheme below or use Default to begin.",
+                                            );
+                                        }
+                                    });
+                            })
+                        });
+                    } else {
+                        this.original_weapon_page(ui, &geometry);
+                    }
+                    this.original_scheme_presets(ui, origin, kind, &geometry);
                     geometry.finish(ui);
-                    let diagnostic = if options { self.scheme_panel.options.as_ref().and_then(|editor| editor.diagnostic()) }
-                        else { self.weapon_editor.as_ref().and_then(|editor| editor.diagnostic()) };
-                    let message = if !self.data_message.is_empty() { self.data_message.as_str() }
-                    else if diagnostic.is_some() { "Some values are outside the supported profile; edits are retained." }
-                    else if options { "Edit the game options." } else { "Edit the weapon options." };
-                    controls::at(ui, rect(origin, 119.0, 376.0, 487.0, 46.0), "original-option-status", |ui| {
-                        controls::hint_status(ui, message);
-                    });
-                });
-                // Modern transaction controls are deliberately outside the
-                // original page/footer clip, without moving the source canvas.
-                controls::at(ui, dialog_layout::tools_rect(origin), "original-scheme-extensions", |ui| {
-                    if modal { ui.disable(); }
-                    controls::bevel(ui.painter(), dialog_layout::tools_rect(origin), false, Some(controls::GRAY));
+                    let diagnostic = if options {
+                        this.scheme_panel
+                            .options
+                            .as_ref()
+                            .and_then(|editor| editor.diagnostic())
+                    } else {
+                        this.weapon_editor
+                            .as_ref()
+                            .and_then(|editor| editor.diagnostic())
+                    };
+                    let message = if !this.data_message.is_empty() {
+                        this.data_message.as_str()
+                    } else if diagnostic.is_some() {
+                        "Some values are outside the supported profile; edits are retained."
+                    } else if options {
+                        "Edit the game options."
+                    } else {
+                        "Edit the weapon options."
+                    };
+                    controls::at(
+                        ui,
+                        rect(origin, 119.0, 376.0, 487.0, 46.0),
+                        "original-option-status",
+                        |ui| {
+                            controls::hint_status(ui, message);
+                        },
+                    );
+                },
+            );
+            // Modern transaction controls are deliberately outside the
+            // original page/footer clip, without moving the source canvas.
+            controls::at(
+                ui,
+                dialog_layout::tools_rect(origin),
+                "original-scheme-extensions",
+                |ui| {
+                    if modal {
+                        ui.disable();
+                    }
+                    controls::bevel(
+                        ui.painter(),
+                        dialog_layout::tools_rect(origin),
+                        false,
+                        Some(controls::GRAY),
+                    );
                     let y = 431.0;
-                    let more = controls::button(ui, rect(origin, 0.0, y, 137.0, 22.0), "scheme-more",
-                        "Scheme files and tools", true, self.scheme_panel.frontend_restore_more);
-                    self.scheme_panel.frontend_restore_more = false;
-                    track(&more, &mut self.scheme_panel);
-                    if more.clicked() { self.scheme_panel.frontend_more = true; }
+                    let more = controls::button(
+                        ui,
+                        rect(origin, 0.0, y, 137.0, 22.0),
+                        "scheme-more",
+                        "Scheme files and tools",
+                        true,
+                        this.scheme_panel.frontend_restore_more,
+                    );
+                    this.scheme_panel.frontend_restore_more = false;
+                    track(&more, &mut this.scheme_panel);
+                    if more.clicked() {
+                        this.scheme_panel.frontend_more = true;
+                    }
                     let (undo, redo) = if options {
-                        self.scheme_panel.options.as_ref().map(|editor| (editor.can_undo(), editor.can_redo())).unwrap_or_default()
-                    } else { self.weapon_editor.as_ref().map(|editor| (editor.can_undo(), editor.can_redo())).unwrap_or_default() };
-                    if controls::button(ui, rect(origin, 143.0, y, 70.0, 22.0), "original-options-undo", "Undo", undo && !self.worker.busy(), false).clicked() {
-                        if options { self.scheme_panel.options.as_mut().expect("enabled undo").undo(); }
-                        else { self.weapon_editor.as_mut().expect("enabled undo").undo(); }
+                        this.scheme_panel
+                            .options
+                            .as_ref()
+                            .map(|editor| (editor.can_undo(), editor.can_redo()))
+                            .unwrap_or_default()
+                    } else {
+                        this.weapon_editor
+                            .as_ref()
+                            .map(|editor| (editor.can_undo(), editor.can_redo()))
+                            .unwrap_or_default()
+                    };
+                    if controls::button(
+                        ui,
+                        rect(origin, 143.0, y, 70.0, 22.0),
+                        "original-options-undo",
+                        "Undo",
+                        undo && !this.worker.busy(),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        if options {
+                            this.scheme_panel
+                                .options
+                                .as_mut()
+                                .expect("enabled undo")
+                                .undo();
+                        } else {
+                            this.weapon_editor.as_mut().expect("enabled undo").undo();
+                        }
                     }
-                    if controls::button(ui, rect(origin, 219.0, y, 70.0, 22.0), "original-options-redo", "Redo", redo && !self.worker.busy(), false).clicked() {
-                        if options { self.scheme_panel.options.as_mut().expect("enabled redo").redo(); }
-                        else { self.weapon_editor.as_mut().expect("enabled redo").redo(); }
+                    if controls::button(
+                        ui,
+                        rect(origin, 219.0, y, 70.0, 22.0),
+                        "original-options-redo",
+                        "Redo",
+                        redo && !this.worker.busy(),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        if options {
+                            this.scheme_panel
+                                .options
+                                .as_mut()
+                                .expect("enabled redo")
+                                .redo();
+                        } else {
+                            this.weapon_editor.as_mut().expect("enabled redo").redo();
+                        }
                     }
-                    let apply_response = controls::button(ui, rect(origin, 295.0, y, 126.0, 22.0), "scheme-apply",
-                        if options { "Apply options" } else { "Apply weapons" }, !self.worker.busy() && self.scheme_bytes(kind).is_some(), false);
-                    track(&apply_response, &mut self.scheme_panel);
+                    let apply_response = controls::button(
+                        ui,
+                        rect(origin, 295.0, y, 126.0, 22.0),
+                        "scheme-apply",
+                        if options {
+                            "Apply options"
+                        } else {
+                            "Apply weapons"
+                        },
+                        !this.worker.busy() && this.scheme_bytes(kind).is_some(),
+                        false,
+                    );
+                    track(&apply_response, &mut this.scheme_panel);
                     apply = apply_response.clicked();
-                });
-            });
+                },
+            );
         });
         if !options {
             self.weapon_editor_focus = self.scheme_panel.last_focus;

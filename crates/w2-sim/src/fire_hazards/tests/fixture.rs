@@ -72,7 +72,7 @@ impl Host {
     }
 }
 impl FireWorld for Host {
-    type Error = FlameError;
+    type Error = FixedDivError;
     fn random(&mut self, stream: GameRandomStream) -> u32 {
         self.random.next_u32(stream)
     }

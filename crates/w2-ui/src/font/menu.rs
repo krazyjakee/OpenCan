@@ -78,8 +78,8 @@ impl MenuFont {
 }
 
 struct Faces {
-    display: Option<(String, FontArc)>,
-    body: Option<(String, FontArc)>,
+    display: Option<FontArc>,
+    body: Option<FontArc>,
 }
 
 static FACES: OnceLock<Faces> = OnceLock::new();
@@ -92,7 +92,7 @@ fn faces() -> &'static Faces {
         let pick = |role: MenuFont| {
             role.candidates().iter().find_map(|name| {
                 let path = found.iter().find(|(file, _)| file == name)?.1.as_path();
-                Some((name.to_string(), load(path)?))
+                load(path)
             })
         };
         Faces {
@@ -112,21 +112,11 @@ pub(crate) fn font_for(id: &FontId) -> Option<&'static FontArc> {
         "body" => faces.body.as_ref().or(faces.display.as_ref()),
         _ => None,
     }
-    .map(|(_, font)| font)
 }
 
 /// Whether `id` names a menu role.
 pub(crate) fn is_menu(id: &FontId) -> bool {
     matches!(&id.family, FontFamily::Name(name) if name.starts_with(PREFIX))
-}
-
-/// The file chosen for each role, for diagnostics.
-pub fn menu_font_files() -> (Option<String>, Option<String>) {
-    let faces = faces();
-    (
-        faces.display.as_ref().map(|(name, _)| name.clone()),
-        faces.body.as_ref().map(|(name, _)| name.clone()),
-    )
 }
 
 fn roots() -> Vec<PathBuf> {

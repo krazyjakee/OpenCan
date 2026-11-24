@@ -41,20 +41,8 @@ pub(in crate::hotseat_match) fn prepare_match_weapon(
         _ => return Err("The special projectile has an incomplete secondary composition.".into()),
     };
     Ok(MatchWeapon {
-        id,
-        terrain_tool: None,
         placed,
-        strike: None,
-        mobility: None,
-        rope: None,
-        animal: None,
-        fire: None,
-        firearm: None,
-        melee: None,
-        melee_actions: 0,
-        melee_retreat_ms: 0,
         fire_retreat_ms: profile.retreat_ms,
-        fire_selection_word: 0,
         ballistic: primary.ballistic,
         body_mode: primary.body_mode,
         blast_power: primary.blast_power,
@@ -62,9 +50,9 @@ pub(in crate::hotseat_match) fn prepare_match_weapon(
         impulse_percent: primary.impulse_percent,
         blast_y_offset_percent: primary.blast_y_offset_percent,
         fixed_power_percent: profile.fixed_power_percent,
-        ammo,
         homing: primary.homing,
         remote: primary.remote,
         children,
+        ..MatchWeapon::base(id, ammo)
     })
 }

@@ -15,26 +15,24 @@ const RECORD: TextRecord = TextRecord {
 };
 
 #[derive(Debug, Clone)]
-pub(in crate::desktop) struct ComfortStore {
-    file: TextFile,
-}
+pub(in crate::desktop) struct ComfortStore(TextFile);
 
 impl ComfortStore {
     pub(in crate::desktop) fn new(directory: PathBuf) -> Result<Self, String> {
-        TextFile::new(directory, &RECORD).map(|file| Self { file })
+        TextFile::new(directory, &RECORD).map(Self)
     }
 
     pub(in crate::desktop) fn directory(&self) -> &Path {
-        self.file.directory()
+        self.0.directory()
     }
 
     /// Missing storage is `None`; a malformed record is refused intact.
     pub(in crate::desktop) fn load(&self) -> Result<Option<Comfort>, String> {
-        self.file.load()?.map(|bytes| decode(&bytes)).transpose()
+        self.0.load_with(decode)
     }
 
     pub(in crate::desktop) fn save(&self, comfort: Comfort) -> Result<(), String> {
-        self.file.save(&encode(comfort)?)
+        self.0.save(&encode(comfort)?)
     }
 }
 

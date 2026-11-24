@@ -71,12 +71,14 @@ def write_checksum(path):
     """Write `<file>.sha256` in the format `sha256sum -c` reads."""
     path = pathlib.Path(path)
     checksum = path.with_name(path.name + ".sha256")
-    checksum.write_text(f"{_digest(path)}  {path.name}\n")
+    checksum.write_text(f"{_digest(path)}  {path.name}\n", encoding="utf-8", newline="\n")
     return checksum
 
 
-def profile(platform):
-    return "client-macos-app" if platform == "macos" else f"client-{platform}"
+def profile(platform, signing=None):
+    if platform == "macos":
+        return "client-macos-app-signed" if signing else "client-macos-app"
+    return f"client-{platform}"
 
 
 def stem(archive):
@@ -96,7 +98,7 @@ def load(provenance_path, root=release_policy.REPO):
     archive = provenance_path.parent / name
     if _digest(archive) != provenance["archive"]["sha256"]:
         raise ValueError("Archive differs from its provenance digest")
-    inspected = release_inspect.inspect(archive, profile(provenance["platform"]), root=root)
+    inspected = release_inspect.inspect(archive, profile(provenance["platform"], provenance.get("signing")), root=root)
     rows = [{k: row[k] for k in ("path", "bytes", "sha256")} for row in inspected["files"]]
     if rows != provenance["archive"]["members"]:
         raise ValueError("Archive members differ from their provenance")

@@ -353,7 +353,6 @@ impl Pen {
     }
 }
 
-/// 1: United Kingdom.
 const UNITED_KINGDOM: &[Part] = &[
     Field(rgb(1, 33, 105)),
     Band(0.0, 0.0, 1.0, 1.0, 0.2, WHITE),
@@ -366,14 +365,12 @@ const UNITED_KINGDOM: &[Part] = &[
     Band(0.0, 0.5, 1.0, 0.5, 0.2, rgb(200, 16, 46)),
 ];
 
-/// 2: Argentina.
 const ARGENTINA: &[Part] = &[
     Rows(&[rgb(116, 172, 223), WHITE, rgb(116, 172, 223)]),
     Star(0.5, 0.5, 0.15, 16, 0.6, rgb(246, 180, 14)),
     Disc(0.5, 0.5, 0.085, rgb(246, 180, 14)),
 ];
 
-/// 3: Australia.
 const AUSTRALIA: &[Part] = &[
     Field(rgb(0, 0, 139)),
     Inset(0.0, 0.0, 0.5, 0.5, UNITED_KINGDOM),
@@ -385,17 +382,14 @@ const AUSTRALIA: &[Part] = &[
     Star(0.81, 0.53, 0.04, 5, 0.382, WHITE),
 ];
 
-/// 4: Austria.
 const AUSTRIA: &[Part] = &[Rows(&[rgb(200, 16, 46), WHITE, rgb(200, 16, 46)])];
 
-/// 5: Belgium.
 const BELGIUM: &[Part] = &[Columns(&[
     rgb(24, 24, 24),
     rgb(253, 218, 36),
     rgb(239, 51, 64),
 ])];
 
-/// 6: Brazil.
 const BRAZIL: &[Part] = &[
     Field(rgb(0, 156, 59)),
     Poly(
@@ -406,7 +400,6 @@ const BRAZIL: &[Part] = &[
     Band(0.36, 0.45, 0.64, 0.55, 0.04, WHITE),
 ];
 
-/// 7: Canada.
 const CANADA: &[Part] = &[
     Field(WHITE),
     Block(0.0, 0.0, 0.25, 1.0, rgb(216, 6, 33)),
@@ -414,14 +407,12 @@ const CANADA: &[Part] = &[
     Fan(0.5, 0.52, 0.36, MAPLE_LEAF, rgb(216, 6, 33)),
 ];
 
-/// 8: Croatia.
 const CROATIA: &[Part] = &[
     Rows(&[rgb(255, 0, 0), WHITE, rgb(23, 23, 150)]),
     Block(0.41, 0.3, 0.59, 0.65, WHITE),
     Checks(0.41, 0.3, 0.59, 0.65, 5, 7, rgb(255, 0, 0)),
 ];
 
-/// 9: Bosnia and Herzegovina.
 const BOSNIA_AND_HERZEGOVINA: &[Part] = &[
     Field(rgb(0, 35, 149)),
     Poly(&[(0.26, 0.0), (0.74, 0.0), (0.74, 1.0)], rgb(254, 203, 0)),
@@ -436,7 +427,6 @@ const BOSNIA_AND_HERZEGOVINA: &[Part] = &[
     Star(0.64, 1.0, 0.06, 5, 0.382, WHITE),
 ];
 
-/// 10: Cyprus.
 const CYPRUS: &[Part] = &[
     Field(WHITE),
     Fan(0.5, 0.42, 0.2, CYPRUS_ISLAND, rgb(215, 124, 0)),
@@ -444,30 +434,25 @@ const CYPRUS: &[Part] = &[
     Band(0.53, 0.72, 0.67, 0.66, 0.045, rgb(75, 94, 32)),
 ];
 
-/// 11: Czechia.
 const CZECHIA: &[Part] = &[
     Rows(&[WHITE, rgb(215, 20, 26)]),
     Poly(&[(0.0, 0.0), (0.5, 0.5), (0.0, 1.0)], rgb(17, 69, 126)),
 ];
 
-/// 12: Denmark.
 const DENMARK: &[Part] = &[
     Field(rgb(200, 16, 46)),
     Band(0.37, 0.0, 0.37, 1.0, 0.143, WHITE),
     Band(0.0, 0.5, 1.0, 0.5, 0.143, WHITE),
 ];
 
-/// 13: Finland.
 const FINLAND: &[Part] = &[
     Field(WHITE),
     Band(0.36, 0.0, 0.36, 1.0, 0.273, rgb(0, 47, 108)),
     Band(0.0, 0.5, 1.0, 0.5, 0.273, rgb(0, 47, 108)),
 ];
 
-/// 14: France.
 const FRANCE: &[Part] = &[Columns(&[rgb(0, 85, 164), WHITE, rgb(239, 65, 53)])];
 
-/// 15: Georgia.
 const GEORGIA: &[Part] = &[
     Field(WHITE),
     Band(0.5, 0.0, 0.5, 1.0, 0.2, rgb(255, 0, 0)),
@@ -478,10 +463,8 @@ const GEORGIA: &[Part] = &[
     Fan(0.8, 0.8, 0.09, GREEK_CROSS, rgb(255, 0, 0)),
 ];
 
-/// 16: Germany.
 const GERMANY: &[Part] = &[Rows(&[rgb(0, 0, 0), rgb(221, 0, 0), rgb(255, 206, 0)])];
 
-/// 17: Greece.
 const GREECE: &[Part] = &[
     Stripes(9, rgb(13, 94, 175), WHITE),
     Block(0.0, 0.0, 0.4, 0.556, rgb(13, 94, 175)),
@@ -489,13 +472,10 @@ const GREECE: &[Part] = &[
     Band(0.0, 0.278, 0.4, 0.278, 0.111, WHITE),
 ];
 
-/// 18: Hong Kong.
 const HONG_KONG: &[Part] = &[Field(rgb(222, 41, 16)), Petals(0.5, 0.5, 0.33, 5, WHITE)];
 
-/// 19: Hungary.
 const HUNGARY: &[Part] = &[Rows(&[rgb(205, 42, 62), WHITE, rgb(67, 111, 77)])];
 
-/// 20: Iceland.
 const ICELAND: &[Part] = &[
     Field(rgb(2, 82, 156)),
     Band(0.36, 0.0, 0.36, 1.0, 0.222, WHITE),
@@ -504,7 +484,6 @@ const ICELAND: &[Part] = &[
     Band(0.0, 0.5, 1.0, 0.5, 0.111, rgb(220, 30, 53)),
 ];
 
-/// 21: India.
 const INDIA: &[Part] = &[
     Rows(&[rgb(255, 153, 51), WHITE, rgb(19, 136, 8)]),
     Disc(0.5, 0.5, 0.135, rgb(0, 0, 128)),
@@ -513,10 +492,8 @@ const INDIA: &[Part] = &[
     Disc(0.5, 0.5, 0.03, rgb(0, 0, 128)),
 ];
 
-/// 22: Indonesia.
 const INDONESIA: &[Part] = &[Rows(&[rgb(206, 17, 38), WHITE])];
 
-/// 23: Iran.
 const IRAN: &[Part] = &[
     Rows(&[rgb(35, 159, 64), WHITE, rgb(218, 0, 0)]),
     Disc(0.5, 0.5, 0.11, rgb(218, 0, 0)),
@@ -524,7 +501,6 @@ const IRAN: &[Part] = &[
     Band(0.5, 0.38, 0.5, 0.62, 0.035, rgb(218, 0, 0)),
 ];
 
-/// 24: Iraq.
 const IRAQ: &[Part] = &[
     Rows(&[rgb(206, 17, 38), WHITE, rgb(0, 0, 0)]),
     Band(0.36, 0.56, 0.64, 0.56, 0.035, rgb(0, 122, 61)),
@@ -533,10 +509,8 @@ const IRAQ: &[Part] = &[
     Band(0.6, 0.44, 0.6, 0.56, 0.035, rgb(0, 122, 61)),
 ];
 
-/// 25: Ireland.
 const IRELAND: &[Part] = &[Columns(&[rgb(22, 155, 98), WHITE, rgb(255, 136, 62)])];
 
-/// 26: Israel.
 const ISRAEL: &[Part] = &[
     Field(WHITE),
     Block(0.0, 0.1, 1.0, 0.24, rgb(0, 56, 184)),
@@ -547,22 +521,17 @@ const ISRAEL: &[Part] = &[
     Fan(0.5, 0.5, 0.155, TRIANGLE_DOWN, WHITE),
 ];
 
-/// 27: Italy.
 const ITALY: &[Part] = &[Columns(&[rgb(0, 146, 70), WHITE, rgb(206, 43, 55)])];
 
-/// 28: Japan.
 const JAPAN: &[Part] = &[Field(WHITE), Disc(0.5, 0.5, 0.3, rgb(188, 0, 45))];
 
-/// 29: Liechtenstein.
 const LIECHTENSTEIN: &[Part] = &[
     Rows(&[rgb(0, 43, 127), rgb(206, 17, 38)]),
     Fan(0.25, 0.3, 0.1, CROWN, rgb(255, 215, 0)),
 ];
 
-/// 30: Luxembourg.
 const LUXEMBOURG: &[Part] = &[Rows(&[rgb(237, 41, 57), WHITE, rgb(0, 161, 222)])];
 
-/// 31: Malaysia.
 const MALAYSIA: &[Part] = &[
     Stripes(14, rgb(204, 0, 1), WHITE),
     Block(0.0, 0.0, 0.5, 0.571, rgb(1, 0, 102)),
@@ -571,13 +540,11 @@ const MALAYSIA: &[Part] = &[
     Star(0.37, 0.285, 0.14, 14, 0.45, rgb(255, 204, 0)),
 ];
 
-/// 32: Malta.
 const MALTA: &[Part] = &[
     Columns(&[WHITE, rgb(207, 20, 43)]),
     Fan(0.12, 0.17, 0.11, GREEK_CROSS, rgb(160, 160, 160)),
 ];
 
-/// 33: Mexico.
 const MEXICO: &[Part] = &[
     Columns(&[rgb(0, 104, 71), WHITE, rgb(206, 17, 38)]),
     Disc(0.5, 0.52, 0.15, rgb(0, 104, 71)),
@@ -585,17 +552,14 @@ const MEXICO: &[Part] = &[
     Disc(0.5, 0.47, 0.095, rgb(140, 90, 40)),
 ];
 
-/// 34: Morocco.
 const MOROCCO: &[Part] = &[
     Field(rgb(193, 39, 45)),
     Star(0.5, 0.52, 0.3, 5, 0.382, rgb(0, 98, 51)),
     Star(0.5, 0.52, 0.2, 5, 0.382, rgb(193, 39, 45)),
 ];
 
-/// 35: Netherlands.
 const NETHERLANDS: &[Part] = &[Rows(&[rgb(174, 28, 40), WHITE, rgb(33, 70, 139)])];
 
-/// 36: New Zealand.
 const NEW_ZEALAND: &[Part] = &[
     Field(rgb(1, 33, 105)),
     Inset(0.0, 0.0, 0.5, 0.5, UNITED_KINGDOM),
@@ -609,7 +573,6 @@ const NEW_ZEALAND: &[Part] = &[
     Star(0.75, 0.16, 0.052, 5, 0.382, rgb(200, 16, 46)),
 ];
 
-/// 37: Norway.
 const NORWAY: &[Part] = &[
     Field(rgb(186, 12, 47)),
     Band(0.364, 0.0, 0.364, 1.0, 0.25, WHITE),
@@ -618,10 +581,8 @@ const NORWAY: &[Part] = &[
     Band(0.0, 0.5, 1.0, 0.5, 0.125, rgb(0, 32, 91)),
 ];
 
-/// 38: Poland.
 const POLAND: &[Part] = &[Rows(&[WHITE, rgb(220, 20, 60)])];
 
-/// 39: Portugal.
 const PORTUGAL: &[Part] = &[
     Columns(&[
         rgb(0, 102, 0),
@@ -638,24 +599,20 @@ const PORTUGAL: &[Part] = &[
     Band(0.38, 0.49, 0.42, 0.49, 0.035, rgb(0, 51, 153)),
 ];
 
-/// 40: Puerto Rico.
 const PUERTO_RICO: &[Part] = &[
     Stripes(5, rgb(237, 0, 0), WHITE),
     Poly(&[(0.0, 0.0), (0.45, 0.5), (0.0, 1.0)], rgb(0, 80, 240)),
     Star(0.15, 0.5, 0.13, 5, 0.382, WHITE),
 ];
 
-/// 41: Romania.
 const ROMANIA: &[Part] = &[Columns(&[
     rgb(0, 43, 127),
     rgb(252, 209, 22),
     rgb(206, 17, 38),
 ])];
 
-/// 42: Russia.
 const RUSSIA: &[Part] = &[Rows(&[WHITE, rgb(0, 57, 166), rgb(213, 43, 30)])];
 
-/// 43: Singapore.
 const SINGAPORE: &[Part] = &[
     Rows(&[rgb(239, 51, 64), WHITE]),
     Disc(0.19, 0.25, 0.165, WHITE),
@@ -667,7 +624,6 @@ const SINGAPORE: &[Part] = &[
     Star(0.23, 0.215, 0.035, 5, 0.382, WHITE),
 ];
 
-/// 44: South Africa.
 const SOUTH_AFRICA: &[Part] = &[
     Rows(&[rgb(224, 60, 49), rgb(0, 35, 149)]),
     Band(-0.05, -0.06, 0.42, 0.5, 0.333, WHITE),
@@ -682,7 +638,6 @@ const SOUTH_AFRICA: &[Part] = &[
     Poly(&[(0.0, 0.2), (0.27, 0.5), (0.0, 0.8)], rgb(0, 0, 0)),
 ];
 
-/// 45: Spain.
 const SPAIN: &[Part] = &[Rows(&[
     rgb(170, 21, 27),
     rgb(241, 191, 0),
@@ -690,20 +645,17 @@ const SPAIN: &[Part] = &[Rows(&[
     rgb(170, 21, 27),
 ])];
 
-/// 46: Sweden.
 const SWEDEN: &[Part] = &[
     Field(rgb(0, 106, 167)),
     Band(0.375, 0.0, 0.375, 1.0, 0.2, rgb(254, 204, 0)),
     Band(0.0, 0.5, 1.0, 0.5, 0.2, rgb(254, 204, 0)),
 ];
 
-/// 47: Switzerland.
 const SWITZERLAND: &[Part] = &[
     Field(rgb(218, 41, 28)),
     Fan(0.5, 0.5, 0.31, GREEK_CROSS, WHITE),
 ];
 
-/// 48: Turkey.
 const TURKEY: &[Part] = &[
     Field(rgb(227, 10, 23)),
     Disc(0.39, 0.5, 0.25, WHITE),
@@ -711,7 +663,6 @@ const TURKEY: &[Part] = &[
     Star(0.61, 0.5, 0.125, 5, 0.382, WHITE),
 ];
 
-/// 49: United States.
 const UNITED_STATES: &[Part] = &[
     Stripes(13, rgb(178, 34, 52), WHITE),
     Block(0.0, 0.0, 0.45, 0.538, rgb(60, 59, 110)),

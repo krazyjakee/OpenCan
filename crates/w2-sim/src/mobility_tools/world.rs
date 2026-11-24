@@ -1,4 +1,5 @@
 use crate::ground_step::GroundPosition;
+use crate::motion_step::MotionVelocity;
 
 /// A borrowed observation at an actual actor operation, not retained pose or
 /// another physics owner. Constructor198 comes from4061a0's actual registry1c
@@ -19,6 +20,9 @@ pub struct MobilityView {
 /// Operations are synchronous against the existing actor/registry transaction.
 /// Virtual names preserve the distinct original attachment/constraint boundaries.
 /// C8/D0/D4 must not be replaced with a terrain predicate or absolute bodyY.
+/// Retained cells (`rest_1d4`, `spring_1d8`, `clock_180`) belong to the same
+/// physical actor's control owner; each access ends before a synchronous world
+/// callback so no substate is copied out and written back over callback changes.
 pub trait MobilityWorld {
     type Error;
 
@@ -46,19 +50,19 @@ pub trait MobilityWorld {
     fn finish_tool_use(&mut self, source: usize) -> Result<(), Self::Error>;
     fn clear_teleport_slope(&mut self, source: usize) -> Result<(), Self::Error>;
     fn actor_update(&mut self, source: usize) -> Result<(), Self::Error>;
-}
-
-///Individual retained cells in the SAME physical actor's control owner. Each
-///access ends before a synchronous world callback; no substate is copied out
-///and written back over a callback's changes.
-pub trait BungeeStateWorld: MobilityWorld {
     fn rest_1d4(&self, source: usize) -> Result<i32, Self::Error>;
     fn set_rest_1d4(&mut self, source: usize, value: i32) -> Result<(), Self::Error>;
     fn spring_1d8(&self, source: usize) -> Result<i32, Self::Error>;
     fn set_spring_1d8(&mut self, source: usize, value: i32) -> Result<(), Self::Error>;
-}
-
-pub trait TeleportStateWorld: MobilityWorld {
     fn clock_180(&self, source: usize) -> Result<i32, Self::Error>;
     fn set_clock_180(&mut self, source: usize, value: i32) -> Result<(), Self::Error>;
+    fn input_gate_9d3a(&self, source: usize) -> Result<u8, Self::Error>;
+    fn override_ec(&mut self, source: usize) -> Result<u32, Self::Error>;
+    fn fall_damage_byte(&self) -> u8;
+    fn fall_context_154(&mut self, source: usize, value: u32) -> Result<(), Self::Error>;
+    fn detach_impulse_114(
+        &mut self,
+        source: usize,
+        impulse: MotionVelocity,
+    ) -> Result<(), Self::Error>;
 }

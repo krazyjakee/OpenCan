@@ -3,27 +3,6 @@
 use super::*;
 use focus::{ItemState, Kind};
 
-/// Run `add` with painting and hit-testing clipped to `clip` (scrolling lists).
-pub(super) fn clipped<R>(kit: &mut Kit, clip: Rect, add: impl FnOnce(&mut Kit) -> R) -> R {
-    let clip = clip.intersect(kit.ui.clip_rect());
-    let mut child = kit.ui.new_child(
-        ui::UiBuilder::new()
-            .max_rect(clip)
-            .id_salt("menu-teams-clip"),
-    );
-    child.set_clip_rect(clip);
-    let mut inner = Kit {
-        ui: &mut child,
-        nav: &mut *kit.nav,
-        art: kit.art,
-        anim: &mut *kit.anim,
-        cues: &mut *kit.cues,
-        rem: kit.rem,
-        toast: &mut *kit.toast,
-    };
-    add(&mut inner)
-}
-
 /// A team in the roster: paper card, name and meta line; the team being
 /// edited carries a crimson bar, the focused one slides right.
 pub(super) fn roster_card(

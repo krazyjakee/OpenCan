@@ -12,8 +12,8 @@ pub use donkey::{DonkeyContactBlast, DonkeyContactProfile};
 pub use eligibility::{SpecialPoolEntry, is_special_category, special_pool_entry};
 pub use ids::SpecialId;
 pub use nuclear::{
-    Nuclear73Host, NuclearAdmission, NuclearDispatch, NuclearEntryHost, NuclearHost,
-    advance_nuclear73, dispatch_nuclear, enter_nuclear73,
+    NuclearAdmission, NuclearDispatch, NuclearHost, advance_nuclear73, dispatch_nuclear,
+    enter_nuclear73,
 };
 
 #[cfg(test)]

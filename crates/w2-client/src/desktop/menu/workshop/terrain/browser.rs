@@ -8,7 +8,6 @@ use std::sync::{Arc, mpsc};
 
 const TABS: [&str; 3] = ["Random", "Classic", "Missions"];
 
-/// The open browser.
 /// A tile being prepared: (tab, tile) and the landscape it replaces.
 type Waiting = (usize, usize, Option<Arc<[u8]>>);
 /// A preview texture and its size, per tile; `None` until drawn.
@@ -20,7 +19,6 @@ pub(super) struct Browser {
     /// Opened from Play's preview: a choice is used for Setup at once, and
     /// Back returns to Play.
     from_play: bool,
-    /// The tile being prepared (tab, tile) and the landscape it replaces.
     waiting: Option<Waiting>,
     /// The chosen terrain is being adopted for Setup.
     applying: Option<(usize, usize)>,
@@ -177,9 +175,9 @@ impl DesktopShell {
                 None
             };
             if let Some(note) = note {
-                status_line(kit, status, &note);
+                controls::status_line(kit, status, &note, false);
             } else if view.busy || (browser.tab < 2 && tiles.len() == 1) {
-                status_line(kit, status, &view.message);
+                controls::status_line(kit, status, &view.message, false);
             }
             let preparing = browser
                 .waiting
@@ -481,7 +479,7 @@ fn scrolling_grid(
     let rows = tiles.len().div_ceil(columns);
     let content = (rows as f32 * (height + gap) - gap).max(0.0);
     let offset = scroll.begin(kit, view);
-    let chosen = controls::clipped(kit, view, |kit| {
+    let chosen = kit.clipped(view, |kit| {
         let mut chosen = None;
         for (index, tile) in tiles.iter().enumerate() {
             let (row, column) = (index / columns, index % columns);

@@ -26,8 +26,8 @@ pub use flight::{
     RopeActorView, RopeFlightOutcome, RopeFlightWorld, RopeUseWords, advance_flying_head,
 };
 pub use physics::{
-    RopeAttachedContactHost, RopeSweepWorld, attached_base_velocity, attached_contact,
-    attached_sweep, finish_attached_motion,
+    RopeSweepWorld, attached_base_velocity, attached_contact, attached_sweep,
+    finish_attached_motion,
 };
 pub use steering::{HangInputs, HangSteeringWorld, control_hang, steer_hang};
 

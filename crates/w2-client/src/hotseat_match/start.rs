@@ -538,8 +538,5 @@ fn initialize_owned_movement(
     terrain: MovementTerrain<'_>,
     profile: SpawnProfile,
 ) -> Result<Box<PreparedMovementSession<48>>, w2_sim::hotseat_match::SpawnError> {
-    match initialize_movement(roster, random, terrain, profile) {
-        Ok(movement) => Ok(Box::new(movement)),
-        Err(error) => Err(error),
-    }
+    initialize_movement(roster, random, terrain, profile).map(Box::new)
 }

@@ -13,7 +13,7 @@ use w2_sim::{
     world_objects::{
         CrateCandidateError, CrateCandidateInputs, CrateCandidates, CrateChoice, CrateContents,
         CrateDropContext, CrateDropHost, CrateDropOutcome, CrateDropSettings, CrateDropState,
-        ForcedCrateHost, ForcedCrateState, advance_forced_crates, drop_turn_crate,
+        ForcedCrateState, advance_forced_crates, drop_turn_crate,
     },
     worm_movement::MovementMatchServices,
 };
@@ -122,8 +122,6 @@ impl CrateDropHost for NormalCrateContext<'_, '_, '_> {
     fn finish_drop(&mut self) -> Result<(), String> {
         self.world.finish_drop()
     }
-}
-impl ForcedCrateHost for NormalCrateContext<'_, '_, '_> {
     fn forced_position(&mut self) -> Result<Option<GroundPosition>, String> {
         self.world.random_position(self.services, true)
     }

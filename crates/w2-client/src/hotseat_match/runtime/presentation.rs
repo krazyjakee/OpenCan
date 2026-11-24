@@ -1,6 +1,7 @@
 //! Bounded decoded caches borrowing committed match state; never a simulator.
 
 mod atlas_palette;
+mod camera_step;
 mod common_scene;
 mod crowd;
 mod envelope_camera;
@@ -11,6 +12,7 @@ mod graves;
 mod network_view;
 mod outer_counter;
 mod palette;
+mod replay_state;
 pub(in crate::hotseat_match) mod slope_pose;
 mod sprites;
 mod targeting;
@@ -18,9 +20,10 @@ mod team_draw;
 mod team_identity;
 mod team_labels;
 mod transforms;
-
+mod world_frame;
 mod world_paint;
 mod world_queue;
+
 #[cfg(test)]
 pub(in crate::hotseat_match) use team_identity::synthetic_font_style_bytes;
 pub(in crate::hotseat_match) use team_identity::{
@@ -33,8 +36,10 @@ use crate::scene_atlas::{MAX_ATLAS_FRAMES, SceneAtlas};
 use crate::sprite_preview::decode_sprite_preview_with_profile_at_phase;
 use crate::viewer::presentation as camera_ui;
 use crate::viewer::{PixelSize, ScalingMode, ViewerCamera, Viewport};
+pub(super) use replay_state::{EnvironmentBaseCheckpoint, ReplayPresentationState};
 pub(in crate::hotseat_match) use sprites::PreparedSprites;
 use sprites::Sprite;
+use std::collections::HashMap;
 use w2_formats::sprite::SpriteEnvelope;
 use w2_formats::sprite_layout::{SpriteAggregate, SpriteLayout};
 use w2_formats::sprite_select::select_index;
@@ -50,6 +55,8 @@ pub(super) struct MatchPresentation {
     palette: crate::hotseat_match::runtime::presentation::environment::PaletteTransform,
     dirty: bool,
     sprites: Vec<Sprite>,
+    sprite_index: HashMap<u32, usize>,
+    max_sprite_side: usize,
     camera: Option<ViewerCamera>,
     display_world_zoom: Option<crate::ui_display::WorldZoom>,
     display_reference_scale: f64,
@@ -81,28 +88,6 @@ pub(super) struct MatchPresentation {
     replay_overlay: crate::desktop::match_ui::ReplayOverlay,
     clock_motion: crate::desktop::match_ui::ClockMotion,
     environment_scene: crate::hotseat_match::runtime::presentation::environment::EnvironmentScene,
-}
-
-#[derive(Clone)]
-#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
-pub(super) struct EnvironmentBaseCheckpoint {
-    motion: crate::hotseat_match::runtime::presentation::environment::SceneMotion,
-    overlay: crate::desktop::match_ui::ReplayOverlay,
-    outer_counter: outer_counter::OuterCounter,
-    crowd: crowd::Crowd,
-    scene: crate::hotseat_match::runtime::presentation::environment::SceneBaseCheckpoint,
-    deferred_base_presentations: u64,
-    follow: follow::Follow,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ReplayPresentationState {
-    outer: outer_counter::OuterCounter,
-    clock: crate::hotseat_match::runtime::presentation::environment::SceneClock,
-    overlay: crate::desktop::match_ui::ReplayOverlay,
-    bound: bool,
-    crowd: crowd::Crowd,
-    stock_visibility: [bool; 6],
 }
 
 impl MatchPresentation {
@@ -170,6 +155,7 @@ impl MatchPresentation {
     pub(super) fn weapon_palette_fraction(&self) -> i32 {
         self.team_draw.palette_fraction()
     }
+
     pub(super) fn draw_weapon_palette_pointer(
         &mut self,
         painter: &ui::Painter,
@@ -181,6 +167,7 @@ impl MatchPresentation {
         environment_sprites::paint_pointer_marker(
             painter,
             &mut self.sprites,
+            &self.sprite_index,
             position,
             0x267 + team,
             0xa000,
@@ -265,63 +252,17 @@ impl MatchPresentation {
         });
     }
 
-    pub(super) fn center_on_active_worm(&mut self, core: &MatchCore) -> Result<(), String> {
-        let source = PixelSize::new(
-            u32::from(self.terrain.width),
-            u32::from(self.terrain.height),
-        )
-        .ok_or("The match image has no camera extent.")?;
-        let camera = self.camera.get_or_insert_with(|| {
-            ViewerCamera::new(
-                source,
-                Viewport::new(640.0, 480.0, 1.0).expect("fixed valid initial camera"),
-                ScalingMode::Classic,
-            )
-        });
-        camera.set_world_bounds(
-            core.camera_world_bounds()
-                .map(|word| f64::from(word) / 65536.0),
-        );
-        focus_active_worm(camera, core);
-        let center = camera.source_center();
-        self.follow.manual(w2_sim::ground_step::GroundPosition::new(
-            (center.x * 65536.0).round() as i32,
-            (center.y * 65536.0).round() as i32,
-        ));
-        Ok(())
-    }
-
-    pub(super) fn environment_base_checkpoint(&self) -> EnvironmentBaseCheckpoint {
-        EnvironmentBaseCheckpoint {
-            motion: self.scene_motion,
-            overlay: self.replay_overlay,
-            outer_counter: self.outer_counter,
-            crowd: self.crowd,
-            scene: self.environment_scene.base_checkpoint(),
-            deferred_base_presentations: self.deferred_base_presentations,
-            follow: self.follow.clone(),
-        }
-    }
-
-    pub(super) fn restore_environment_base_checkpoint(
-        &mut self,
-        checkpoint: EnvironmentBaseCheckpoint,
-    ) {
-        self.follow = checkpoint.follow;
-        self.scene_motion = checkpoint.motion;
-        self.replay_overlay = checkpoint.overlay;
-        self.outer_counter = checkpoint.outer_counter;
-        self.crowd = checkpoint.crowd;
-        self.deferred_base_presentations = checkpoint.deferred_base_presentations;
-        self.environment_scene
-            .restore_base_checkpoint(checkpoint.scene);
-    }
     pub(super) fn draw_match_menu_marker(
         &mut self,
         painter: &ui::Painter,
         position: ui::Pos2,
     ) -> Result<bool, String> {
-        environment_sprites::paint_menu_marker(painter, &mut self.sprites, position)
+        environment_sprites::paint_menu_marker(
+            painter,
+            &mut self.sprites,
+            &self.sprite_index,
+            position,
+        )
     }
 
     pub(super) fn new(core: &MatchCore) -> Result<Self, String> {
@@ -337,6 +278,17 @@ impl MatchPresentation {
             Some(sprites) => sprites.0.clone(),
             None => Self::prepare_sprites(core)?,
         };
+        let mut sprite_index = HashMap::with_capacity(sprites.len());
+        let mut max_sprite_side = 0usize;
+        for (slot, sprite) in sprites.iter().enumerate() {
+            sprite_index.entry(sprite.resource).or_insert(slot);
+            for atlas in &sprite.atlases {
+                let image = atlas.frames.image();
+                max_sprite_side = max_sprite_side
+                    .max(usize::from(image.width))
+                    .max(usize::from(image.height));
+            }
+        }
         let image = core.resources.scene.terrain_image();
         Ok(Self {
             terrain: PreviewImage {
@@ -358,6 +310,8 @@ impl MatchPresentation {
                 ),
             dirty: false,
             sprites,
+            sprite_index,
+            max_sprite_side,
             camera: None,
             display_world_zoom: None,
             display_reference_scale: 0.0,
@@ -394,6 +348,7 @@ impl MatchPresentation {
                 ),
         })
     }
+
     pub(super) fn terrain_changed(&mut self) {
         self.dirty = true;
     }
@@ -404,245 +359,6 @@ impl MatchPresentation {
         &self,
     ) -> crate::hotseat_match::runtime::presentation::environment::WindSceneSnapshot {
         self.scene_motion.wind_snapshot()
-    }
-
-    pub(super) fn begin_replay_presentation(&mut self) -> Result<(), String> {
-        self.outer_counter.begin_replay()?;
-        //Every still-owed live base packet keeps its canonical admission.
-        //Its presentation token moves through this same retained host now;
-        //when the packet commits after return it must not advance TV/counter
-        //again, or consume a later newly sampled outer token.
-        self.deferred_base_presentations = self.pending_scene_base_visits;
-        self.replay_presentation_bound = true;
-        self.replay_overlay.set_active(false);
-        Ok(())
-    }
-
-    pub(super) fn replay_presentation_state(&self) -> ReplayPresentationState {
-        ReplayPresentationState {
-            outer: self.outer_counter,
-            clock: self.scene_clock,
-            overlay: self.replay_overlay,
-            bound: self.replay_presentation_bound,
-            stock_visibility: self.stock_visibility,
-            crowd: self.crowd,
-        }
-    }
-
-    pub(super) fn set_replay_presentation_state(&mut self, state: ReplayPresentationState) {
-        self.outer_counter = state.outer;
-        self.scene_clock = state.clock;
-        self.replay_overlay = state.overlay;
-        self.replay_presentation_bound = state.bound;
-        self.stock_visibility = state.stock_visibility;
-        self.crowd = state.crowd;
-    }
-
-    pub(super) fn replay_preparation_complete(&mut self) {
-        if self.outer_counter.replay_prepared() {
-            self.replay_overlay.set_active(true);
-        }
-    }
-
-    pub(super) fn replay_scene_exposed(&self) -> bool {
-        self.replay_overlay.active()
-    }
-
-    pub(super) fn replay_entry_waiting(&self, forced_draw: bool) -> bool {
-        self.outer_counter.replay_entry_waiting(forced_draw)
-    }
-
-    pub(super) fn finish_replay_presentation(&mut self) {
-        self.outer_counter.finish_replay();
-        self.replay_overlay.set_active(false);
-    }
-
-    ///Read the actual admitted outer word, never the simulation's268 counter.
-    ///Ordinary pause and the proved natural/confirmed-draw result producers
-    ///retain their original parent routing; replay entry remains unbound.
-    pub(in crate::hotseat_match) fn outer_presentation_counter(
-        &self,
-        core: &MatchCore,
-    ) -> Result<u32, String> {
-        if !core.configuration.match_menu_scope.local_commands() {
-            return self.network_view.as_ref().map_or_else(
-                || {
-                    Err(format!(
-                        "Original outer presentation counter unavailable: {}",
-                        outer_counter::NETWORK
-                    ))
-                },
-                network_view::NetworkViewClock::word,
-            );
-        }
-        self.outer_counter.word()
-    }
-
-    pub(super) fn observe_outer_counter_profile(&mut self, core: &MatchCore, replay_driven: bool) {
-        if !core.configuration.match_menu_scope.local_commands() {
-            self.outer_counter.unavailable(outer_counter::NETWORK);
-        } else if replay_driven && !self.replay_presentation_bound {
-            self.outer_counter.unavailable(outer_counter::REPLAY);
-        }
-    }
-
-    ///The original palette consumer borrows these two independent owners:
-    ///outer446a60's312c fade, and authoritative426c80's3128 envelope gain.
-    ///Reading either cannot supply a work tick or advance a presentation visit.
-    pub(super) fn palette_words(&self, core: &MatchCore) -> Result<[i32; 2], String> {
-        self.outer_presentation_counter(core)?;
-        Ok([
-            if core.configuration.match_menu_scope.local_commands() {
-                self.outer_counter.ordinary_fade()?
-            } else {
-                self.network_view
-                    .as_ref()
-                    .ok_or("Modern network display clock is not bound.")?
-                    .fade()?
-            },
-            core.environment_envelope.gain,
-        ])
-    }
-
-    pub(super) fn environment_next_emission(&self, core: &MatchCore) -> Option<[i32; 2]> {
-        self.environment_scene
-            .next_emission(core, &self.scene_motion)
-    }
-
-    pub(super) fn environment_base_visit(
-        &mut self,
-        core: &mut MatchCore,
-        advance_overlay: bool,
-        emission: Option<[i32; 2]>,
-    ) -> Result<super::super::engine::BaseEventReceipt, String> {
-        //Same3ed event owner, never drawing cadence. Original a788 is the
-        //replay owner's actual active mode;45b1b0 hides wind while it is set.
-        let mut overlay = self.replay_overlay;
-        let mut motion = self.scene_motion;
-        let deferred = advance_overlay && self.deferred_base_presentations != 0;
-        if advance_overlay && !deferred {
-            overlay.base_visit();
-        }
-        motion.begin_base_visit(core.configuration.wind_percent != 0 && !overlay.active());
-        //Only the live host's admitted3ed token advances the envelope.
-        //Historical work can update423 target but supplies no new host token.
-        let mut crowd = self.crowd;
-        if advance_overlay {
-            crowd.base_3ed(overlay.active());
-        }
-        //4287b5..4287da: follow occurs once on delivered3ed, before child traversal.
-        //428b30 reads the summed mouse moves just before; it never keeps them.
-        self.mouse_camera.visit();
-        let mut follow = self.follow.clone();
-        follow.before_children(core);
-        //The worm3ed idle phrase reads9dd8 before this visit's446a60.
-        let outer = self.outer_presentation_counter(core).ok();
-        let receipt = self
-            .environment_scene
-            .base_visit(core, &motion, emission, outer)?;
-        self.follow = follow;
-        self.crowd = crowd;
-        motion.finish_base_visit();
-        if advance_overlay {
-            if deferred {
-                self.deferred_base_presentations -= 1;
-            } else {
-                self.outer_counter.complete_ordinary(core.forced_draw());
-            }
-        }
-        self.replay_overlay = overlay;
-        self.scene_motion = motion;
-        Ok(receipt)
-    }
-
-    ///The426e10 crowd volume for the committed audio consumer.
-    pub(super) fn crowd_volume(&self) -> i32 {
-        self.crowd.gain()
-    }
-
-    pub(super) fn crowd_target(&self) -> i32 {
-        self.crowd.target()
-    }
-
-    pub(super) fn adopt_replay_crowd_target(&mut self, target: i32) {
-        if self.replay_overlay.active() {
-            self.crowd.adopt_replay_target(target);
-        }
-    }
-
-    pub(super) fn environment_elapsed(&mut self, elapsed: std::time::Duration) {
-        let intervals = self.scene_clock.elapsed(elapsed);
-        self.outer_counter.admit(intervals);
-        self.pending_scene_base_visits = self
-            .pending_scene_base_visits
-            .saturating_add(u64::from(intervals));
-    }
-
-    pub(super) fn replay_overlay_elapsed(
-        &mut self,
-        elapsed: std::time::Duration,
-        forced_draw: bool,
-    ) {
-        if !self.replay_presentation_bound {
-            self.outer_counter.unavailable(outer_counter::REPLAY);
-        }
-        self.outer_counter.admit(self.scene_clock.elapsed(elapsed));
-        //Only preexisting or newly sampled host tokens enter this bounded
-        //visit. Recorded3ed packets and historical/work pumps supply none.
-        for _ in 0..outer_counter::MAX_REPLAY_UNSETTLED_VISITS {
-            if !self.outer_counter.has_pending() {
-                break;
-            }
-            self.replay_overlay.base_visit();
-            self.crowd.base_3ed(self.replay_overlay.active());
-            if self.outer_counter.complete_ordinary(forced_draw) {
-                self.replay_overlay.set_active(true);
-            }
-        }
-        if self.outer_counter.has_pending() {
-            let mut envelope = self.replay_overlay;
-            envelope.base_visit();
-            let pending = self.outer_counter.pending();
-            if envelope != self.replay_overlay || !self.outer_counter.complete_settled(forced_draw)
-            {
-                self.outer_counter.unavailable(outer_counter::UNSETTLED);
-            } else {
-                self.crowd.base_many(pending, self.replay_overlay.active());
-            }
-        }
-    }
-
-    ///Deterministic replay/acceptance supplies one logical base interval per
-    ///explicit step. The live host supplies its existing elapsed sample instead.
-    pub(super) fn queue_environment_base_visit(&mut self) {
-        //The deterministic host explicitly supplies one20ms parent interval.
-        //Playback's ordinary-work path does not call this admission method.
-        self.outer_counter.admit(1);
-        self.pending_scene_base_visits = self.pending_scene_base_visits.saturating_add(1);
-    }
-
-    pub(super) fn has_environment_base_visit(&self) -> bool {
-        self.pending_scene_base_visits != 0
-    }
-
-    pub(super) fn consume_environment_base_visit(&mut self) {
-        self.pending_scene_base_visits = self.pending_scene_base_visits.saturating_sub(1);
-    }
-
-    pub(super) fn clock_work_visit(&mut self, step: super::super::engine::ClockWork) {
-        self.clock_motion
-            .work_visit(step.hide_before, step.hide_after, step.show_after);
-    }
-
-    pub(super) fn environment_work_visit(&mut self, core: &MatchCore) {
-        self.scene_motion.accepted_work_visit();
-        //424330's aim words advance on the same committed 3ea visit (#184).
-        self.environment_scene.aim_work_visit(core);
-        self.environment_scene.clouds_work_visit(core);
-        //The controller's force notification follows the scene's work visit.
-        //The next work visit approaches this new committed target.
-        self.scene_motion
-            .wind_changed(core.movement().environment().force_x);
     }
 
     pub(super) fn target_feedback(&mut self, message: String) {
@@ -670,7 +386,7 @@ impl MatchPresentation {
     }
 
     /// The installed desktop draws this compact header above its scrolling
-    /// controls. A standalone viewport draws it here instead. Egui owns the
+    /// controls. A standalone viewport draws it here instead. w2-ui owns the
     /// per-frame admission marker; canonical simulation contains no UI state.
     pub(super) fn draw_status(
         &self,
@@ -795,9 +511,8 @@ impl MatchPresentation {
                 .filter_map(|entry| entry.fire_spark)
                 .any(|spark| {
                     !self
-                        .sprites
-                        .iter()
-                        .any(|sprite| sprite.resource == (spark.resource as u32 & 0xffff))
+                        .sprite_index
+                        .contains_key(&(spark.resource as u32 & 0xffff))
                 })
         {
             ui.label("Decorative fire sparks use simple markers when their optional sprite is unavailable.");
@@ -819,177 +534,17 @@ impl MatchPresentation {
         } else {
             self.targeting.controls(ui, core, self.target_input_enabled)
         };
-        let source = PixelSize::new(
-            u32::from(self.terrain.width),
-            u32::from(self.terrain.height),
-        )
-        .ok_or("The match image has no camera extent.")?;
-        let initial = Viewport::new(
-            f64::from(ui.available_width().max(1.0)),
-            f64::from(ui.available_height().max(1.0)),
-            f64::from(ui.ctx().pixels_per_point()),
-        )
-        .ok_or("The match viewport has invalid dimensions.")?;
-        if !immersive {
-            self.motion_controls(ui);
-        }
-        let camera = self.camera.get_or_insert_with(|| {
-            let mut camera = ViewerCamera::new(source, initial, ScalingMode::Classic);
-            camera.focus_source(960.0, 348.0, 1.0);
-            camera
-        });
-        camera.set_world_bounds(
-            core.camera_world_bounds()
-                .map(|word| f64::from(word) / 65536.0),
-        );
-        //Only the normal desktop publishes this setting. Existing embedded
-        //read-only exporters keep their explicit camera profiles.
-        if let Some(choice) = crate::ui_display::Selection::current(ui.ctx()) {
-            camera.set_continuous_world_zoom(true);
-            // World framing is independent of the requested UI size. Physical
-            // output chooses the original-sized reference; UI PPP only maps
-            // the same world view into logical points for this pass.
-            let reference = crate::ui_display::Selection::reference_world_scale(ui.ctx());
-            if self.display_world_zoom != Some(choice.world_zoom()) {
-                let center = camera.source_center();
-                camera.set_pixel_scale(reference * choice.world_zoom().factor());
-                camera.center_on(center.x, center.y);
-            } else if self.display_reference_scale > 0.0
-                && self.display_reference_scale != reference
-            {
-                let center = camera.source_center();
-                camera.set_pixel_scale(
-                    camera.physical_scale() * reference / self.display_reference_scale,
-                );
-                camera.center_on(center.x, center.y);
-            }
-            self.display_world_zoom = Some(choice.world_zoom());
-            self.display_reference_scale = reference;
-        }
-        if self.follow.enabled && !self.reduced_motion {
-            let fraction = if self.smooth_motion {
-                self.motion_fraction
-            } else {
-                1.0
-            };
-            let center = self.follow.sample(fraction);
-            camera.center_on(center.x, center.y);
-        }
-        let controls_before = (
-            camera.source_center(),
-            camera.physical_scale(),
-            camera.mode(),
-        );
-        if !immersive {
-            camera_ui::controls(ui, camera, "Fit match", ["Classic", "Adaptive"]);
-        }
-        let mut manual = controls_before
-            != (
-                camera.source_center(),
-                camera.physical_scale(),
-                camera.mode(),
-            );
-        if !immersive {
-            self.environment_scene
-                .controls(ui, core.configuration.scene_detail);
-            let focus = ui.button("Focus active worm");
-            if focus.gained_focus() {
-                focus.scroll_to_me(Some(ui::Align::Center));
-            }
-            if focus.clicked() {
-                focus_active_worm(camera, core);
-                manual = true;
-            }
-        }
-        let scale_before_canvas = camera.physical_scale();
-        //Observe the existing canvas owner's eligible wheel input before it
-        //consumes that delta. Fit/DPI resize can change scale without a gesture.
-        let zoom_was_eligible = ui.input(|input| {
-            input.modifiers.alt
-                && !input.modifiers.ctrl
-                && !input.modifiers.shift
-                && !input.modifiers.command
-                && input.smooth_scroll_delta.y != 0.0
-        });
-        let edge_pan = crate::world_pointer::edge_pan(ui.ctx());
-        let classic_mouse = crate::world_pointer::mouse_camera(ui.ctx());
-        let drag_pan = !edge_pan && !classic_mouse;
-        //A map target cursor owns the mouse ahead of 428b30 (4125a4), as the
-        //weapon panel does; the input routing already leaves that one out.
-        let mouse_camera = classic_mouse && !self.targeting.accepts_map_pointer();
-        let canvas = camera_ui::canvas_with_focus(
-            ui,
-            camera,
-            ui.available_size().max(ui::vec2(1.0, 128.0)),
-            "Match camera",
-            Color32::from_rgb(18, 29, 46),
-            !immersive,
-            drag_pan,
-        );
+        let canvas = self.step_camera(ui, core, immersive)?;
         let viewport = canvas.response.rect;
-        manual |= edge_pan && edge_scroll(ui, camera, viewport);
-        if mouse_camera {
-            let motion = ui.input(|input| {
-                input
-                    .focused
-                    .then_some([input.pointer.motion.x, input.pointer.motion.y])
-            });
-            if let Some(motion) = motion
-                && let Some([x, y]) = self.mouse_camera.motion(motion, self.follow.quiet())
-            {
-                //428bf8..428c2e adds the move to the target: the view travels
-                //with the mouse, unlike a drag, which carries the world along.
-                let scale = camera.scale_points_per_pixel();
-                camera.pan_by(-f64::from(x) * scale, -f64::from(y) * scale);
-                ui.ctx().request_repaint();
-                manual = true;
-            }
-        }
-        //Response focus queries borrow Context again; never nest one inside
-        //the input reader, which already holds the same Context lock.
-        let canvas_has_focus = canvas.response.has_focus();
-        manual |= (drag_pan && canvas.response.dragged())
-            || (zoom_was_eligible
-                && canvas.response.hovered()
-                && camera.physical_scale() != scale_before_canvas)
-            || ui.input(|input| {
-                canvas_has_focus
-                    && input.focused
-                    && input.modifiers == ui::Modifiers::NONE
-                    && [
-                        ui::Key::ArrowLeft,
-                        ui::Key::ArrowRight,
-                        ui::Key::ArrowUp,
-                        ui::Key::ArrowDown,
-                    ]
-                    .into_iter()
-                    .any(|key| input.key_pressed(key))
-            });
-        if manual {
-            let center = camera.source_center();
-            self.follow.manual(w2_sim::ground_step::GroundPosition::new(
-                (center.x * 65536.0).round() as i32,
-                (center.y * 65536.0).round() as i32,
-            ));
-        }
-        let points_per_world = camera.scale_points_per_pixel();
-        self.follow.surface([
-            (f64::from(viewport.width()) / points_per_world).round() as i32,
-            (f64::from(viewport.height()) / points_per_world).round() as i32,
-        ]);
         let max_side = ui.ctx().input(|input| input.max_texture_side);
         if usize::from(self.terrain.width) > max_side
             || usize::from(self.terrain.height) > max_side
             || self.environment_scene.exceeds_texture_limit(max_side)
-            || self.sprites.iter().any(|sprite| {
-                sprite.atlases.iter().any(|atlas| {
-                    usize::from(atlas.frames.image().width) > max_side
-                        || usize::from(atlas.frames.image().height) > max_side
-                })
-            })
+            || self.max_sprite_side > max_side
         {
             return Err("The graphics device cannot display this match's textures.".to_owned());
         }
+        let camera = self.camera.as_ref().expect("initialized match camera");
         let texture_context = ui.ctx().clone();
         let terrain_rgba = self
             .terrain_palette_rgba
@@ -1030,6 +585,7 @@ impl MatchPresentation {
             ),
             camera,
         );
+        let terrain_texture = texture.id();
         let scale = canvas.image_rect.width() / f32::from(self.terrain.width);
         let origin = canvas.image_rect.min;
         let painter = ui
@@ -1121,6 +677,7 @@ impl MatchPresentation {
             environment_sprites::paint_pointer_marker(
                 &painter,
                 &mut self.sprites,
+                &self.sprite_index,
                 pointer,
                 0x267 + self.team_draw.pointer_team(),
                 0xa000,
@@ -1134,7 +691,12 @@ impl MatchPresentation {
                 .team_draw
                 .cursor_sprite()
                 .map(|(resource, phase)| {
-                    environment_sprites::frame_available(&self.sprites, resource, phase)
+                    environment_sprites::frame_available(
+                        &self.sprites,
+                        &self.sprite_index,
+                        resource,
+                        phase,
+                    )
                 })
                 .transpose()?
                 .unwrap_or(false);
@@ -1198,351 +760,31 @@ impl MatchPresentation {
                     && entry.order == key
             })
         });
-        if let Some(queue) = complete_queue {
-            use crate::hotseat_match::runtime::presentation::environment::SceneDraw;
-            use world_queue::Draw;
-            for submission in queue {
-                if Self::paint_original_announcement(
-                    ui,
-                    viewport,
-                    [viewport.width() as i32, 480],
-                    core,
-                    (outer_counter, self.replay_overlay.visibility()),
-                    (palette, &self.stock_visibility),
-                    &submission.draw,
-                ) {
-                    continue;
-                }
-                match submission.draw {
-                    Draw::PreAction { .. } => {
-                        unreachable!("handled by the actual screen recipient")
-                    }
-                    //The root pointer is retained in the SAME CRT permutation.
-                    //Its supported host HUD remains painted below; this does
-                    //not claim the unported native HUD bitmap/occlusion gate.
-                    Draw::Root(_marker) => {}
-                    Draw::Replay(packet) => {
-                        crate::desktop::match_ui::ReplayOverlay::paint_submission_with_colours(
-                            ui,
-                            viewport,
-                            &core.resources.match_ui_art,
-                            packet,
-                            palette.words()[0],
-                            |rgb| {
-                                palette.colour(
-                                crate::hotseat_match::runtime::presentation::environment::PaletteGroup::One,
-                                rgb,
-                            )
-                            },
-                        )?;
-                    }
-                    Draw::Scene(SceneDraw::Terrain) => {
-                        self.environment_scene.terrain_painter(&painter).image(
-                            texture.id(),
-                            Rect::from_min_size(
-                                terrain_origin,
-                                ui::vec2(
-                                    f32::from(self.terrain.width),
-                                    f32::from(self.terrain.height),
-                                ) * scale,
-                            ),
-                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                    Draw::Scene(draw) => {
-                        if let Some(request) =
-                            self.environment_scene.paint_submission(&painter, draw)
-                        {
-                            environment_sprites::paint_admitted(
-                                &painter,
-                                &mut self.sprites,
-                                request,
-                            )?;
-                        }
-                    }
-                    Draw::World(WorldFrameDraw::Actor { slot }) => Self::paint_world_actor(
-                        &mut self.sprites,
-                        WorldPaintContext {
-                            ui,
-                            core,
-                            camera,
-                            painter: &painter,
-                            transforms: &self.transforms,
-                            fraction: motion_fraction,
-                            frame: frame_view.with_motion(self.transforms.painted(
-                                super::super::engine::common_registry::RegistryEntity::Actor {
-                                    slot: slot as u8,
-                                },
-                                motion_fraction,
-                            ))?,
-                        },
-                        slot,
-                        false,
-                    )?,
-                    Draw::World(WorldFrameDraw::Projectile { slot, placed }) => {
-                        let projectile = core
-                            .projectiles()
-                            .get(slot)
-                            .and_then(Option::as_ref)
-                            .ok_or(
-                                "The sorted projectile admission no longer has its committed body.",
-                            )?;
-                        Self::paint_world_projectile(
-                            &mut self.sprites,
-                            &mut self.strike_render,
-                            WorldPaintContext { ui, core, camera, painter: &painter, transforms: &self.transforms, fraction: motion_fraction,
-                                frame: frame_view.with_motion(self.transforms.painted(
-                                    super::super::engine::common_registry::RegistryEntity::Projectile { slot: slot as u16, order: projectile.order }, motion_fraction))? },
-                            projectile,
-                            submission.order,
-                            placed,
-                            fire_preferences,
-                        )?;
-                    }
-                    Draw::World(WorldFrameDraw::Grave { slot, words }) => world_queue::paint_grave(
-                        &painter,
-                        &mut self.sprites,
-                        core,
-                        slot,
-                        words,
-                        frame_view.with_motion(self.transforms.painted(
-                            super::super::engine::common_registry::RegistryEntity::Grave {
-                                slot: slot as u16,
-                                order: 0,
-                            },
-                            motion_fraction,
-                        ))?,
-                    )?,
-                    mut overlay => {
-                        let mut overlay_frame = frame_view;
-                        if let Some(owner) = world_queue::fuse_owner(submission.owner, &overlay) {
-                            overlay_frame = frame_view
-                                .with_motion(self.transforms.painted(owner, motion_fraction))?;
-                        }
-                        if let Some(
-                            super::super::engine::common_registry::RegistryEntity::Actor { slot },
-                        ) = submission.owner
-                        {
-                            let slot = usize::from(slot);
-                            match &mut overlay {
-                                Draw::Line(points) => {
-                                    *points = self.transforms.line(slot, points, motion_fraction)
-                                }
-                                Draw::Label { .. } | Draw::HealthNotice { .. } => {
-                                    overlay_frame = frame_view.with_motion(self.transforms.painted(
-                                        super::super::engine::common_registry::RegistryEntity::Actor { slot: slot as u8 }, motion_fraction))?;
-                                }
-                                Draw::Sprite {
-                                    position,
-                                    resource: 0x1db,
-                                    ..
-                                } => {
-                                    overlay_frame = frame_view.with_motion(self.transforms.tip(
-                                        slot,
-                                        *position,
-                                        motion_fraction,
-                                    ))?;
-                                }
-                                _ => {}
-                            }
-                        }
-                        world_queue::paint_overlay(
-                            overlay,
-                            &painter,
-                            &mut self.sprites,
-                            ui,
-                            core,
-                            overlay_frame,
-                            palette,
-                        )?;
-                    }
-                }
-            }
-        } else {
-            if original_scene {
-                self.environment_scene.paint(
-                    &painter,
-                    crate::hotseat_match::runtime::presentation::environment::ScenePass::BeforeTerrain,
-                );
-            }
-            let terrain_painter = if original_scene {
-                self.environment_scene.terrain_painter(&painter)
-            } else {
-                painter.clone()
-            };
-            terrain_painter.image(
-                texture.id(),
-                Rect::from_min_size(
-                    terrain_origin,
-                    ui::vec2(
-                        f32::from(self.terrain.width),
-                        f32::from(self.terrain.height),
-                    ) * scale,
-                ),
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-            if original_scene {
-                self.environment_scene.paint(
-                    &painter,
-                    crate::hotseat_match::runtime::presentation::environment::ScenePass::AfterTerrain,
-                );
-            }
-            if original_scene
-                && let Err(error) = environment_sprites::paint(
-                    &painter,
-                    &mut self.sprites,
-                    self.environment_scene.emitted_sprites(),
-                )
-            {
-                ui.add(ui::Label::new(error).wrap());
-            }
-            if !original_scene {
-                crate::hotseat_match::runtime::presentation::environment::water_overlay(
-                    &painter,
-                    origin,
-                    scale,
-                    self.terrain.width,
-                    core.movement().environment().waterline,
-                );
-            }
-            // Retain entity/child traversal and one depth sort even when the
-            // optional scene root is unavailable.
-            for submission in world_queue::prepare_projectile_fallback_with_root(
+        self.paint_world_frame(
+            ui,
+            complete_queue,
+            world_frame::WorldFrameArgs {
                 core,
-                world_queue::RootDrawState {
-                    clock,
-                    caption_phase: core.root_hud().caption_phase_12c(),
-                    team_rows: core.root_hud().team_rows(),
-                    replay: &replay_packets,
-                    team_draw: Some(&self.team_draw),
-                },
-            )? {
-                if Self::paint_original_announcement(
-                    ui,
-                    viewport,
-                    [viewport.width() as i32, 480],
-                    core,
-                    (outer_counter, self.replay_overlay.visibility()),
-                    (palette, &self.stock_visibility),
-                    &submission.draw,
-                ) {
-                    continue;
-                }
-                if let world_queue::Draw::Replay(packet) = submission.draw {
-                    crate::desktop::match_ui::ReplayOverlay::paint_submission_with_colours(
-                        ui,
-                        viewport,
-                        &core.resources.match_ui_art,
-                        packet,
-                        palette.words()[0],
-                        |rgb| {
-                            palette.colour(crate::hotseat_match::runtime::presentation::environment::PaletteGroup::One, rgb)
-                        },
-                    )?;
-                } else if let world_queue::Draw::Root(_) = submission.draw {
-                    //Other root HUD roles retain their existing painter below.
-                } else if let world_queue::Draw::World(WorldFrameDraw::Actor { slot }) =
-                    submission.draw
-                {
-                    Self::paint_world_actor(
-                        &mut self.sprites,
-                        WorldPaintContext {
-                            ui,
-                            core,
-                            camera,
-                            painter: &painter,
-                            transforms: &self.transforms,
-                            fraction: motion_fraction,
-                            frame: frame_view.with_motion(self.transforms.painted(
-                                super::super::engine::common_registry::RegistryEntity::Actor {
-                                    slot: slot as u8,
-                                },
-                                motion_fraction,
-                            ))?,
-                        },
-                        slot,
-                        true,
-                    )?;
-                } else if let world_queue::Draw::World(WorldFrameDraw::Projectile {
-                    slot,
-                    placed,
-                }) = submission.draw
-                {
-                    let projectile = core.projectiles()[slot]
-                        .as_ref()
-                        .ok_or("Missing preview projectile owner.")?;
-                    Self::paint_world_projectile(
-                        &mut self.sprites,
-                        &mut self.strike_render,
-                        WorldPaintContext {
-                            ui,
-                            core,
-                            camera,
-                            painter: &painter,
-                            transforms: &self.transforms,
-                            fraction: motion_fraction,
-                            frame: frame_view.with_motion(self.transforms.painted(
-                                super::super::engine::common_registry::RegistryEntity::Projectile {
-                                    slot: slot as u16,
-                                    order: projectile.order,
-                                },
-                                motion_fraction,
-                            ))?,
-                        },
-                        projectile,
-                        submission.order,
-                        placed,
-                        fire_preferences,
-                    )?;
-                } else if let world_queue::Draw::World(WorldFrameDraw::Grave { slot, words }) =
-                    submission.draw
-                {
-                    world_queue::paint_grave(
-                        &painter,
-                        &mut self.sprites,
-                        core,
-                        slot,
-                        words,
-                        frame_view.with_motion(self.transforms.painted(
-                            super::super::engine::common_registry::RegistryEntity::Grave {
-                                slot: slot as u16,
-                                order: 0,
-                            },
-                            motion_fraction,
-                        ))?,
-                    )?;
-                } else {
-                    let overlay_frame =
-                        match world_queue::fuse_owner(submission.owner, &submission.draw) {
-                            Some(owner) => frame_view
-                                .with_motion(self.transforms.painted(owner, motion_fraction))?,
-                            None => frame_view,
-                        };
-                    world_queue::paint_overlay(
-                        submission.draw,
-                        &painter,
-                        &mut self.sprites,
-                        ui,
-                        core,
-                        overlay_frame,
-                        palette,
-                    )?;
-                }
-            }
-            if original_scene {
-                self.environment_scene.paint(
-                    &painter,
-                    crate::hotseat_match::runtime::presentation::environment::ScenePass::AfterActors,
-                );
-            }
-        }
-        let original_target = core.turn.active.is_some_and(|(team, _)| {
-            self.sprites
-                .iter()
-                .any(|sprite| sprite.resource == 0x26d + u32::from(team))
-        });
+                painter: &painter,
+                viewport,
+                terrain_texture,
+                terrain_origin,
+                origin,
+                scale,
+                frame_view,
+                motion_fraction,
+                original_scene,
+                outer_counter,
+                palette,
+                clock,
+                replay_packets: &replay_packets,
+                fire_preferences,
+            },
+        )?;
+        let original_target = core
+            .turn
+            .active
+            .is_some_and(|(team, _)| self.sprite_index.contains_key(&(0x26d + u32::from(team))));
         if !original_target {
             targeting::marker(&painter, core, origin, scale, world_view)?;
         }
@@ -1558,7 +800,7 @@ impl MatchPresentation {
             core,
             core.sudden_death.round_ms,
             core.sudden_death.active,
-            inks,
+            &inks,
             clock,
         );
         let wind = self.environment_wind_snapshot();
@@ -1595,56 +837,4 @@ impl MatchPresentation {
             .describe(ui, viewport, &core.resources.match_ui_art, true);
         Ok(target_proposal)
     }
-}
-
-/// The authoritative body uses16.16 positions; ViewerCamera uses source pixels.
-/// Presentation conversion never modifies the body or any canonical field.
-fn focus_active_worm(camera: &mut ViewerCamera, core: &MatchCore) {
-    if let Some(actor) = core
-        .turn
-        .active
-        .map(super::super::controls::physical_slot)
-        .and_then(|slot| core.movement().actors()[slot].as_ref())
-    {
-        let point = actor.words().body.contact.landing.position;
-        camera.focus_source(
-            f64::from(point.x) / 65536.0,
-            f64::from(point.y.wrapping_sub(32 << 16)) / 65536.0,
-            4.0,
-        );
-    }
-}
-
-/// Move the camera while the pointer rests near an edge of the battlefield,
-/// faster the closer it is. Returns whether the camera moved.
-fn edge_scroll(ui: &ui::Ui, camera: &mut ViewerCamera, viewport: ui::Rect) -> bool {
-    /// Points per second at the very edge.
-    const SPEED: f32 = 900.0;
-    let Some((pointer, dt)) = ui.input(|input| {
-        let pointer = input.pointer.hover_pos().filter(|_| input.focused)?;
-        Some((pointer, input.predicted_dt.clamp(0.0, 0.1)))
-    }) else {
-        return false;
-    };
-    if !viewport.contains(pointer) {
-        return false;
-    }
-    let margin = (viewport.width().min(viewport.height()) * 0.05).clamp(12.0, 40.0);
-    let push = |low: f32, high: f32, at: f32| {
-        if at < low + margin {
-            (low + margin - at) / margin
-        } else if at > high - margin {
-            (high - margin - at) / margin
-        } else {
-            0.0
-        }
-    };
-    let x = push(viewport.left(), viewport.right(), pointer.x).clamp(-1.0, 1.0);
-    let y = push(viewport.top(), viewport.bottom(), pointer.y).clamp(-1.0, 1.0);
-    if x == 0.0 && y == 0.0 {
-        return false;
-    }
-    camera.pan_by(f64::from(x * SPEED * dt), f64::from(y * SPEED * dt));
-    ui.ctx().request_repaint();
-    true
 }

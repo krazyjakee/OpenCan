@@ -72,14 +72,7 @@ impl DesktopShell {
                         self.team_panel.frontend_library_ready = true;
                         self.team_panel.editor = TeamEditor::new(library);
                         self.team_panel.slots = [None; 6];
-                        let first = self
-                            .team_panel
-                            .editor
-                            .library()
-                            .teams()
-                            .first()
-                            .map(|team| team.id());
-                        self.team_panel.select(first);
+                        self.team_panel.select_first();
                         self.restore_team_slots();
                         self.team_panel.message = "Saved team library restored.".to_owned();
                     }
@@ -90,14 +83,7 @@ impl DesktopShell {
                             // so the editor never depends on which of the load
                             // and an earlier selection finished first.
                             if in_teams {
-                                let first = self
-                                    .team_panel
-                                    .editor
-                                    .library()
-                                    .teams()
-                                    .first()
-                                    .map(|team| team.id());
-                                self.team_panel.select(first);
+                                self.team_panel.select_first();
                             }
                         } else {
                             self.team_panel.message =

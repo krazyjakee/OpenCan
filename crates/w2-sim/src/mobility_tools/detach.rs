@@ -8,25 +8,10 @@ pub enum MobilityDetachOutcome {
     Detached,
 }
 
-///Actual borrowed Jump405 admission, common154 store and virtual114. Spring
-///reads the SAME retained Bungee1d8; no copied tether, retreat or jump scalar.
-pub trait MobilityDetachWorld: MobilityWorld {
-    fn input_gate_9d3a(&self, source: usize) -> Result<u8, Self::Error>;
-    fn override_ec(&mut self, source: usize) -> Result<u32, Self::Error>;
-    fn fall_damage_byte(&self) -> u8;
-    fn fall_context_154(&mut self, source: usize, value: u32) -> Result<(), Self::Error>;
-    fn spring_1d8(&self, source: usize) -> Result<i32, Self::Error>;
-    fn detach_impulse_114(
-        &mut self,
-        source: usize,
-        impulse: MotionVelocity,
-    ) -> Result<(), Self::Error>;
-}
-
 ///Cached41a9a0/41b41b..438,79 at41b5ac..5db,7a at41b5e0..5fb.
 ///Route before ordinary Jump's clear104 rejection.405 detaches;406 has no
 ///79/7a branch. Bungee impulse happens BEFORE common entry releases its tether.
-pub fn detach_mobility<W: MobilityDetachWorld>(
+pub fn detach_mobility<W: MobilityWorld>(
     world: &mut W,
     source: usize,
     tag: u32,

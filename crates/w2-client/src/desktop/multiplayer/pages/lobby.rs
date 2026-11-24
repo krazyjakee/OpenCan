@@ -65,16 +65,12 @@ impl DesktopShell {
         }
     }
 
-    /// The host's or a joined player's lobby.
-    pub(super) fn lobby_page(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) {
-        let Some(view) = self.lobby_view() else {
-            return;
-        };
+    pub(super) fn lobby_page(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) -> Option<LobbySummary> {
+        let view = self.lobby_view()?;
         let layout = Layout::new(&self.menu_panel, if view.host { 203 } else { 205 }, origin);
         layout.apply_font(ui);
         let mut input = LobbyInput::default();
         let enabled = !view.starting;
-        // Players & Teams: each player, then the teams they play.
         heading_group(ui, at(origin, 10.0, 32.0, 160.0, 152.0), "Players & Teams");
         let mut rows = Vec::new();
         let mut peers = Vec::new();
@@ -171,7 +167,6 @@ impl DesktopShell {
                 input.release = mine;
             }
         }
-        // Chat: the history, its entry line, Send and the host's join code.
         heading_group(ui, at(origin, 178.0, 32.0, 280.0, 152.0), "Chat");
         chat_box(ui, at(origin, 184.0, 46.0, 268.0, 108.0), &view.chat);
         let response = limited_edit(
@@ -219,7 +214,6 @@ impl DesktopShell {
                 self.multiplayer.message = "Join code copied. Send it to your friends.".into();
             }
         }
-        // Having a Look: players without a team (spectators).
         heading_group(ui, at(origin, 466.0, 32.0, 160.0, 152.0), "Having a Look");
         let watchers: Vec<_> = view
             .members
@@ -358,7 +352,6 @@ impl DesktopShell {
                 }
             }
         } else if !yours {
-            // Eyes: watch instead of play.
             let playing = view.plays(view.local) || !self.multiplayer.offered.is_empty();
             // 0x439a5e: Eyes (1202) faces 258 normal, 256 hot, 257 disabled.
             let eyes = art_button(
@@ -381,27 +374,32 @@ impl DesktopShell {
             }
         }
         layout.finish(ui);
-        self.multiplayer.lobby_state = Some(LobbySummary {
+        let summary = LobbySummary {
             host: view.host,
             ready: view.ready,
-            blocker: view.blocker.clone(),
-            setup: view.setup.clone(),
+            blocker: view.blocker,
+            setup: view.setup,
             starting: view.starting,
-        });
+        };
         self.apply_lobby_input(input);
+        Some(summary)
     }
 
-    /// The row under the lobby or between-rounds page: Ready, the host's
-    /// pending changes, the shared replay. Returns what the footer should add:
-    /// the host's start blocker, or the joiner's Setup check.
-    pub(super) fn lobby_actions(&mut self, ui: &mut ui::Ui, origin: ui::Pos2) -> Option<String> {
+    /// Action row below the lobby/between-rounds page; returns any footer note
+    /// (the host's start blocker or the joiner's Setup check).
+    pub(super) fn lobby_actions(
+        &mut self,
+        ui: &mut ui::Ui,
+        origin: ui::Pos2,
+        summary: LobbySummary,
+    ) -> Option<String> {
         let LobbySummary {
             host,
             ready,
             blocker,
             setup,
             starting,
-        } = self.multiplayer.lobby_state.clone()?;
+        } = summary;
         let note = if host {
             blocker
         } else {

@@ -4,9 +4,46 @@ use super::*;
 impl Context {
     pub fn accesskit_node_builder(&self, id: Id, f: impl FnOnce(&mut accesskit::Node)) {
         let mut s = lock(&self.0.frame);
-        f(s.nodes
+        let before = s
+            .nodes
+            .get(&id)
+            .filter(|node| !node.children().is_empty())
+            .map(|node| node.children().to_vec());
+        let node = s
+            .nodes
             .entry(id)
-            .or_insert_with(|| accesskit::Node::new(accesskit::Role::GenericContainer)));
+            .or_insert_with(|| accesskit::Node::new(accesskit::Role::GenericContainer));
+        f(node);
+        let after = node.children();
+        let unchanged = match &before {
+            None => after.is_empty(),
+            Some(previous) => previous.as_slice() == after,
+        };
+        if !unchanged {
+            let after = after.to_vec();
+            if let Some(previous) = before {
+                for child in previous {
+                    if !after.contains(&child) && s.child_parents.get(&child) == Some(&id) {
+                        s.child_parents.remove(&child);
+                    }
+                }
+            }
+            for child in after {
+                if let Some(previous) = s.child_parents.insert(child, id)
+                    && previous != id
+                    && let Some(node) = s.nodes.get_mut(&previous)
+                    && node.children().contains(&child)
+                {
+                    let children: Vec<_> = node
+                        .children()
+                        .iter()
+                        .copied()
+                        .filter(|existing| *existing != child)
+                        .collect();
+                    node.set_children(children);
+                }
+            }
+        }
     }
     pub fn set_accesskit_parent(&self, child: Id, parent: Id) {
         if child == parent {
@@ -17,27 +54,28 @@ impl Context {
             .nodes
             .entry(child)
             .or_insert_with(|| accesskit::Node::new(accesskit::Role::GenericContainer));
+        let child = child.accesskit_id();
+        // A widget can be added from a Ui and again from a child Ui with the
+        // same id; the latest parent owns it, as AccessKit allows only one.
+        if let Some(previous) = frame.child_parents.insert(child, parent)
+            && previous != parent
+            && let Some(node) = frame.nodes.get_mut(&previous)
+            && node.children().contains(&child)
+        {
+            let children: Vec<_> = node
+                .children()
+                .iter()
+                .copied()
+                .filter(|id| *id != child)
+                .collect();
+            node.set_children(children);
+        }
         let node = frame
             .nodes
             .entry(parent)
             .or_insert_with(|| accesskit::Node::new(accesskit::Role::GenericContainer));
-        let child = child.accesskit_id();
-        if node.children().contains(&child) {
-            return;
-        }
-        node.push_child(child);
-        // A widget can be added from a Ui and again from a child Ui with the
-        // same id; the latest parent owns it, as AccessKit allows only one.
-        for (id, node) in frame.nodes.iter_mut() {
-            if *id != parent && node.children().contains(&child) {
-                let children: Vec<_> = node
-                    .children()
-                    .iter()
-                    .copied()
-                    .filter(|id| *id != child)
-                    .collect();
-                node.set_children(children);
-            }
+        if !node.children().contains(&child) {
+            node.push_child(child);
         }
     }
     pub fn register_widget(&self, id: Id, rect: Rect, mut info: WidgetInfo) {
@@ -140,6 +178,7 @@ impl Context {
             .filter(|id| s.nodes.contains_key(id))
             .map_or(root, Id::accesskit_id);
         let mut nodes = vec![(root, node)];
+        s.child_parents.clear();
         nodes.extend(
             std::mem::take(&mut s.nodes)
                 .into_iter()

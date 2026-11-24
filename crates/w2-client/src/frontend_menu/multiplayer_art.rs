@@ -3,6 +3,11 @@
 use super::*;
 
 const RECORD: u16 = 0x7ff5;
+const GROUP: dib::BitmapGroup<'static> = dib::BitmapGroup {
+    label: "Multiplayer",
+    record: RECORD,
+    max_wire_bytes: Some(MAX_WIRE_BYTES),
+};
 pub(super) const CLICK: u16 = 322;
 pub(super) const CLICK_WIRE_BYTES: usize = 6 + MAX_SAMPLE_BYTES;
 
@@ -165,41 +170,14 @@ fn image(id: u16, width: u16, height: u16, bpp: u16, dib: &[u8]) -> Result<MenuI
 /// Absent groups keep older bundles usable. A present group is complete,
 /// ordered and exact; errors never advance the caller's cursor.
 pub(super) fn decode(bytes: &[u8], cursor: &mut usize) -> Result<Option<Vec<MenuImage>>, String> {
-    if bytes.len() > MAX_BUNDLE_BYTES || *cursor > bytes.len() {
-        return Err("Multiplayer artwork exceeds the bounded frontend range.".into());
-    }
-    if *cursor == bytes.len() || word(bytes, *cursor)? != RECORD {
-        return Ok(None);
-    }
-    let start = *cursor;
-    let length = dword(bytes, start + 2)? as usize;
-    if length > MAX_WIRE_BYTES - 6 {
-        return Err("Multiplayer artwork exceeds its exact wire budget.".into());
-    }
-    let payload = region(bytes, start + 6, length)?;
-    let end = start
-        .checked_add(6)
-        .and_then(|at| at.checked_add(length))
-        .ok_or("Multiplayer artwork range overflows.")?;
-    let mut at = 0;
-    let mut images = Vec::with_capacity(BITMAPS.len());
-    for (id, width, height, bpp) in BITMAPS {
-        if word(payload, at)? != id {
-            return Err("Multiplayer artwork is incomplete, duplicated or unordered.".into());
-        }
-        let length = dword(payload, at + 2)? as usize;
-        at += 6;
-        let dib = region(payload, at, length)?;
-        images.push(image(id, width, height, bpp, dib)?);
-        at = at
-            .checked_add(length)
-            .ok_or("Multiplayer bitmap range overflows.")?;
-    }
-    if at != payload.len() {
-        return Err("Multiplayer artwork contains trailing rows or bytes.".into());
-    }
-    *cursor = end;
-    Ok(Some(images))
+    dib::decode_bitmap_group(
+        GROUP,
+        &BITMAPS,
+        bytes,
+        cursor,
+        |&(id, ..)| (id, false),
+        |&(id, width, height, bpp), dib| image(id, width, height, bpp, dib),
+    )
 }
 
 /// Validate the complete borrowed selected group and byte budget before the
@@ -223,38 +201,11 @@ pub(super) fn append(
             "Multiplayer artwork is incomplete: original bitmap {id} is missing."
         ));
     }
-    let mut length = 0_usize;
-    for ((id, width, height, bpp), dib) in BITMAPS.into_iter().zip(dibs.iter().copied()) {
+    let mut items = Vec::with_capacity(BITMAPS.len());
+    for ((id, width, height, bpp), dib) in BITMAPS.into_iter().zip(dibs) {
         let dib = dib.expect("complete multiplayer group");
         image(id, width, height, bpp, dib)?;
-        length = length
-            .checked_add(6)
-            .and_then(|n| n.checked_add(dib.len()))
-            .ok_or("Multiplayer artwork import size overflows.")?;
+        items.push((id, dib));
     }
-    let end = bundle
-        .len()
-        .checked_add(6)
-        .and_then(|n| n.checked_add(length))
-        .ok_or("Multiplayer artwork import size overflows.")?;
-    if length + 6 > MAX_WIRE_BYTES || end > MAX_BUNDLE_BYTES {
-        return Err("Multiplayer artwork exceeds the bounded frontend import.".into());
-    }
-    bundle.extend_from_slice(&RECORD.to_le_bytes());
-    bundle.extend_from_slice(
-        &u32::try_from(length)
-            .expect("bounded multiplayer group")
-            .to_le_bytes(),
-    );
-    for ((id, ..), dib) in BITMAPS.into_iter().zip(dibs) {
-        let dib = dib.expect("complete multiplayer group");
-        bundle.extend_from_slice(&id.to_le_bytes());
-        bundle.extend_from_slice(
-            &u32::try_from(dib.len())
-                .expect("bounded multiplayer image")
-                .to_le_bytes(),
-        );
-        bundle.extend_from_slice(dib);
-    }
-    Ok(())
+    dib::append_bitmap_group(GROUP, &items, bundle)
 }

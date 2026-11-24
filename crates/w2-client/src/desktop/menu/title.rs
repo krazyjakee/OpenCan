@@ -68,7 +68,6 @@ impl DesktopShell {
         } else {
             y += 8.0 * rem;
         }
-        // Brand line, letter-spaced, with an ink outline.
         let pos = pos2(screen.center().x - measured.x / 2.0, y);
         for (dx, dy) in [
             (-2.0, 0.0),
@@ -102,7 +101,6 @@ impl DesktopShell {
         );
         y += 3.2 * rem;
 
-        // Press any button.
         let pulse = if kit.anim.reduce_motion {
             0.0
         } else {

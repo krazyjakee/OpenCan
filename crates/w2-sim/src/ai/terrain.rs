@@ -121,6 +121,30 @@ impl CpuTerrain<'_> {
     }
 }
 
+/// Shared nine-point approximate footprint query used by original CPU
+/// predictors (`452f90`, `43c770`, `405950`). Keep the repeated left-middle
+/// probe: replacing it with the unqueried right-middle point would change
+/// original planning decisions.
+pub(super) fn footprint_occupied(
+    [x, y]: [i32; 2],
+    occupied: &mut impl FnMut(i32, i32) -> bool,
+) -> bool {
+    const OFFSETS: [[i32; 2]; 9] = [
+        [-4, -4],
+        [0, -4],
+        [4, -4],
+        [-4, 0],
+        [0, 0],
+        [-4, 0],
+        [-4, 4],
+        [0, 4],
+        [4, 4],
+    ];
+    OFFSETS
+        .iter()
+        .any(|&[dx, dy]| occupied(x.wrapping_add(dx), y.wrapping_add(dy)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

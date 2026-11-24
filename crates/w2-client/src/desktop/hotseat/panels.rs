@@ -441,7 +441,7 @@ impl DesktopShell {
                         } else {
                 ui::ScrollArea::vertical()
                     .id_salt(phase_id)
-                    // The status header can leave less than egui's default64pt
+                    // The status header can leave less than w2-ui's default 64pt
                     // minimum. Keep the viewport within the actual space while
                     // retaining enough height for one complete action button.
                     .min_scrolled_height(ui.spacing().interact_size.y)
@@ -843,14 +843,6 @@ impl DesktopShell {
     /// A new terminal asked Results for focus (once).
     pub(in crate::desktop) fn take_results_focus(&mut self) -> bool {
         std::mem::take(&mut self.hotseat.focus_results)
-    }
-}
-
-pub(in crate::desktop) fn scroll_focused(response: &ui::Response) {
-    if response.gained_focus()
-        || (response.has_focus() && !response.interact_rect.contains_rect(response.rect))
-    {
-        response.scroll_to_me(Some(ui::Align::Center));
     }
 }
 

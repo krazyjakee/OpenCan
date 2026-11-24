@@ -21,7 +21,6 @@ mod browser;
 mod dialogs;
 mod lobby;
 
-/// A dialog over the Online screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Modal {
     /// Host a game, asking its name, password and whether it is listed.
@@ -128,7 +127,6 @@ impl DesktopShell {
         }
     }
 
-    /// Open a dialog over the screen.
     fn online_open(&mut self, kit: &mut Kit, modal: Modal) {
         kit.cue(Cue::Open);
         self.menu.online.host_error = None;
@@ -431,7 +429,6 @@ fn small_stepper(
     state.step
 }
 
-/// The ink a chat line is written in.
 fn chat_ink(line: &ChatLine) -> Color32 {
     use w2_net::chat::ChatColour;
     match line.colour {
@@ -444,7 +441,7 @@ fn chat_ink(line: &ChatLine) -> Color32 {
 }
 
 /// A chat history, newest line at the bottom.
-fn chat_log(kit: &Kit, rect: Rect, lines: &[ChatLine], empty: &str) {
+pub(super) fn chat_log(kit: &Kit, rect: Rect, lines: &[ChatLine], empty: &str) {
     let rem = kit.rem;
     let painter = kit.painter();
     theme::rounded(
@@ -558,7 +555,6 @@ fn paper_button(kit: &mut Kit, id: Id, rect: Rect, label: &str, enabled: bool) -
     state
 }
 
-/// A small padlock beside a password-protected game.
 fn padlock(painter: &ui::Painter, centre: Pos2, size: f32, colour: Color32) {
     let body = Rect::from_center_size(
         centre + vec2(0.0, size * 0.18),
@@ -572,18 +568,8 @@ fn padlock(painter: &ui::Painter, centre: Pos2, size: f32, colour: Color32) {
     painter.rect_filled(body, size * 0.12, colour);
 }
 
-/// `h:mm:ss`, as the original's connection clock.
-fn clock(elapsed: std::time::Duration) -> String {
-    let seconds = elapsed.as_secs();
-    format!(
-        "{}:{:02}:{:02}",
-        seconds / 3600,
-        seconds / 60 % 60,
-        seconds % 60
-    )
-}
+use crate::desktop::multiplayer::connection_clock as clock;
 
-/// The last part of a slash- or backslash-separated path.
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }

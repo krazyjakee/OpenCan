@@ -144,7 +144,7 @@ pub(super) struct MineWorld<'a> {
     effects: fire_host::CommonEffects<'a>,
     graves: &'a mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     changes: &'a mut terrain_changes::TerrainChanges,
-    terrain: &'a mut homing::StagedTerrain,
+    terrain: &'a mut terrain_changes::LazyStagedTerrain,
     journal: &'a mut request_journal::MatchRequestJournal,
     busy: &'a mut bool,
     activity: &'a mut RegistryActivity,
@@ -308,7 +308,7 @@ impl MineWorld<'_> {
             impulse_percent,
             percentage_notice: false,
         };
-        self.effects.terrain_burst(
+        self.effects.immediate_blast(
             fire_host::TerrainEffectInputs {
                 services,
                 resources: self.resources,
@@ -322,25 +322,7 @@ impl MineWorld<'_> {
                 journal: self.journal,
             },
             blast,
-            1,
-        )?;
-        settle_registered_blast(
-            blast,
-            services,
-            self.resources,
-            &self.terrain.collision,
-            self.controls,
-            self.turn,
-            self.graves,
-            self.journal,
-            self.configuration,
-            self.entries,
-        )?;
-        homing::receive_projectile_blast(
-            self.entries,
-            blast,
             Some(self.current.order),
-            &mut self.journal.blast_tiers,
         )
     }
 }
@@ -356,7 +338,7 @@ pub(super) fn visit(
     effects: fire_host::CommonEffects<'_>,
     graves: &mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     changes: &mut terrain_changes::TerrainChanges,
-    terrain: &mut homing::StagedTerrain,
+    terrain: &mut terrain_changes::LazyStagedTerrain,
     journal: &mut request_journal::MatchRequestJournal,
     deck: &mut MineDudDeck,
     busy: &mut bool,

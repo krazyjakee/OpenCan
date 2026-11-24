@@ -66,7 +66,6 @@ fn track(tier: usize) -> MissionTrack {
     MissionTrack::ALL[tier.min(2)]
 }
 
-/// What a locked mission says about unlocking it.
 fn unlock_hint(mission: u8) -> String {
     format!("Win Mission {} to unlock it", mission.saturating_sub(1))
 }
@@ -170,7 +169,6 @@ impl DesktopShell {
         let open =
             |value: u8| MissionId::new(value).is_ok_and(|mission| progress.unlocked(mission));
 
-        // Tier tabs.
         let mut tier = tier_of(selected);
         if kit.tabs(
             Id::new("menu-missions-tier"),
@@ -185,7 +183,6 @@ impl DesktopShell {
         let selected = self.menu_mission_selected();
         let tier = tier_of(selected);
 
-        // Trail | briefing.
         let gap = screen.width() * 0.02;
         let top = area.top() + 4.6 * rem;
         let brief_width = if area.width() - 24.0 * rem - gap >= 18.0 * rem {
@@ -656,7 +653,6 @@ impl DesktopShell {
         let inner = panel.shrink2(pad);
         let mut y = inner.top();
 
-        // Tier line and title.
         let mut kicker = track(tier_of(selected)).name().to_owned();
         if won {
             kicker.push_str(" · Completed");
@@ -757,7 +753,6 @@ impl DesktopShell {
         }
         y += gap;
 
-        // Play as: the library's human teams.
         let humans = self.menu_mission_humans();
         let human = self.menu_mission_human();
         let at = human.and_then(|id| humans.iter().position(|(team, _)| *team == id));
@@ -788,7 +783,6 @@ impl DesktopShell {
         }
         y += 3.0 * rem + gap;
 
-        // Play mission.
         let saving = self.menu_mission_saving();
         let launching = self
             .menu

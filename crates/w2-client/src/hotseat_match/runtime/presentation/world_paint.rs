@@ -1,10 +1,109 @@
 //! World actor/projectile painting and physical draw-key resolution.
 use super::*;
 use crate::StringErr;
+use std::collections::HashMap;
+
+pub(super) fn place_atlas_frame(
+    selected: &crate::scene_atlas::AtlasFrame,
+    origin: ui::Pos2,
+    scale: f32,
+    position: [i32; 2],
+    reversed: bool,
+) -> Rect {
+    let geometry = w2_render::placement::place_sprite_geometry(
+        u32::from(selected.info.width),
+        u32::from(selected.info.height),
+        w2_render::placement::SpritePlacement {
+            world_x: position[0],
+            world_y: position[1],
+            offset_x: selected.info.offset_x,
+            offset_y: selected.info.offset_y,
+            direction: if reversed {
+                w2_render::indexed::IndexedDirection::ReverseX
+            } else {
+                w2_render::indexed::IndexedDirection::Forward
+            },
+            center_x: 0,
+            center_y: 0,
+        },
+    );
+    Rect::from_min_size(
+        origin + ui::vec2(geometry.dx as f32, geometry.dy as f32) * scale,
+        ui::vec2(
+            f32::from(selected.info.width),
+            f32::from(selected.info.height),
+        ) * scale,
+    )
+}
+
+pub(super) fn paint_atlas_frame(
+    painter: &ui::Painter,
+    atlas: &mut sprites::Atlas,
+    frame_index: usize,
+    rect: Rect,
+    reversed: bool,
+    label: &'static str,
+    camera: Option<&ViewerCamera>,
+) {
+    let selected = atlas
+        .frames
+        .frame(frame_index)
+        .expect("checked prepared frame");
+    let image = atlas.frames.image();
+    let rgba = atlas.palette_rgba.as_deref().unwrap_or(&image.rgba);
+    let options = camera.map_or(ui::TextureOptions::SHARP, camera_ui::texture_options);
+    let texture = atlas.texture.get_or_insert_with(|| {
+        painter.ctx().load_texture(
+            label,
+            atlas
+                .gpu_image
+                .clone()
+                .map(ui::ImageData::from)
+                .unwrap_or_else(|| {
+                    ui::ColorImage::from_rgba_unmultiplied(
+                        [usize::from(image.width), usize::from(image.height)],
+                        rgba,
+                    )
+                    .into()
+                }),
+            options,
+        )
+    });
+    if let Some(camera) = camera {
+        camera_ui::update_sampling(
+            painter.ctx(),
+            texture,
+            atlas.gpu_image.as_ref().map_or_else(
+                || Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]),
+                ui::IndexedImage::first_pixel,
+            ),
+            camera,
+        );
+    }
+    let left = selected.left as f32 / f32::from(image.width);
+    let right = (selected.left + usize::from(selected.info.width)) as f32 / f32::from(image.width);
+    let (left, right) = if reversed {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    painter.image(
+        texture.id(),
+        rect,
+        Rect::from_min_max(
+            pos2(left, selected.top as f32 / f32::from(image.height)),
+            pos2(
+                right,
+                (selected.top + usize::from(selected.info.height)) as f32 / f32::from(image.height),
+            ),
+        ),
+        Color32::WHITE,
+    );
+}
 
 impl MatchPresentation {
     pub(super) fn paint_world_actor(
-        sprites: &mut [Sprite],
+        (sprites, sprite_index): (&mut [Sprite], &HashMap<u32, usize>),
         context: WorldPaintContext<'_>,
         slot: usize,
         legacy_decorations: bool,
@@ -25,7 +124,6 @@ impl MatchPresentation {
             ..
         } = frame;
         let project = |point| frame.project(point);
-        let texture_context = ui.ctx().clone();
         let actor = core
             .movement()
             .actors()
@@ -74,14 +172,10 @@ impl MatchPresentation {
             actor.reconcile().word_1a4,
             core.controls.shooting[slot].aim,
         );
-        let prepared = sprites
-            .iter()
-            .position(|sprite| sprite.resource == drawn)
-            .or_else(|| {
-                sprites
-                    .iter()
-                    .position(|sprite| sprite.resource == provider.resource_8)
-            })
+        let prepared = sprite_index
+            .get(&drawn)
+            .or_else(|| sprite_index.get(&provider.resource_8))
+            .copied()
             .ok_or("The committed worm pose has no prepared sprite.")?;
         let sprite = &mut sprites[prepared];
         let index = usize::from(
@@ -104,38 +198,11 @@ impl MatchPresentation {
             return Ok(());
         };
         let atlas = &mut sprite.atlases[index / MAX_ATLAS_FRAMES];
+        let frame_index = index % MAX_ATLAS_FRAMES;
         let selected = atlas
             .frames
-            .frame(index % MAX_ATLAS_FRAMES)
+            .frame(frame_index)
             .expect("checked prepared frame");
-        let image = atlas.frames.image();
-        let rgba = atlas.palette_rgba.as_deref().unwrap_or(&image.rgba);
-        let texture = atlas.texture.get_or_insert_with(|| {
-            texture_context.load_texture(
-                "match-worm",
-                atlas
-                    .gpu_image
-                    .clone()
-                    .map(ui::ImageData::from)
-                    .unwrap_or_else(|| {
-                        ui::ColorImage::from_rgba_unmultiplied(
-                            [usize::from(image.width), usize::from(image.height)],
-                            rgba,
-                        )
-                        .into()
-                    }),
-                camera_ui::texture_options(camera),
-            )
-        });
-        camera_ui::update_sampling(
-            ui.ctx(),
-            texture,
-            atlas.gpu_image.as_ref().map_or_else(
-                || Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]),
-                ui::IndexedImage::first_pixel,
-            ),
-            camera,
-        );
         //Complete41c0c0 XORs the horizontal mirror flag for POSITIVE
         //1a0. The prepared source art faces left; +1 is actual rightward
         //movement/fire. Keep placement and UV orientation on this same flag.
@@ -156,50 +223,21 @@ impl MatchPresentation {
             origin
         };
         let position = project(draw_position)?;
-        let geometry = w2_render::placement::place_sprite_geometry(
-            u32::from(selected.info.width),
-            u32::from(selected.info.height),
-            w2_render::placement::SpritePlacement {
-                world_x: position.x,
-                world_y: position.y,
-                offset_x: selected.info.offset_x,
-                offset_y: selected.info.offset_y,
-                direction: if reversed {
-                    w2_render::indexed::IndexedDirection::ReverseX
-                } else {
-                    w2_render::indexed::IndexedDirection::Forward
-                },
-                center_x: 0,
-                center_y: 0,
-            },
+        let rect = place_atlas_frame(
+            selected,
+            sprite_origin,
+            scale,
+            [position.x, position.y],
+            reversed,
         );
-        let rect = Rect::from_min_size(
-            sprite_origin + ui::vec2(geometry.dx as f32, geometry.dy as f32) * scale,
-            ui::vec2(
-                f32::from(selected.info.width),
-                f32::from(selected.info.height),
-            ) * scale,
-        );
-        let left = selected.left as f32 / f32::from(image.width);
-        let right =
-            (selected.left + usize::from(selected.info.width)) as f32 / f32::from(image.width);
-        let (left, right) = if reversed {
-            (right, left)
-        } else {
-            (left, right)
-        };
-        painter.image(
-            texture.id(),
+        paint_atlas_frame(
+            painter,
+            atlas,
+            frame_index,
             rect,
-            Rect::from_min_max(
-                pos2(left, selected.top as f32 / f32::from(image.height)),
-                pos2(
-                    right,
-                    (selected.top + usize::from(selected.info.height)) as f32
-                        / f32::from(image.height),
-                ),
-            ),
-            Color32::WHITE,
+            reversed,
+            "match-worm",
+            Some(camera),
         );
         if legacy_decorations {
             team_labels::draw(ui, painter, core, actor, slot, rect);
@@ -208,7 +246,7 @@ impl MatchPresentation {
     }
 
     pub(super) fn paint_world_projectile(
-        sprites: &mut [Sprite],
+        (sprites, sprite_index): (&mut [Sprite], &HashMap<u32, usize>),
         strike_render: &mut crate::hotseat_match::engine::air_strikes::StrikeRenderCache,
         context: WorldPaintContext<'_>,
         projectile: &crate::hotseat_match::engine::MatchProjectile,
@@ -219,7 +257,6 @@ impl MatchPresentation {
         >,
     ) -> Result<(), String> {
         let WorldPaintContext {
-            ui,
             core,
             camera,
             painter,
@@ -228,7 +265,6 @@ impl MatchPresentation {
         } = context;
         let WorldFrameView { origin, scale, .. } = frame;
         let project = |point| frame.project(point);
-        let texture_context = ui.ctx().clone();
         let shown = if let Some(words) = placed {
             Some(words)
         } else if let Some(debris) = projectile.common_debris {
@@ -243,10 +279,7 @@ impl MatchPresentation {
                 return Ok(());
             }
             let packet = spark.presentation_words();
-            if !sprites
-                .iter()
-                .any(|sprite| sprite.resource == (packet[4] as u32 & 0xffff))
-            {
+            if !sprite_index.contains_key(&(packet[4] as u32 & 0xffff)) {
                 let position = project(w2_sim::ground_step::GroundPosition::new(
                     packet[1], packet[2],
                 ))?;
@@ -373,92 +406,31 @@ impl MatchPresentation {
         {
             let resource = shown[4] as u32;
             let reversed = resource & 0x40000 != 0;
-            let sprite = sprites
-                .iter_mut()
-                .find(|sprite| sprite.resource == (resource & 0xffff))
+            let &prepared = sprite_index
+                .get(&(resource & 0xffff))
                 .ok_or("The committed attack/fire task has no prepared sprite.")?;
+            let sprite = &mut sprites[prepared];
             let index = usize::from(select_index(sprite.aggregate, shown[5] as u32).string_err()?);
             let Some(index) = sprite.frame_slots[index] else {
                 return Ok(());
             };
             let atlas = &mut sprite.atlases[index / MAX_ATLAS_FRAMES];
+            let frame_index = index % MAX_ATLAS_FRAMES;
             let selected = atlas
                 .frames
-                .frame(index % MAX_ATLAS_FRAMES)
+                .frame(frame_index)
                 .expect("checked attack task frame");
-            let image = atlas.frames.image();
-            let rgba = atlas.palette_rgba.as_deref().unwrap_or(&image.rgba);
-            let texture = atlas.texture.get_or_insert_with(|| {
-                texture_context.load_texture(
-                    "match-attack-task",
-                    atlas
-                        .gpu_image
-                        .clone()
-                        .map(ui::ImageData::from)
-                        .unwrap_or_else(|| {
-                            ui::ColorImage::from_rgba_unmultiplied(
-                                [usize::from(image.width), usize::from(image.height)],
-                                rgba,
-                            )
-                            .into()
-                        }),
-                    camera_ui::texture_options(camera),
-                )
-            });
-            camera_ui::update_sampling(
-                ui.ctx(),
-                texture,
-                atlas.gpu_image.as_ref().map_or_else(
-                    || Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]),
-                    ui::IndexedImage::first_pixel,
-                ),
-                camera,
-            );
             let position = project(w2_sim::ground_step::GroundPosition::new(shown[1], shown[2]))?;
-            let geometry = w2_render::placement::place_sprite_geometry(
-                u32::from(selected.info.width),
-                u32::from(selected.info.height),
-                w2_render::placement::SpritePlacement {
-                    world_x: position.x,
-                    world_y: position.y,
-                    offset_x: selected.info.offset_x,
-                    offset_y: selected.info.offset_y,
-                    direction: if reversed {
-                        w2_render::indexed::IndexedDirection::ReverseX
-                    } else {
-                        w2_render::indexed::IndexedDirection::Forward
-                    },
-                    center_x: 0,
-                    center_y: 0,
-                },
-            );
-            let rect = Rect::from_min_size(
-                origin + ui::vec2(geometry.dx as f32, geometry.dy as f32) * scale,
-                ui::vec2(
-                    f32::from(selected.info.width),
-                    f32::from(selected.info.height),
-                ) * scale,
-            );
-            let left = selected.left as f32 / f32::from(image.width);
-            let right =
-                (selected.left + usize::from(selected.info.width)) as f32 / f32::from(image.width);
-            let (left, right) = if reversed {
-                (right, left)
-            } else {
-                (left, right)
-            };
-            painter.image(
-                texture.id(),
+            let rect =
+                place_atlas_frame(selected, origin, scale, [position.x, position.y], reversed);
+            paint_atlas_frame(
+                painter,
+                atlas,
+                frame_index,
                 rect,
-                Rect::from_min_max(
-                    pos2(left, selected.top as f32 / f32::from(image.height)),
-                    pos2(
-                        right,
-                        (selected.top + usize::from(selected.info.height)) as f32
-                            / f32::from(image.height),
-                    ),
-                ),
-                Color32::WHITE,
+                reversed,
+                "match-attack-task",
+                Some(camera),
             );
             Ok(())
         }

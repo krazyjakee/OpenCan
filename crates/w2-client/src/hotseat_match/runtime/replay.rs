@@ -4,8 +4,8 @@ use super::{AcceptedMatchAction, AcceptedMatchCommand, NormalHotseatRuntime};
 use crate::StringErr;
 use crate::desktop::hotseat::HotseatAction;
 use crate::desktop::{GameInput, InputCommand};
+use crate::hotseat_match::CanonicalProjection;
 use crate::hotseat_match::engine::replay::Builder;
-use crate::hotseat_match::{CanonicalProjection, PreparedHotseatStart};
 use w2_formats::game_weapon_dispatch::GameWeaponId;
 use w2_replay::{AcceptedCommand, Action, Limits, LogWriter, ReplayLog, Snapshot};
 
@@ -373,23 +373,4 @@ pub struct ReplayReport {
     pub checked_snapshots: usize,
     pub final_digest: [u8; 32],
     pub divergence: Option<ReplayDivergence>,
-}
-
-/// Execute the *normal runtime* without creating a window/device or sampling a
-/// host scheduler. Preparation is caller-owned and identity-checked. A bounded
-/// driver only feeds accepted commands and invokes the sole advance_ticks path.
-pub fn replay_headlessly(
-    start: PreparedHotseatStart,
-    log: &ReplayLog,
-) -> Result<ReplayReport, String> {
-    let mut playback = crate::action_replay::Playback::new(start, log.clone())?;
-    loop {
-        playback.pump(
-            crate::action_replay::MAX_TICKS_PER_PUMP,
-            crate::action_replay::MAX_PREPARATION_TICKS,
-        )?;
-        if let Some(report) = playback.report() {
-            return Ok(report.clone());
-        }
-    }
 }

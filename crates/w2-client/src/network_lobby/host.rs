@@ -440,7 +440,7 @@ impl<T: SessionTransport> LobbyHost<T> {
             match event {
                 PeerEvent::Connected { peer, .. } => {
                     if !self.pending.iter().any(|(pending, _)| *pending == peer) {
-                        let salt = fresh_salt();
+                        let salt = crate::network_lan::random_bytes::<16>();
                         self.pending.push((peer, salt));
                         // A closed door turns players away before any
                         // password prompt (the Hello is checked again).

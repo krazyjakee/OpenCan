@@ -4,41 +4,9 @@ use super::*;
 use crate::StringErr;
 use w2_sim::{
     ground_step::GroundPosition,
-    mobility_tools::{BungeeStateWorld, MobilityView, MobilityWorld, TeleportStateWorld},
+    mobility_tools::{MobilityView, MobilityWorld},
+    motion_step::MotionVelocity,
 };
-
-impl BungeeStateWorld for NormalMobilityContext<'_, '_> {
-    fn rest_1d4(&self, slot: usize) -> Result<i32, String> {
-        self.check_slot(slot)?;
-        Ok(self.action().bungee.rest_1d4)
-    }
-    fn set_rest_1d4(&mut self, slot: usize, value: i32) -> Result<(), String> {
-        self.check_slot(slot)?;
-        self.action_mut().bungee.rest_1d4 = value;
-        Ok(())
-    }
-    fn spring_1d8(&self, slot: usize) -> Result<i32, String> {
-        self.check_slot(slot)?;
-        Ok(self.action().bungee.spring_1d8)
-    }
-    fn set_spring_1d8(&mut self, slot: usize, value: i32) -> Result<(), String> {
-        self.check_slot(slot)?;
-        self.action_mut().bungee.spring_1d8 = value;
-        Ok(())
-    }
-}
-
-impl TeleportStateWorld for NormalMobilityContext<'_, '_> {
-    fn clock_180(&self, slot: usize) -> Result<i32, String> {
-        self.check_slot(slot)?;
-        Ok(self.action().teleport.clock_180)
-    }
-    fn set_clock_180(&mut self, slot: usize, value: i32) -> Result<(), String> {
-        self.check_slot(slot)?;
-        self.action_mut().teleport.clock_180 = value;
-        Ok(())
-    }
-}
 
 impl MobilityWorld for NormalMobilityContext<'_, '_> {
     type Error = String;
@@ -160,6 +128,57 @@ impl MobilityWorld for NormalMobilityContext<'_, '_> {
         //418a80 is a presentation observation. The renderer already borrows
         //this actual actor; do not reset input, draw RNG or create a pose copy.
         self.services.actor(slot).string_err()?;
+        Ok(())
+    }
+    fn rest_1d4(&self, slot: usize) -> Result<i32, String> {
+        self.check_slot(slot)?;
+        Ok(self.action().bungee.rest_1d4)
+    }
+    fn set_rest_1d4(&mut self, slot: usize, value: i32) -> Result<(), String> {
+        self.check_slot(slot)?;
+        self.action_mut().bungee.rest_1d4 = value;
+        Ok(())
+    }
+    fn spring_1d8(&self, slot: usize) -> Result<i32, String> {
+        self.check_slot(slot)?;
+        Ok(self.action().bungee.spring_1d8)
+    }
+    fn set_spring_1d8(&mut self, slot: usize, value: i32) -> Result<(), String> {
+        self.check_slot(slot)?;
+        self.action_mut().bungee.spring_1d8 = value;
+        Ok(())
+    }
+    fn clock_180(&self, slot: usize) -> Result<i32, String> {
+        self.check_slot(slot)?;
+        Ok(self.action().teleport.clock_180)
+    }
+    fn set_clock_180(&mut self, slot: usize, value: i32) -> Result<(), String> {
+        self.check_slot(slot)?;
+        self.action_mut().teleport.clock_180 = value;
+        Ok(())
+    }
+    fn input_gate_9d3a(&self, slot: usize) -> Result<u8, String> {
+        Ok(self
+            .services
+            .control_context(slot)
+            .string_err()?
+            .input_gate_9d3a)
+    }
+    fn override_ec(&mut self, slot: usize) -> Result<u32, String> {
+        installed::override_ec(self, slot)
+    }
+    fn fall_damage_byte(&self) -> u8 {
+        self.configuration.fall_damage_percent
+    }
+    fn fall_context_154(&mut self, slot: usize, value: u32) -> Result<(), String> {
+        self.services
+            .set_match_fall_context(slot, value)
+            .string_err()
+    }
+    fn detach_impulse_114(&mut self, slot: usize, impulse: MotionVelocity) -> Result<(), String> {
+        self.services
+            .add_match_impulse(slot, impulse)
+            .string_err()?;
         Ok(())
     }
 }

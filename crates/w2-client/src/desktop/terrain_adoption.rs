@@ -1,7 +1,7 @@
 //! Shared normal-factory adoption; editor/generation children own draft work.
 use super::*;
 use crate::StringErr;
-use crate::hotseat_match::{MatchResourceSelection, NormalHotseatFactory};
+use crate::hotseat_match::MatchResourceSelection;
 use crate::terrain_generation::{PreparedTerrainAdoption, TerrainAdoptionRequest};
 
 impl DesktopShell {
@@ -87,11 +87,10 @@ impl DesktopShell {
             shell.open_editor(EditorKind::Terrain).string_err()?;
         }
         shell.apply_terrain_edits()?;
-        let factory = Box::new(NormalHotseatFactory::with_selected_landscape(
+        self.install_hotseat_landscape(
             request.selection.landscape_path.clone(),
             request.landscape,
-        ));
-        self.install_hotseat_factory(factory)?;
+        )?;
         self.shell = shell;
         self.scene_landscape_path = request.selection.landscape_path;
         self.scene_loaded_landscape = AssetPath::parse(&self.scene_landscape_path).ok();
@@ -102,11 +101,5 @@ impl DesktopShell {
         self.update_scene_texture(ctx, true);
         self.data_message = "Terrain applied. Other setup choices retained.".to_owned();
         Ok(())
-    }
-
-    /// Called only after successful original Scene acceptance, never on failed
-    /// load/cancel. It releases a previous generated source for later Start.
-    pub(super) fn select_original_hotseat_terrain(&mut self) {
-        self.restore_original_hotseat_terrain_factory();
     }
 }

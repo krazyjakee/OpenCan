@@ -28,6 +28,69 @@ struct Stamp {
     mask: TerrainMask,
     pixel: [i32; 2],
 }
+/// Zero-copy read-only view of the current collision mask rows.
+/// Borrows `resources.terrain.mask().rows()` directly when no terrain changes
+/// have been recorded, and borrows the cached `StagedTerrain::collision` otherwise.
+pub(super) enum CollisionView<'a> {
+    Borrowed(&'a [u8]),
+    Staged(Ref<'a, StagedTerrain>),
+}
+
+impl core::ops::Deref for CollisionView<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Borrowed(rows) => rows,
+            Self::Staged(stage) => &stage.collision,
+        }
+    }
+}
+
+/// Borrowed-or-materialized staged terrain for transactional stages that read
+/// collision rows on every tick and only mutate terrain on blasts, stamps, or water rise.
+#[derive(Clone, Default)]
+pub(super) struct LazyStagedTerrain {
+    staged: Option<StagedTerrain>,
+}
+
+impl LazyStagedTerrain {
+    pub fn from_changes(
+        resources: &PreparedMatchResources,
+        changes: &TerrainChanges,
+    ) -> Result<Self, String> {
+        let staged = if changes.changed() {
+            Some(changes.stage(resources)?)
+        } else {
+            None
+        };
+        Ok(Self { staged })
+    }
+
+    pub fn collision<'a>(&'a self, resources: &'a PreparedMatchResources) -> &'a [u8] {
+        match &self.staged {
+            Some(stage) => &stage.collision,
+            None => resources.terrain.mask().rows(),
+        }
+    }
+
+    pub fn materialize_mut(&mut self, resources: &PreparedMatchResources) -> &mut StagedTerrain {
+        self.staged.get_or_insert_with(|| base(resources))
+    }
+
+    pub fn refresh_from(
+        &mut self,
+        resources: &PreparedMatchResources,
+        changes: &TerrainChanges,
+    ) -> Result<(), String> {
+        *self = Self::from_changes(resources, changes)?;
+        Ok(())
+    }
+
+    pub fn into_staged(self) -> Option<StagedTerrain> {
+        self.staged
+    }
+}
+
 ///The staged result of replaying a timeline prefix: the exact blasts applied
 ///and the number of stamps consumed, against one base resource owner.
 struct StagedPrefix {
@@ -95,6 +158,15 @@ impl TerrainChanges {
     }
     pub fn into_blasts(self) -> Vec<MatchBlast> {
         self.blasts
+    }
+    pub fn collision<'a>(
+        &'a self,
+        resources: &'a PreparedMatchResources,
+    ) -> Result<CollisionView<'a>, String> {
+        if !self.changed() {
+            return Ok(CollisionView::Borrowed(resources.terrain.mask().rows()));
+        }
+        Ok(CollisionView::Staged(self.staged(resources)?))
     }
     ///An owned copy of the staged terrain, for callers that keep or mutate it.
     pub fn stage(&self, resources: &PreparedMatchResources) -> Result<StagedTerrain, String> {
@@ -271,19 +343,18 @@ impl StagedTerrain {
 ///water substitution. Uses the SAME current staged collision after prior hits.
 pub(super) fn sample_417590(
     resources: &PreparedMatchResources,
-    terrain: &StagedTerrain,
+    collision: &[u8],
     pixel: [i32; 2],
 ) -> Result<bool, String> {
-    let mask =
-        w2_sim::terrain::MonoMask::new(resources.terrain.mask().layout(), &terrain.collision)
-            .string_err()?;
+    let mask = w2_sim::terrain::MonoMask::new(resources.terrain.mask().layout(), collision)
+        .string_err()?;
     Ok(mask.get(pixel[0], pixel[1]) != 0)
 }
 ///Complete4175b0 is XOR EAX,EAX; RET8. It is intentionally not a sample of
 ///the material plane or waterline; those actual callers own their separate Y gate.
 pub(super) fn sample_4175b0(
     _resources: &PreparedMatchResources,
-    _terrain: &StagedTerrain,
+    _collision: &[u8],
     _pixel: [i32; 2],
 ) -> Result<bool, String> {
     Ok(false)

@@ -117,6 +117,8 @@ pub trait CrateDropHost {
     fn team_health(&self, team: u32) -> i32;
     fn assisted_position(&mut self, team: u32) -> Result<Option<GroundPosition>, Self::Error>;
     fn random_position(&mut self) -> Result<Option<GroundPosition>, Self::Error>;
+    ///Same43be10 random placement with param3=1, not ordinary0.
+    fn forced_position(&mut self) -> Result<Option<GroundPosition>, Self::Error>;
     fn ordinary_candidates(&self, team: u32) -> Result<CrateCandidates, CrateCandidateError>;
     fn special_candidates(&self) -> CrateCandidates;
     fn is_special(&self, selector: i32) -> bool;

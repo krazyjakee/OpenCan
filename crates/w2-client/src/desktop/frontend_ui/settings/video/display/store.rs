@@ -3,7 +3,7 @@
 //! never reads or writes original game data or another preference's keys.
 use crate::preview_preferences::settings_file::{TextFile, TextRecord};
 use crate::ui_display::{Selection, UiSize, WorldZoom};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const PREFIX: &str = "w2-display\nversion=1\nui=";
 const MAX_BYTES: usize = 96;
@@ -15,29 +15,22 @@ const RECORD: TextRecord = TextRecord {
     noun: "preferences",
 };
 
-#[derive(Debug, Clone)]
-pub(in crate::desktop) struct DisplayStore {
-    file: TextFile,
+pub(in crate::desktop) fn open(directory: PathBuf) -> Result<TextFile, String> {
+    TextFile::new(directory, &RECORD)
 }
 
-impl DisplayStore {
-    pub(in crate::desktop) fn new(directory: PathBuf) -> Result<Self, String> {
-        TextFile::new(directory, &RECORD).map(|file| Self { file })
-    }
+/// Missing storage returns `None` without creating a directory or choosing
+/// a default. Malformed records stay intact and the caller retains its value.
+pub(in crate::desktop) fn load(file: &TextFile) -> Result<Option<(UiSize, WorldZoom)>, String> {
+    file.load_with(decode)
+}
 
-    pub(in crate::desktop) fn directory(&self) -> &Path {
-        self.file.directory()
-    }
-
-    /// Missing storage returns `None` without creating a directory or choosing
-    /// a default. Malformed records stay intact and the caller retains its value.
-    pub(in crate::desktop) fn load(&self) -> Result<Option<(UiSize, WorldZoom)>, String> {
-        self.file.load()?.map(|bytes| decode(&bytes)).transpose()
-    }
-
-    pub(in crate::desktop) fn save(&self, size: UiSize, zoom: WorldZoom) -> Result<(), String> {
-        self.file.save(&encode(size, zoom)?)
-    }
+pub(in crate::desktop) fn save(
+    file: &TextFile,
+    size: UiSize,
+    zoom: WorldZoom,
+) -> Result<(), String> {
+    file.save(&encode(size, zoom)?)
 }
 
 fn encode(size: UiSize, zoom: WorldZoom) -> Result<Vec<u8>, String> {

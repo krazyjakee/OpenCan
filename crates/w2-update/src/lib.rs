@@ -266,10 +266,5 @@ pub fn current_exe() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|error| format!("Could not find the running client: {error}"))
 }
 
-/// The folder an update replaces: the app bundle on macOS, else the client's.
-pub fn install_folder(exe: &Path) -> Option<&Path> {
-    install::app_root(exe).or_else(|| exe.parent())
-}
-
 #[cfg(test)]
 mod tests;

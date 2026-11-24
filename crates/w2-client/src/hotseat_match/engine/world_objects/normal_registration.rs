@@ -22,7 +22,7 @@ pub(super) struct Registration<'a> {
     pub configuration: &'a CheckedHotseatSetup,
     pub entries: &'a mut ProjectilePool,
     pub sequence: &'a mut u64,
-    pub terrain: &'a homing::StagedTerrain,
+    pub collision: &'a [u8],
     pub live_crates: &'a mut i32,
     pub activity: &'a mut placed_host::RegistryActivity,
     pub journal: &'a mut request_journal::MatchRequestJournal,
@@ -47,7 +47,7 @@ impl Registration<'_> {
             actors: services.actors(),
             entries: self.entries,
             holder: 4,
-            collision: Some(&self.terrain.collision),
+            collision: Some(self.collision),
             exclude: None,
         };
         let mut body = crate_body(
@@ -162,7 +162,7 @@ impl Registration<'_> {
             self.configuration,
             self.resources,
             self.entries,
-            &self.terrain.collision,
+            self.collision,
             slot,
         )?;
         let actors = *services.actors();
@@ -179,7 +179,7 @@ impl Registration<'_> {
             actors: &actors,
             entries: self.entries,
             holder: 4,
-            collision: Some(&self.terrain.collision),
+            collision: Some(self.collision),
             exclude: None,
         };
         for &point in points.points() {
@@ -218,7 +218,7 @@ impl Registration<'_> {
             actors: &actors,
             entries: self.entries,
             holder: 4,
-            collision: Some(&self.terrain.collision),
+            collision: Some(self.collision),
             exclude: None,
         };
         services.with_random(|random| {
@@ -327,7 +327,7 @@ pub(in crate::hotseat_match::engine) fn controller_drop(
     resources: &PreparedMatchResources,
     entries: &mut ProjectilePool,
     sequence: &mut u64,
-    terrain: &homing::StagedTerrain,
+    collision: &[u8],
     state: &mut WorldMatchState,
     activity: &mut placed_host::RegistryActivity,
     journal: &mut request_journal::MatchRequestJournal,
@@ -355,7 +355,7 @@ pub(in crate::hotseat_match::engine) fn controller_drop(
         configuration,
         entries,
         sequence,
-        terrain,
+        collision,
         live_crates: &mut state.registry.live_crates,
         activity,
         journal,
@@ -404,7 +404,7 @@ pub(in crate::hotseat_match::engine) fn controller_forced(
     resources: &PreparedMatchResources,
     entries: &mut ProjectilePool,
     sequence: &mut u64,
-    terrain: &homing::StagedTerrain,
+    collision: &[u8],
     state: &mut WorldMatchState,
     activity: &mut placed_host::RegistryActivity,
     journal: &mut request_journal::MatchRequestJournal,
@@ -417,7 +417,7 @@ pub(in crate::hotseat_match::engine) fn controller_forced(
         configuration,
         entries,
         sequence,
-        terrain,
+        collision,
         live_crates: &mut state.registry.live_crates,
         activity,
         journal,

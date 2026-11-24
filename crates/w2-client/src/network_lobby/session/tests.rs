@@ -8,8 +8,8 @@
 use super::*;
 use crate::hotseat_match::{MatchResourceSelection, SupportedMatchOptions};
 use crate::network_lobby::NetworkSetup;
-use crate::network_transport::LoopbackNetwork;
 use crate::network_transport::enet::{EnetTransport, Limits, Traffic};
+use crate::network_transport::{LoopbackNetwork, PeerEvent};
 use crate::shell::{Destination, Shell};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;

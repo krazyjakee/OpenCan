@@ -1,18 +1,17 @@
 //! Exact44fc90 scratch projection for4127f0. This borrows the current physical
 //! registry; it never steps, changes or retains a second body/terrain owner.
-use super::NormalTerrainToolContext;
+use super::super::melee_host::NormalMeleeContext;
 use crate::StringErr;
 use crate::hotseat_match::{MatchFootprint, PreparedMatchResources};
 use w2_sim::terrain::MonoMaskMut;
 
 const GIRDER_CATEGORIES: u32 = 0xfffbffff;
 
-pub(super) fn scratch(ctx: &NormalTerrainToolContext<'_, '_>) -> Result<Vec<u8>, String> {
-    let stage = ctx.changes.stage(ctx.resources)?;
+pub(super) fn scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, String> {
     //4127f0 first copies the whole 1920x696 collision plane into scratch
     //with43eef0 flags0: dispatcher43ef30 mode0, opaque row copy4018c2. The
     //full-size same-layout copy needs no clipping, so it is this clone.
-    let mut rows = stage.collision;
+    let mut rows = ctx.changes.collision(ctx.resources)?.to_vec();
     let mut destination =
         MonoMaskMut::new(ctx.resources.terrain.mask().layout(), &mut rows).string_err()?;
     //The supplied exclusion POINTER is null, not physical slot0. Every

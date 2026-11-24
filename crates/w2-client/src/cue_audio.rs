@@ -13,7 +13,8 @@ pub use environment::EnvironmentPlayback;
 
 use crate::StringErr;
 use crate::bank_library::BankAudioResolver;
-use std::sync::Arc;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Weak};
 use w2_assets::{AssetPath, native::NativeDirectory};
 use w2_platform::audio::{
     AudioBackend, AudioFormat, AudioInput, AudioService, MAX_CUE_BYTES, validate_cue_input,
@@ -26,6 +27,7 @@ use w2_sim::{TickIndex, worm_movement::PreparedMovement};
 const MAX_ACTORS: usize = 128;
 const MAX_REGISTRY: usize = 360;
 const FIRST_SPEECH_SAMPLE: u16 = 87;
+const MAX_CUE_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
 /// One retained asset mapping for both actual playback and non-audio
 /// descriptions. File labels identify cues; they are not spoken transcripts.
@@ -121,12 +123,19 @@ pub struct CueAudio {
     actors: Vec<ActorVoice>,
     bank_resolver: Option<Arc<BankAudioResolver>>,
     environment_handles: [Option<u32>; 4],
+    byte_cache: CueByteCache,
 }
 impl CueAudio {
     /// Only the host installs a durably saved library snapshot. Replacing it
     /// changes future byte resolution, never cue identities or active voices.
     pub fn set_bank_resolver(&mut self, resolver: Option<Arc<BankAudioResolver>>) {
         self.bank_resolver = resolver;
+    }
+
+    /// Pin the cue byte cache to a live `NativeDirectory` allocation so cache
+    /// lookups cannot alias a dropped directory reused at the same address.
+    pub fn bind_source(&mut self, source: &Arc<NativeDirectory>) {
+        self.byte_cache.bind_source(source);
     }
 
     /// Resolve selected/default speech before releasing the previous actor cue.
@@ -393,7 +402,9 @@ impl CueAudio {
                     validate_cue_input(AudioChannel::Effects, resolved.input).string_err()?,
                 ),
                 None => {
-                    let input = validated_input(source, &path, AudioChannel::Effects)?;
+                    let input =
+                        self.byte_cache
+                            .validated_input(source, &path, AudioChannel::Effects)?;
                     (path, input)
                 }
             };
@@ -531,7 +542,9 @@ impl CueAudio {
         key: String,
         path: AssetPath,
     ) -> Result<(u16, AssetPath, AudioInput), String> {
-        let input = validated_input(source, &path, AudioChannel::Speech)?;
+        let input = self
+            .byte_cache
+            .validated_input(source, &path, AudioChannel::Speech)?;
         self.register_input(key, path, input)
     }
 
@@ -637,18 +650,237 @@ impl CueAudio {
         self.original.stop_all(audio);
         self.actors.clear();
         self.environment_handles.fill(None);
+        self.byte_cache.clear_entries();
     }
 }
 
-fn validated_input(
-    source: &NativeDirectory,
-    path: &AssetPath,
-    channel: AudioChannel,
-) -> Result<AudioInput, String> {
-    let stream = source
-        .open_stream(path.as_str(), MAX_CUE_BYTES)
+#[derive(Default)]
+struct CueByteCache {
+    bound_source: Option<Weak<NativeDirectory>>,
+    entries: HashMap<String, (u64, Arc<[u8]>)>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl CueByteCache {
+    fn bind_source(&mut self, source: &Arc<NativeDirectory>) {
+        let same = self
+            .bound_source
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .is_some_and(|bound| Arc::ptr_eq(&bound, source));
+        if !same {
+            self.clear_entries();
+            self.bound_source = Some(Arc::downgrade(source));
+        }
+    }
+
+    fn clear_entries(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+
+    fn remove(&mut self, key: &str) {
+        if let Some((_, previous)) = self.entries.remove(key) {
+            self.bytes = self.bytes.saturating_sub(previous.len());
+            self.order.retain(|existing| existing != key);
+        }
+    }
+
+    fn matches_bound(&mut self, source: &NativeDirectory) -> bool {
+        let Some(weak) = &self.bound_source else {
+            return false;
+        };
+        let Some(bound) = weak.upgrade() else {
+            self.bound_source = None;
+            self.clear_entries();
+            return false;
+        };
+        std::ptr::eq(bound.as_ref(), source)
+    }
+
+    fn validated_input(
+        &mut self,
+        source: &NativeDirectory,
+        path: &AssetPath,
+        channel: AudioChannel,
+    ) -> Result<AudioInput, String> {
+        if !self.matches_bound(source) {
+            let stream = source
+                .open_stream(path.as_str(), MAX_CUE_BYTES)
+                .string_err()?;
+            let bytes = stream.info().bytes;
+            let input = AudioInput::new(stream, bytes, AudioFormat::Wav).string_err()?;
+            return validate_cue_input(channel, input).string_err();
+        }
+        let info = source.info(path.as_str()).string_err()?;
+        let cached = self
+            .entries
+            .get(&info.path)
+            .filter(|(cached_bytes, _)| *cached_bytes == info.bytes)
+            .map(|(_, data)| Arc::clone(data));
+        if let Some(data) = cached {
+            if let Err(error) = source.validate(path.as_str()) {
+                self.remove(&info.path);
+                return Err(error.to_string());
+            }
+            let input = AudioInput::new(std::io::Cursor::new(data), info.bytes, AudioFormat::Wav)
+                .string_err()?;
+            return validate_cue_input(channel, input).string_err();
+        }
+        let mut stream = source
+            .open_stream(path.as_str(), MAX_CUE_BYTES)
+            .string_err()?;
+        let key = stream.info().path.clone();
+        let bytes = stream.info().bytes;
+        let len = usize::try_from(bytes).map_err(|_| "Audio cue exceeds memory capacity.")?;
+        let mut raw = Vec::new();
+        raw.try_reserve_exact(len).string_err()?;
+        std::io::Read::read_to_end(&mut stream, &mut raw).string_err()?;
+        if raw.len() as u64 != bytes {
+            return Err(
+                "The audio file length changed. Inspect your data folder again.".to_owned(),
+            );
+        }
+        let data: Arc<[u8]> = Arc::from(raw);
+        let input = AudioInput::new(
+            std::io::Cursor::new(Arc::clone(&data)),
+            bytes,
+            AudioFormat::Wav,
+        )
         .string_err()?;
-    let bytes = stream.info().bytes;
-    let input = AudioInput::new(stream, bytes, AudioFormat::Wav).string_err()?;
-    validate_cue_input(channel, input).string_err()
+        let validated = validate_cue_input(channel, input).string_err()?;
+        self.insert(key, bytes, data);
+        Ok(validated)
+    }
+
+    fn insert(&mut self, key: String, size: u64, data: Arc<[u8]>) {
+        if data.len() > MAX_CUE_CACHE_BYTES {
+            return;
+        }
+        self.remove(&key);
+        while self.bytes + data.len() > MAX_CUE_CACHE_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                self.entries.clear();
+                self.bytes = 0;
+                break;
+            };
+            if let Some((_, removed)) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(removed.len());
+            }
+        }
+        self.bytes += data.len();
+        self.order.push_back(key.clone());
+        self.entries.insert(key, (size, data));
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use std::io::{Read, Seek};
+
+    fn read_audio_bytes(input: AudioInput) -> Vec<u8> {
+        let (mut reader, _, _) = input.into_parts();
+        reader.rewind().unwrap();
+        let mut out = Vec::new();
+        reader.read_to_end(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn cached_wav_is_revalidated_and_rejects_on_disk_modification() {
+        let wav_path = "Data/Wav/Effects/CrateImpact.wav";
+        let root = crate::test_support::TestDirectory::with_files(
+            "w2-cue-cache-validate",
+            &[(wav_path, crate::bank_library::tests::pcm(1000))],
+        );
+        let source = Arc::new(NativeDirectory::open(&root).unwrap());
+        let asset_path = AssetPath::parse(wav_path).unwrap();
+        let mut cache = CueByteCache::default();
+        cache.bind_source(&source);
+
+        cache
+            .validated_input(&source, &asset_path, AudioChannel::Effects)
+            .unwrap();
+        assert_eq!(cache.entries.len(), 1);
+        cache
+            .validated_input(&source, &asset_path, AudioChannel::Effects)
+            .unwrap();
+
+        let mut modified = crate::bank_library::tests::pcm(1000);
+        modified.extend_from_slice(&[0_u8; 4]);
+        std::fs::write(root.join(wav_path), modified).unwrap();
+
+        let error = cache
+            .validated_input(&source, &asset_path, AudioChannel::Effects)
+            .err()
+            .expect("modified file on disk must not be served from cache");
+        assert!(
+            error.contains("changed"),
+            "expected source-changed error, got: {error}"
+        );
+        assert!(cache.entries.is_empty());
+        assert!(cache.order.is_empty());
+        assert_eq!(cache.bytes, 0);
+    }
+
+    #[test]
+    fn dropped_bound_source_cannot_alias_replacement_directory() {
+        let wav_path = "Data/Wav/Effects/CrateImpact.wav";
+        let bytes_a = crate::bank_library::tests::pcm(1000);
+        let bytes_b = crate::bank_library::tests::pcm(2000);
+        assert_eq!(bytes_a.len(), bytes_b.len());
+        assert_ne!(bytes_a, bytes_b);
+
+        let dir_a = crate::test_support::TestDirectory::with_files(
+            "w2-cue-cache-aba-a",
+            &[(wav_path, bytes_a.clone())],
+        );
+        let dir_b = crate::test_support::TestDirectory::with_files(
+            "w2-cue-cache-aba-b",
+            &[(wav_path, bytes_b.clone())],
+        );
+        let asset_path = AssetPath::parse(wav_path).unwrap();
+        let mut cache = CueByteCache::default();
+
+        {
+            let source_a = Arc::new(NativeDirectory::open(&dir_a).unwrap());
+            cache.bind_source(&source_a);
+            let input_a = cache
+                .validated_input(&source_a, &asset_path, AudioChannel::Effects)
+                .unwrap();
+            assert_eq!(read_audio_bytes(input_a), bytes_a);
+            assert_eq!(cache.entries.len(), 1);
+        }
+
+        let source_b = Arc::new(NativeDirectory::open(&dir_b).unwrap());
+        let input_b = cache
+            .validated_input(&source_b, &asset_path, AudioChannel::Effects)
+            .unwrap();
+        assert_eq!(read_audio_bytes(input_b), bytes_b);
+        assert!(cache.entries.is_empty());
+
+        cache.bind_source(&source_b);
+        let input_b_cached = cache
+            .validated_input(&source_b, &asset_path, AudioChannel::Effects)
+            .unwrap();
+        assert_eq!(read_audio_bytes(input_b_cached), bytes_b);
+        assert_eq!(cache.entries.len(), 1);
+    }
+
+    #[test]
+    fn reinserting_existing_key_deduplicates_fifo_order() {
+        let mut cache = CueByteCache::default();
+        cache.insert("a".to_owned(), 4, Arc::from(vec![1_u8; 4]));
+        cache.insert("b".to_owned(), 4, Arc::from(vec![2_u8; 4]));
+        cache.insert("a".to_owned(), 6, Arc::from(vec![3_u8; 6]));
+
+        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.order.len(), 2);
+        assert_eq!(cache.order[0], "b");
+        assert_eq!(cache.order[1], "a");
+        assert_eq!(cache.bytes, 10);
+    }
 }

@@ -76,10 +76,22 @@ pub(super) struct Worm {
     pub vx: f64,
     pub vy: f64,
     pub flip: bool,
+    /// Original slope latch: -1 uphill, 0 flat, +1 downhill.
+    pub slope_pose: i8,
     pub anim: &'static str,
     pub start: i64,
     pub next: f64,
     pub drowned: bool,
+}
+
+impl Worm {
+    pub(super) fn draw_animation(&self) -> &'static str {
+        match (self.anim, self.slope_pose) {
+            ("walk", -1) => "walk-up",
+            ("walk", 1) => "walk-down",
+            _ => self.anim,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -264,6 +276,7 @@ impl Scene {
                 vx: 0.0,
                 vy: 0.0,
                 flip,
+                slope_pose: 0,
                 anim: "idle-breathe",
                 start,
                 next,
@@ -384,6 +397,7 @@ impl Scene {
         let age = ticks - worm.start;
         let ground = self.surface(worm.x, worm.y - 6.0) - 1.0;
         if worm.y < ground - 1.0 || worm.vy < 0.0 {
+            worm.slope_pose = 0;
             // Airborne: fall under gravity, land when the surface catches up.
             worm.vy = (worm.vy + 0.12).min(4.0);
             worm.y += worm.vy;
@@ -435,6 +449,42 @@ impl Scene {
                 }
             }
             worm.start = ticks;
+        }
+        self.update_slope_pose(worm);
+    }
+
+    fn update_slope_pose(&self, worm: &mut Worm) {
+        // Average three reachable steps on either side, using the same surface
+        // and step limit as menu walking so craters and cliffs aren't slopes.
+        let mut total = 0.0;
+        let mut count = 0;
+        for direction in [-1.0, 1.0] {
+            let mut y = worm.y;
+            for step in 1..=3 {
+                let x = worm.x + direction * f64::from(step);
+                let next = self.surface(x, y - 6.0) - 1.0;
+                if (next - y).abs() > 4.0 || next >= self.water_y - 4.0 {
+                    break;
+                }
+                total += (next - y) * direction;
+                count += 1;
+                y = next;
+            }
+        }
+        let slope = if count == 0 {
+            0.0
+        } else {
+            total / f64::from(count) * if worm.flip { 1.0 } else { -1.0 }
+        };
+        // 41e12e enters a lean above ~18 degrees and holds it until level
+        // ground or a sign change; turning therefore clears the old lean.
+        const THRESHOLD: f64 = 0x547a as f64 / 65536.0;
+        match worm.slope_pose {
+            -1 if slope >= 0.0 => worm.slope_pose = 0,
+            1 if slope <= 0.0 => worm.slope_pose = 0,
+            0 if slope < -THRESHOLD => worm.slope_pose = -1,
+            0 if slope > THRESHOLD => worm.slope_pose = 1,
+            _ => {}
         }
     }
 }

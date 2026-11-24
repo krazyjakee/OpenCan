@@ -109,24 +109,6 @@ fn clean_chat(text: &str) -> Option<String> {
     (!bounded.trim().is_empty()).then_some(bounded)
 }
 
-/// A fresh per-connection salt from the standard library's randomly keyed
-/// hasher; it only binds a password proof to one connection.
-fn fresh_salt() -> [u8; 16] {
-    use std::hash::{BuildHasher, Hasher};
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let mut salt = [0; 16];
-    for (index, chunk) in salt.chunks_mut(8).enumerate() {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u128(nanos);
-        hasher.write_usize(index);
-        chunk.copy_from_slice(&hasher.finish().to_le_bytes());
-    }
-    salt
-}
-
 fn send(
     transport: &mut dyn SessionTransport,
     to: Option<PeerId>,

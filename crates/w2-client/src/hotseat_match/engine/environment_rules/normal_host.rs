@@ -2,7 +2,8 @@
 //! This borrows the live staged terrain and health owners. Registry water and
 //! wind queries read MovementMatchServices directly rather than cached copies.
 use super::super::{
-    PreparedMatchResources, homing::StagedTerrain, request_journal::MatchRequestJournal,
+    PreparedMatchResources, request_journal::MatchRequestJournal,
+    terrain_changes::LazyStagedTerrain,
 };
 use super::reduce_registered_energy_419;
 use crate::StringErr;
@@ -62,7 +63,7 @@ pub(in crate::hotseat_match::engine) struct NormalEnvironmentHost<'a> {
     ///The existing placed/registry activity owner holds the sole shared278.
     pub action_pending: &'a mut u32,
     pub resources: &'a PreparedMatchResources,
-    pub terrain: &'a mut StagedTerrain,
+    pub terrain: &'a mut LazyStagedTerrain,
     pub terrain_changed: &'a mut bool,
     pub journal: &'a mut MatchRequestJournal,
     pub effects: &'a mut Vec<[u32; 5]>,
@@ -88,7 +89,11 @@ impl NormalEnvironmentHost<'_> {
         _: &mut MovementMatchServices<'_, 48>,
         y: i32,
     ) -> Result<(), String> {
-        *self.terrain_changed |= super::terrain::clear_water_row(self.resources, self.terrain, y)?;
+        *self.terrain_changed |= super::terrain::clear_water_row(
+            self.resources,
+            self.terrain.materialize_mut(self.resources),
+            y,
+        )?;
         Ok(())
     }
     pub(super) fn publish_environment_lower_bound(

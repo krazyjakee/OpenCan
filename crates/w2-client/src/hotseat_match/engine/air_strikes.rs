@@ -15,7 +15,6 @@ use super::clusters::ClusterProjectileSettings;
 use super::special_weapons::{SpecialStrikePayload, prepare_strike_payload};
 
 mod actor;
-mod carrier;
 mod contact;
 mod payload;
 pub(in crate::hotseat_match) mod presentation;
@@ -24,7 +23,6 @@ mod settings;
 mod visual;
 
 pub(in crate::hotseat_match::engine) use actor::{NormalStrikeActor, StrikeAdmission};
-pub(in crate::hotseat_match::engine) use carrier::{NormalStrikeCarrier, NormalStrikeWorld};
 pub(in crate::hotseat_match::engine) use contact::{NormalStrikeContact, StrikeContactEvent};
 pub(in crate::hotseat_match) use payload::StrikeVisual;
 pub(in crate::hotseat_match) use settings::prepare;

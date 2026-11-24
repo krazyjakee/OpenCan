@@ -58,7 +58,7 @@ impl DesktopShell {
     }
 
     /// The joiner's library: team names in pool order.
-    fn library_names(&self) -> Vec<String> {
+    pub(super) fn library_team_names(&self) -> Vec<String> {
         let Some(teams) = self.shell.imported_teams() else {
             return Vec::new();
         };
@@ -289,7 +289,7 @@ impl DesktopShell {
                 .map_or(1, |roster| usize::from(roster.policy.teams_per_player)),
             _ => 1,
         };
-        let names = self.library_names();
+        let names = self.library_team_names();
         let rows: Vec<_> = if names.is_empty() {
             vec![(
                 "Import a team library in Setup to bring your own teams.".to_owned(),
