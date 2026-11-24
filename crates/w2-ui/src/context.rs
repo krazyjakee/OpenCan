@@ -42,6 +42,8 @@ struct FrameState {
     shapes: Vec<(LayerId, ClippedShape)>,
     responses: HashMap<Id, Response>,
     previous_responses: HashMap<Id, Response>,
+    scroll_ancestors: HashMap<Id, Vec<ScrollAncestor>>,
+    previous_scroll_ancestors: HashMap<Id, Vec<ScrollAncestor>>,
     floating_areas: Vec<(LayerId, Rect)>,
     previous_floating_areas: Vec<(LayerId, Rect)>,
     nodes: BTreeMap<Id, accesskit::Node>,
@@ -75,6 +77,8 @@ impl Default for FrameState {
             shapes: vec![],
             responses: HashMap::new(),
             previous_responses: HashMap::new(),
+            scroll_ancestors: HashMap::new(),
+            previous_scroll_ancestors: HashMap::new(),
             floating_areas: Vec::new(),
             previous_floating_areas: Vec::new(),
             nodes: BTreeMap::new(),
@@ -312,6 +316,17 @@ impl Context {
             entry.shape = shape;
         }
     }
+    pub(crate) fn scroll_ancestors(&self, id: Id) -> Option<Vec<ScrollAncestor>> {
+        let s = lock(&self.0.frame);
+        s.scroll_ancestors
+            .get(&id)
+            .or_else(|| {
+                (!s.responses.contains_key(&id))
+                    .then(|| s.previous_scroll_ancestors.get(&id))
+                    .flatten()
+            })
+            .cloned()
+    }
     pub fn read_response(&self, id: Id) -> Option<Response> {
         let s = lock(&self.0.frame);
         s.responses
@@ -335,6 +350,7 @@ impl Context {
             let mut s = lock(&self.0.frame);
             s.frame += 1;
             s.previous_responses = std::mem::take(&mut s.responses);
+            s.previous_scroll_ancestors = std::mem::take(&mut s.scroll_ancestors);
             s.previous_floating_areas = std::mem::take(&mut s.floating_areas);
             s.repaint = Duration::from_secs(60);
             s.text_focus = None;
@@ -368,6 +384,7 @@ impl Context {
                 s.floating_areas.clear();
                 s.shapes.clear();
                 s.responses.clear();
+                s.scroll_ancestors.clear();
                 s.nodes.clear();
                 s.child_parents.clear();
                 s.events.clear();

@@ -279,14 +279,15 @@ impl Ui {
         if id != self.id {
             self.ctx.set_accesskit_parent(id, self.id);
         }
-        if !self.scroll_ancestors.is_empty() {
-            self.ctx.data_mut(|data| {
-                data.insert_temp(id.with("scroll-ancestors"), self.scroll_ancestors.clone())
-            });
-        }
-        let response =
-            self.ctx
-                .interact_layer(rect, self.clip_rect, id, sense, self.enabled, self.layer);
+        let response = self.ctx.interact_layer_with_scroll(
+            rect,
+            self.clip_rect,
+            id,
+            sense,
+            self.enabled,
+            self.layer,
+            &self.scroll_ancestors,
+        );
         if response.gained_focus() && !self.scroll_ancestors.is_empty() {
             queue_scroll_request(&self.ctx, response.rect, None, &self.scroll_ancestors);
         }

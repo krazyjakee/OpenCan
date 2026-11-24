@@ -156,10 +156,30 @@ impl Context {
         enabled: bool,
         layer: LayerId,
     ) -> Response {
+        self.interact_layer_with_scroll(rect, clip, id, sense, enabled, layer, &[])
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn interact_layer_with_scroll(
+        &self,
+        rect: Rect,
+        clip: Rect,
+        id: Id,
+        sense: Sense,
+        enabled: bool,
+        layer: LayerId,
+        scroll_ancestors: &[ScrollAncestor],
+    ) -> Response {
         let mut memory = lock(&self.0.memory);
         let mut s = lock(&self.0.frame);
         let mut input = lock(&self.0.input);
         let pointer = input.pointer;
+        if scroll_ancestors.is_empty() {
+            if !s.scroll_ancestors.is_empty() {
+                s.scroll_ancestors.remove(&id);
+            }
+        } else {
+            s.scroll_ancestors.insert(id, scroll_ancestors.to_vec());
+        }
         s.declared_enabled.insert(id, enabled);
         if enabled && sense.focusable && !s.declared_focusable.contains(&id) {
             s.declared_focusable.push(id);

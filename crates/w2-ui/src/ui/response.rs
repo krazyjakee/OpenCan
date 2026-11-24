@@ -266,10 +266,7 @@ impl Response {
         self.ctx.register_widget(self.id, self.rect, make());
     }
     pub fn scroll_to_me(&self, align: Option<Align>) {
-        let Some(ancestors) = self
-            .ctx
-            .data(|data| data.get_temp::<Vec<ScrollAncestor>>(self.id.with("scroll-ancestors")))
-        else {
+        let Some(ancestors) = self.ctx.scroll_ancestors(self.id) else {
             return;
         };
         if !ancestors.is_empty() {

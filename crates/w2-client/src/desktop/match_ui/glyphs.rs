@@ -282,6 +282,7 @@ impl BitmapFont {
             return Err("Unproved original font selector.");
         }
         let run = self.drawable_on(painter, text)?;
+        self.validate_run_colours(&run, colours)?;
         let framed = style.border.is_some();
         let full_width = run
             .width
@@ -418,6 +419,18 @@ impl BitmapFont {
         self.paint_run_with_colours(painter, selector, run, center, scale, colours)
     }
 
+    fn validate_run_colours(&self, run: &TextRun, colours: &[[u8; 3]]) -> Result<(), &'static str> {
+        for placement in &run.glyphs {
+            let glyph = &self.glyphs[placement.index];
+            for &index in &glyph.indices {
+                if index != 0 && colours.get(usize::from(index - 1)).is_none() {
+                    return Err("Font glyph index has no registered source colour.");
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn paint_run_with_colours(
         &self,
         painter: &Painter,
@@ -427,6 +440,8 @@ impl BitmapFont {
         scale: f32,
         colours: &[[u8; 3]],
     ) -> Result<Rect, &'static str> {
+        // Preflight every glyph colour index before touching the shared cache.
+        self.validate_run_colours(&run, colours)?;
         let id = ui::Id::new(("round67-prepared-font-textures", selector));
         // Twelve proved replaceable selector caches; changed external font data
         // cannot retain stale glyphs. The prepared font/pixels remain immutable.
@@ -534,6 +549,8 @@ pub(crate) fn paint_name_health(
     }
     let name_run = font.drawable_on(painter, name)?;
     let health_run = font.drawable_on(painter, health)?;
+    font.validate_run_colours(&name_run, &font.colours)?;
+    font.validate_run_colours(&health_run, &font.colours)?;
     if !(1..=MAX_TEXTURE_SIDE as i32).contains(&name_run.height) {
         return Err("Original font height is outside the supported label presentation.");
     }
@@ -569,4 +586,79 @@ pub(crate) fn paint_name_health(
         &font.colours,
     )?;
     Ok(rect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn single_glyph_font(pixel_index: u8, colours: Vec<[u8; 3]>, digest_byte: u8) -> BitmapFont {
+        let mut map = [0_u8; 256];
+        map[usize::from(b'A')] = 1;
+        BitmapFont::prepared(
+            4,
+            map,
+            colours,
+            vec![FontGlyph {
+                bounds: [0, 0, 2, 2],
+                indices: vec![pixel_index; 4],
+            }],
+            [digest_byte; 32],
+        )
+    }
+
+    #[test]
+    fn failed_glyph_colour_preflight_does_not_mutate_cached_font_textures_or_paint_box() {
+        let ctx = ui::Context::default();
+        let selector = 9_u8;
+        let valid_colours = vec![[255, 0, 0]];
+        let valid_font = single_glyph_font(1, valid_colours.clone(), 1);
+        let malformed_font = single_glyph_font(2, vec![[0, 255, 0]], 2);
+
+        ctx.run_ui(ui::RawInput::default(), |ui| {
+            let painter = ui.painter();
+            valid_font
+                .paint_scaled(painter, selector, b"A", ui::pos2(20.0, 20.0), 1.0)
+                .unwrap();
+        });
+
+        let cache_id = ui::Id::new(("round67-prepared-font-textures", selector));
+        let slot = ctx
+            .data(|data| data.get_temp::<Arc<Mutex<FontTextures>>>(cache_id))
+            .expect("valid paint populates font texture cache");
+        let before_frame = slot.lock().unwrap().painted;
+
+        let output = ctx.run_ui(ui::RawInput::default(), |ui| {
+            let painter = ui.painter();
+            let err = malformed_font
+                .paint_cached_with_colours(
+                    painter,
+                    selector,
+                    b"A",
+                    ui::pos2(20.0, 20.0),
+                    1.0,
+                    (
+                        TextCacheStyle {
+                            limits: [64, 64],
+                            background: Some(Color32::BLACK),
+                            border: Some(Color32::WHITE),
+                        },
+                        &[[0, 255, 0]],
+                    ),
+                )
+                .unwrap_err();
+            assert_eq!(err, "Font glyph index has no registered source colour.");
+        });
+
+        assert!(
+            output.shapes.is_empty(),
+            "failed preflight must not emit background or border quads"
+        );
+        let cache = slot.lock().unwrap();
+        assert_eq!(cache.digest, [1; 32]);
+        assert_eq!(cache.colours, valid_colours);
+        assert!(cache.images[0].is_some());
+        assert!(cache.spare.is_empty());
+        assert_eq!(cache.painted, before_frame);
+    }
 }
