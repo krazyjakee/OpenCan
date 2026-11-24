@@ -141,7 +141,6 @@ pub struct Response {
     pub(crate) pointer_pos: Option<Pos2>,
     pub(crate) drag_delta: Vec2,
     pub(crate) gained_focus: bool,
-    pub(crate) lost_focus: bool,
 }
 impl Response {
     pub fn new(
@@ -171,7 +170,6 @@ impl Response {
             pointer_pos: None,
             drag_delta: Vec2::ZERO,
             gained_focus: false,
-            lost_focus: false,
         }
     }
     pub fn clicked(&self) -> bool {
@@ -209,9 +207,6 @@ impl Response {
     }
     pub fn gained_focus(&self) -> bool {
         self.gained_focus
-    }
-    pub fn lost_focus(&self) -> bool {
-        self.lost_focus
     }
     pub fn request_focus(&self) {
         // The caller owns restoration after closing a modal. Its previous
@@ -271,11 +266,15 @@ impl Response {
         self.ctx.register_widget(self.id, self.rect, make());
     }
     pub fn scroll_to_me(&self, align: Option<Align>) {
-        let ancestors = self
+        let Some(ancestors) = self
             .ctx
             .data(|data| data.get_temp::<Vec<ScrollAncestor>>(self.id.with("scroll-ancestors")))
-            .unwrap_or_default();
-        queue_scroll_request(&self.ctx, self.rect, align, &ancestors);
+        else {
+            return;
+        };
+        if !ancestors.is_empty() {
+            queue_scroll_request(&self.ctx, self.rect, align, &ancestors);
+        }
     }
     pub fn scroll_to_me_animation(&self, align: Option<Align>, _: style::ScrollAnimation) {
         self.scroll_to_me(align);

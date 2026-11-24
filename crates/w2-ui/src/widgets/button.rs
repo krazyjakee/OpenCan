@@ -4,14 +4,12 @@ use super::*;
 pub struct Label {
     text: WidgetText,
     wrap: Option<TextWrapMode>,
-    sense: Sense,
 }
 impl Label {
     pub fn new(text: impl Into<WidgetText>) -> Self {
         Self {
             text: text.into(),
             wrap: None,
-            sense: Sense::hover(),
         }
     }
     pub fn wrap(mut self) -> Self {
@@ -20,13 +18,6 @@ impl Label {
     }
     pub fn truncate(mut self) -> Self {
         self.wrap = Some(TextWrapMode::Truncate);
-        self
-    }
-    pub fn sense(mut self, sense: Sense) -> Self {
-        self.sense = sense;
-        self
-    }
-    pub fn selectable(self, _: bool) -> Self {
         self
     }
 }
@@ -46,7 +37,7 @@ impl Widget for Label {
         // logical and ink bounds, then place that same box at the layout
         // origin so a label at a scroll edge keeps every actual glyph pixel.
         let bounds = galley.rect.union(galley.ink_rect);
-        let (rect, response) = ui.allocate_exact_size(bounds.size(), self.sense);
+        let (rect, response) = ui.allocate_exact_size(bounds.size(), Sense::hover());
         ui.painter()
             .galley(rect.min - bounds.min.to_vec2(), galley, color);
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, ui.is_enabled(), label));
@@ -72,7 +63,6 @@ pub struct Button {
     small: bool,
     fill: Option<Color32>,
     stroke: Option<Stroke>,
-    sense: Sense,
     indicator: Option<Indicator>,
 }
 impl Button {
@@ -91,7 +81,6 @@ impl Button {
             small: false,
             fill: None,
             stroke: None,
-            sense: Sense::click(),
             indicator: None,
         }
     }
@@ -130,10 +119,6 @@ impl Button {
     }
     pub fn stroke(mut self, stroke: Stroke) -> Self {
         self.stroke = Some(stroke);
-        self
-    }
-    pub fn sense(mut self, sense: Sense) -> Self {
-        self.sense = sense;
         self
     }
     pub(crate) fn disclosure(mut self, open: bool) -> Self {
@@ -206,7 +191,7 @@ impl Widget for Button {
             size.y = size.y.max(ui.spacing().interact_size.y);
         }
         let (auto_id, rect) = ui.allocate_space(size);
-        let response = ui.interact(rect, self.id.unwrap_or(auto_id), self.sense);
+        let response = ui.interact(rect, self.id.unwrap_or(auto_id), Sense::click());
         if self.frame || self.selected {
             let mut v = visuals(ui, &response, self.selected);
             if let Some(fill) = self.fill {

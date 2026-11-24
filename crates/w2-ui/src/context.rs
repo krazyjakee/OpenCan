@@ -45,6 +45,7 @@ struct FrameState {
     floating_areas: Vec<(LayerId, Rect)>,
     previous_floating_areas: Vec<(LayerId, Rect)>,
     nodes: BTreeMap<Id, accesskit::Node>,
+    child_parents: HashMap<accesskit::NodeId, Id>,
     events: Vec<OutputEvent>,
     pointer_owner: Option<Id>,
     pointer_origin: Option<Pos2>,
@@ -77,6 +78,7 @@ impl Default for FrameState {
             floating_areas: Vec::new(),
             previous_floating_areas: Vec::new(),
             nodes: BTreeMap::new(),
+            child_parents: HashMap::new(),
             events: vec![],
             pointer_owner: None,
             pointer_origin: None,
@@ -162,12 +164,6 @@ impl Context {
     }
     pub fn style(&self) -> Arc<Style> {
         lock(&self.0.style).clone()
-    }
-    pub fn style_of(&self, _theme: Theme) -> Arc<Style> {
-        self.style()
-    }
-    pub fn set_style_of(&self, _theme: Theme, style: Style) {
-        *lock(&self.0.style) = Arc::new(style);
     }
     pub fn global_style_mut(&self, f: impl FnOnce(&mut Style)) {
         f(Arc::make_mut(&mut lock(&self.0.style)));
@@ -373,6 +369,7 @@ impl Context {
                 s.shapes.clear();
                 s.responses.clear();
                 s.nodes.clear();
+                s.child_parents.clear();
                 s.events.clear();
                 s.widget_info.clear();
                 s.cursor_wait = false;

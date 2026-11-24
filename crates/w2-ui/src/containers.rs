@@ -125,7 +125,6 @@ impl Grid {
 pub struct CollapsingHeader {
     title: WidgetText,
     id: Option<Id>,
-    default_open: bool,
 }
 pub struct CollapsingResponse<R> {
     pub header_response: Response,
@@ -137,15 +136,10 @@ impl CollapsingHeader {
         Self {
             title: title.into(),
             id: None,
-            default_open: false,
         }
     }
     pub fn id_salt(mut self, salt: impl Hash) -> Self {
         self.id = Some(Id::new(salt));
-        self
-    }
-    pub fn default_open(mut self, open: bool) -> Self {
-        self.default_open = open;
         self
     }
     pub fn show<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> CollapsingResponse<R> {
@@ -156,7 +150,7 @@ impl CollapsingHeader {
         let mut open = ui
             .ctx()
             .data(|d| d.get_temp::<bool>(state_id))
-            .unwrap_or(self.default_open);
+            .unwrap_or(false);
         let title = self.title.text.clone();
         let header = ui
             .push_id(id, |ui| {
@@ -168,7 +162,6 @@ impl CollapsingHeader {
         }
         ui.ctx().data_mut(|data| {
             data.insert_temp(state_id, open);
-            data.insert_temp(header.id.with("open"), open);
         });
         header.widget_info(|| {
             WidgetInfo::labeled(WidgetType::CollapsingHeader, header.enabled(), title)
@@ -188,22 +181,6 @@ impl CollapsingHeader {
                 body_response: None,
                 body_returned: None,
             }
-        }
-    }
-}
-pub mod collapsing_header {
-    use crate::*;
-    #[derive(Clone, Copy)]
-    pub struct CollapsingState {
-        open: bool,
-    }
-    impl CollapsingState {
-        pub fn load(ctx: &Context, id: Id) -> Option<Self> {
-            ctx.data(|data| data.get_temp::<bool>(id.with("open")))
-                .map(|open| Self { open })
-        }
-        pub fn is_open(&self) -> bool {
-            self.open
         }
     }
 }

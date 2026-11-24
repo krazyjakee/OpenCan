@@ -319,14 +319,16 @@ impl Fonts {
         self.layout_job(job)
     }
     pub fn layout_job(&mut self, job: LayoutJob) -> Arc<Galley> {
-        let key = layout_cache_key(&job);
-        if let Some(key) = &key
-            && let Some(galley) = CPU_LAYOUT_CACHE.with(|cache| cache.borrow_mut().get(key))
-        {
-            return galley;
-        }
+        let key = match CPU_LAYOUT_CACHE.with(|cache| {
+            cache
+                .borrow_mut()
+                .probe(|bytes| write_layout_job_bytes(b"", &job, bytes))
+        }) {
+            ProbeResult::Hit(galley) => return galley,
+            ProbeResult::Miss(key) => Some(key),
+            ProbeResult::Uncacheable => None,
+        };
         let mut galley = layout_text(job);
-        let key = key.map(Arc::<[u8]>::from);
         galley.layout_identity = key.clone();
         let galley = Arc::new(galley);
         if let Some(key) = key {
@@ -347,10 +349,17 @@ struct CachedLayout {
     bytes: usize,
     last_used: u64,
 }
+enum ProbeResult {
+    Hit(Arc<Galley>),
+    Miss(Arc<[u8]>),
+    Uncacheable,
+}
+
 /// Least-recently-used layouts keyed by their exact identity bytes. The key
 /// allocation is shared with the cached Galley's `layout_identity`.
 struct LayoutCache {
     entries: HashMap<Arc<[u8]>, CachedLayout>,
+    scratch: Vec<u8>,
     clock: u64,
     bytes: usize,
     entry_limit: usize,
@@ -365,6 +374,7 @@ impl LayoutCache {
     fn with_limits(entry_limit: usize, byte_limit: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            scratch: Vec::new(),
             clock: 0,
             bytes: 0,
             entry_limit,
@@ -378,11 +388,23 @@ impl LayoutCache {
                 .saturating_mul(std::mem::size_of::<(Arc<[u8]>, CachedLayout)>() + 1),
         )
     }
+    #[cfg(test)]
     fn get(&mut self, key: &[u8]) -> Option<Arc<Galley>> {
         let entry = self.entries.get_mut(key)?;
         self.clock += 1;
         entry.last_used = self.clock;
         Some(entry.galley.clone())
+    }
+    fn probe(&mut self, write_key: impl FnOnce(&mut Vec<u8>) -> bool) -> ProbeResult {
+        if !write_key(&mut self.scratch) {
+            return ProbeResult::Uncacheable;
+        }
+        if let Some(entry) = self.entries.get_mut(self.scratch.as_slice()) {
+            self.clock += 1;
+            entry.last_used = self.clock;
+            return ProbeResult::Hit(entry.galley.clone());
+        }
+        ProbeResult::Miss(Arc::<[u8]>::from(self.scratch.as_slice()))
     }
     fn insert(&mut self, key: Arc<[u8]>, galley: Arc<Galley>) {
         let bytes = layout_owned_bytes(&galley).saturating_add(key.len());
@@ -421,13 +443,16 @@ thread_local! {
     static CPU_LAYOUT_CACHE: RefCell<LayoutCache> = RefCell::new(LayoutCache::default());
 }
 
+#[cfg(test)]
 fn layout_cache_key(job: &LayoutJob) -> Option<Vec<u8>> {
-    layout_job_bytes(b"", job)
+    let mut bytes = Vec::new();
+    write_layout_job_bytes(b"", job, &mut bytes).then_some(bytes)
 }
 
 /// Exact, injective serialization of every layout-affecting job field after
 /// `prefix`.
-fn layout_job_bytes(prefix: &[u8], job: &LayoutJob) -> Option<Vec<u8>> {
+fn write_layout_job_bytes(prefix: &[u8], job: &LayoutJob, bytes: &mut Vec<u8>) -> bool {
+    bytes.clear();
     let LayoutJob {
         text,
         sections,
@@ -435,7 +460,7 @@ fn layout_job_bytes(prefix: &[u8], job: &LayoutJob) -> Option<Vec<u8>> {
         halign,
     } = job;
     if text.len() > 64 * 1024 || sections.len() > 4096 {
-        return None;
+        return false;
     }
     let named_bytes = sections.iter().fold(0_usize, |total, section| {
         total.saturating_add(match &section.format.font_id.family {
@@ -449,9 +474,9 @@ fn layout_job_bytes(prefix: &[u8], job: &LayoutJob) -> Option<Vec<u8>> {
         .saturating_add(named_bytes)
         .saturating_add(64);
     if estimated > LAYOUT_CACHE_KEY_BYTES {
-        return None;
+        return false;
     }
-    let mut bytes = Vec::with_capacity(prefix.len().saturating_add(estimated));
+    bytes.reserve(prefix.len().saturating_add(estimated));
     bytes.extend_from_slice(prefix);
     fn integer(bytes: &mut Vec<u8>, value: usize) {
         bytes.extend_from_slice(&(value as u64).to_le_bytes());
@@ -465,21 +490,21 @@ fn layout_job_bytes(prefix: &[u8], job: &LayoutJob) -> Option<Vec<u8>> {
         bytes.extend_from_slice(&width.to_bits().to_le_bytes());
         bytes.extend_from_slice(&color.to_array());
     }
-    string(&mut bytes, text);
+    string(bytes, text);
     let TextWrapping {
         max_width,
         max_rows,
         break_anywhere,
     } = wrap;
     bytes.extend_from_slice(&max_width.to_bits().to_le_bytes());
-    integer(&mut bytes, *max_rows);
+    integer(bytes, *max_rows);
     bytes.push(u8::from(*break_anywhere));
     bytes.push(match halign {
         Align::Min => 0,
         Align::Center => 1,
         Align::Max => 2,
     });
-    integer(&mut bytes, sections.len());
+    integer(bytes, sections.len());
     for section in sections {
         let LayoutSection {
             leading_space,
@@ -487,8 +512,8 @@ fn layout_job_bytes(prefix: &[u8], job: &LayoutJob) -> Option<Vec<u8>> {
             format,
         } = section;
         bytes.extend_from_slice(&leading_space.to_bits().to_le_bytes());
-        integer(&mut bytes, byte_range.start);
-        integer(&mut bytes, byte_range.end);
+        integer(bytes, byte_range.start);
+        integer(bytes, byte_range.end);
         let TextFormat {
             font_id,
             color,
@@ -504,16 +529,16 @@ fn layout_job_bytes(prefix: &[u8], job: &LayoutJob) -> Option<Vec<u8>> {
             FontFamily::Monospace => bytes.push(1),
             FontFamily::Name(name) => {
                 bytes.push(2);
-                string(&mut bytes, name);
+                string(bytes, name);
             }
         }
         bytes.extend_from_slice(&color.to_array());
         bytes.push(u8::from(*italics));
-        stroke(&mut bytes, underline);
-        stroke(&mut bytes, strikethrough);
+        stroke(bytes, underline);
+        stroke(bytes, strikethrough);
         bytes.extend_from_slice(&background.to_array());
     }
-    Some(bytes)
+    true
 }
 
 fn layout_owned_bytes(galley: &Galley) -> usize {
@@ -584,6 +609,61 @@ fn layout_text(job: LayoutJob) -> Galley {
     document::layout_plain(job)
 }
 
+struct SectionCursor {
+    current: usize,
+    ordered_disjoint: bool,
+}
+impl SectionCursor {
+    fn new(sections: &[LayoutSection]) -> Self {
+        let ordered_disjoint = sections
+            .iter()
+            .all(|section| section.byte_range.start <= section.byte_range.end)
+            && sections
+                .windows(2)
+                .all(|pair| pair[0].byte_range.end <= pair[1].byte_range.start);
+        Self {
+            current: 0,
+            ordered_disjoint,
+        }
+    }
+    fn advance_to(&mut self, index: usize) {
+        if self.ordered_disjoint && index > self.current {
+            self.current = index;
+        }
+    }
+    fn find(&mut self, sections: &[LayoutSection], byte: usize) -> Option<usize> {
+        if !self.ordered_disjoint {
+            return sections
+                .iter()
+                .position(|section| section.byte_range.contains(&byte));
+        }
+        if let Some(section) = sections.get(self.current) {
+            if section.byte_range.contains(&byte) {
+                return Some(self.current);
+            }
+            if byte < section.byte_range.start {
+                return None;
+            }
+        }
+        if let Some(next) = sections.get(self.current + 1)
+            && next.byte_range.contains(&byte)
+        {
+            self.current += 1;
+            return Some(self.current);
+        }
+        while let Some(section) = sections.get(self.current) {
+            if section.byte_range.contains(&byte) {
+                return Some(self.current);
+            }
+            if byte < section.byte_range.start {
+                return None;
+            }
+            self.current += 1;
+        }
+        None
+    }
+}
+
 // Font selection, glyph advances and pair kerning remain in this one shaper.
 // Generic UI faces keep the font's pair kerning; checked frontend faces do not.
 fn shape_text(job: LayoutJob) -> Galley {
@@ -614,6 +694,7 @@ fn shape_text(job: LayoutJob) -> Galley {
     let mut y = 0.0_f32;
     let mut previous: Option<(&ab_glyph::FontArc, GlyphId, f32)> = None;
     let mut visible_chars = 0;
+    let mut sections = SectionCursor::new(&job.sections);
     for (char_index, (byte, character)) in job.text.char_indices().enumerate() {
         if rows.len() >= job.wrap.max_rows {
             break;
@@ -640,10 +721,7 @@ fn shape_text(job: LayoutJob) -> Galley {
             visible_chars = char_index + 1;
             continue;
         }
-        let section = job
-            .sections
-            .iter()
-            .position(|section| section.byte_range.contains(&byte));
+        let section = sections.find(&job.sections, byte);
         let format = section.map(|index| &job.sections[index].format);
         let mut font_id = format.map_or_else(FontId::default, |format| format.font_id.clone());
         font_id.size = valid_font_size(font_id.size);

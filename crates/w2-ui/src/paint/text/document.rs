@@ -66,10 +66,15 @@ impl Fonts {
         paragraphs: &[ParagraphLayout],
     ) -> Result<Arc<Galley>, DocumentLayoutError> {
         validate(&job, paragraphs)?;
-        let key = document_key(&job, paragraphs).ok_or(DocumentLayoutError::IdentityLimit)?;
-        if let Some(cached) = CPU_LAYOUT_CACHE.with(|cache| cache.borrow_mut().get(&key)) {
-            return Ok(cached);
-        }
+        let key = match CPU_LAYOUT_CACHE.with(|cache| {
+            cache
+                .borrow_mut()
+                .probe(|bytes| write_document_key(&job, paragraphs, bytes))
+        }) {
+            ProbeResult::Hit(cached) => return Ok(cached),
+            ProbeResult::Miss(key) => key,
+            ProbeResult::Uncacheable => return Err(DocumentLayoutError::IdentityLimit),
+        };
         let mut galley = reflow(job, paragraphs);
         if !galley.rect.is_finite()
             || galley
@@ -85,7 +90,6 @@ impl Fonts {
         {
             return Err(DocumentLayoutError::NonfiniteGeometry);
         }
-        let key = Arc::<[u8]>::from(key);
         galley.layout_identity = Some(key.clone());
         let galley = Arc::new(galley);
         CPU_LAYOUT_CACHE.with(|cache| cache.borrow_mut().insert(key, galley.clone()));
@@ -180,8 +184,14 @@ fn validate(job: &LayoutJob, paragraphs: &[ParagraphLayout]) -> Result<(), Docum
     Ok(())
 }
 
-fn document_key(job: &LayoutJob, paragraphs: &[ParagraphLayout]) -> Option<Vec<u8>> {
-    let mut bytes = layout_job_bytes(b"w2-document-layout-v1\0", job)?;
+fn write_document_key(
+    job: &LayoutJob,
+    paragraphs: &[ParagraphLayout],
+    bytes: &mut Vec<u8>,
+) -> bool {
+    if !write_layout_job_bytes(b"w2-document-layout-v1\0", job, bytes) {
+        return false;
+    }
     bytes.extend_from_slice(&(paragraphs.len() as u64).to_le_bytes());
     for paragraph in paragraphs {
         bytes.extend_from_slice(&(paragraph.byte_range.start as u64).to_le_bytes());
@@ -206,13 +216,10 @@ fn document_key(job: &LayoutJob, paragraphs: &[ParagraphLayout]) -> Option<Vec<u
             bytes.extend_from_slice(&stop.to_bits().to_le_bytes());
         }
         if bytes.len() > LAYOUT_CACHE_KEY_BYTES {
-            return None;
+            return false;
         }
     }
-    if bytes.len() > LAYOUT_CACHE_KEY_BYTES {
-        return None;
-    }
-    Some(bytes)
+    bytes.len() <= LAYOUT_CACHE_KEY_BYTES
 }
 
 /// Generic widgets use the same reflow, with their historical unlimited-width
@@ -278,6 +285,7 @@ fn shaped_units(job: &LayoutJob) -> (Vec<Unit>, Vec<usize>) {
     let mut previous: Option<(f32, f32)> = None;
     let mut units = Vec::with_capacity(job.text.chars().count());
     let mut bytes = Vec::with_capacity(units.capacity() + 1);
+    let mut sections = SectionCursor::new(&job.sections);
     for (char_index, (byte, character)) in job.text.char_indices().enumerate() {
         bytes.push(byte);
         let glyph = if glyphs
@@ -288,11 +296,13 @@ fn shaped_units(job: &LayoutJob) -> (Vec<Unit>, Vec<usize>) {
         } else {
             None
         };
-        let section = glyph.as_ref().and_then(|glyph| glyph.section).or_else(|| {
-            job.sections
-                .iter()
-                .position(|section| section.byte_range.contains(&byte))
-        });
+        let section = glyph
+            .as_ref()
+            .and_then(|glyph| glyph.section)
+            .or_else(|| sections.find(&job.sections, byte));
+        if let Some(index) = section {
+            sections.advance_to(index);
+        }
         let mut font_id = glyph.as_ref().map_or_else(
             || {
                 section.map_or_else(FontId::default, |index| {

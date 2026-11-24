@@ -279,14 +279,16 @@ impl Ui {
         if id != self.id {
             self.ctx.set_accesskit_parent(id, self.id);
         }
-        self.ctx.data_mut(|data| {
-            data.insert_temp(id.with("scroll-ancestors"), self.scroll_ancestors.clone())
-        });
+        if !self.scroll_ancestors.is_empty() {
+            self.ctx.data_mut(|data| {
+                data.insert_temp(id.with("scroll-ancestors"), self.scroll_ancestors.clone())
+            });
+        }
         let response =
             self.ctx
                 .interact_layer(rect, self.clip_rect, id, sense, self.enabled, self.layer);
-        if response.gained_focus() {
-            response.scroll_to_me(None);
+        if response.gained_focus() && !self.scroll_ancestors.is_empty() {
+            queue_scroll_request(&self.ctx, response.rect, None, &self.scroll_ancestors);
         }
         response
     }
@@ -307,11 +309,6 @@ impl Ui {
         let (id, rect) = self.allocate_space(size);
         let response = self.interact(rect, id, sense);
         (rect, response)
-    }
-    pub fn allocate_rect(&mut self, rect: Rect, sense: Sense) -> Response {
-        let id = self.next_id();
-        self.advance_cursor_after_rect(rect);
-        self.interact(rect, id, sense)
     }
     pub(crate) fn reserve(&mut self, requested: Vec2) -> Rect {
         let mut size = self.next_size.take().unwrap_or(requested);

@@ -124,8 +124,7 @@ impl Context {
         self.input_mut(|input| {
             input.events.clear();
             input.raw.events.clear();
-            input.pointer.pressed.clear();
-            input.pointer.released.clear();
+            input.pointer.clear_transient();
             input.pointer.previous_pos = input.pointer.pos;
             input.smooth_scroll_delta = Vec2::ZERO;
             input.raw_scroll_delta = Vec2::ZERO;
@@ -157,11 +156,10 @@ impl Context {
         enabled: bool,
         layer: LayerId,
     ) -> Response {
-        // Snapshot only the pointer and this pass's events: widgets may consume
-        // keys while iterating, and every widget calls this once per pass.
-        let (events, pointer) = self.input(|input| (input.events.clone(), input.pointer.clone()));
         let mut memory = lock(&self.0.memory);
         let mut s = lock(&self.0.frame);
+        let mut input = lock(&self.0.input);
+        let pointer = input.pointer;
         s.declared_enabled.insert(id, enabled);
         if enabled && sense.focusable && !s.declared_focusable.contains(&id) {
             s.declared_focusable.push(id);
@@ -203,7 +201,9 @@ impl Context {
         if enabled && sense.focusable && !memory.focusable.contains(&id) {
             memory.focusable.push(id);
         }
-        for event in &events {
+        let mut consume_enter = false;
+        let mut consume_space = false;
+        for event in &input.events {
             match event {
                 Event::PointerButton {
                     pos,
@@ -261,9 +261,11 @@ impl Context {
                     && !modifiers.any() =>
                 {
                     response.clicked = true;
-                    self.input_mut(|input| {
-                        input.consume_key(*modifiers, *key);
-                    });
+                    if *key == Key::Enter {
+                        consume_enter = true;
+                    } else {
+                        consume_space = true;
+                    }
                 }
                 Event::AccessKitActionRequest(request)
                     if input_enabled && request.target_node == id.accesskit_id() =>
@@ -277,6 +279,13 @@ impl Context {
                 _ => {}
             }
         }
+        if consume_enter {
+            input.consume_key(Modifiers::NONE, Key::Enter);
+        }
+        if consume_space {
+            input.consume_key(Modifiers::NONE, Key::Space);
+        }
+        drop(input);
         response.pointer_down = s.pointer_owner == Some(id) && pointer.primary_down();
         response.dragged = sense.drag && response.pointer_down && pointer.delta() != Vec2::ZERO;
         response.drag_started = response.dragged && pointer.button_pressed(PointerButton::Primary);
@@ -286,7 +295,6 @@ impl Context {
             Vec2::ZERO
         };
         response.gained_focus = memory.focused == Some(id) && memory.previous != Some(id);
-        response.lost_focus = memory.focused != Some(id) && memory.previous == Some(id);
         // Records retain geometry/interaction flags without owning their parent
         // Context; otherwise every recorded response would form an Arc cycle.
         static RECORD_CONTEXT: std::sync::OnceLock<Context> = std::sync::OnceLock::new();

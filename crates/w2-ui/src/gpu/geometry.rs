@@ -1,17 +1,7 @@
 //! Triangle geometry for meshes, rectangles, polygons and polylines.
 use super::*;
 
-pub(super) fn append_mesh(mesh: &Mesh, image: ImageKey, clip: [u32; 4], geometry: &mut Geometry) {
-    let start = geometry.vertices.len() as u32;
-    for triangle in mesh.indices.as_chunks::<3>().0 {
-        if let (Some(a), Some(b), Some(c)) = (
-            mesh.vertices.get(triangle[0] as usize),
-            mesh.vertices.get(triangle[1] as usize),
-            mesh.vertices.get(triangle[2] as usize),
-        ) {
-            geometry.vertices.extend([*a, *b, *c]);
-        }
-    }
+fn push_draw(geometry: &mut Geometry, image: ImageKey, clip: [u32; 4], start: u32) {
     let end = geometry.vertices.len() as u32;
     if end > start {
         if let Some(last) = geometry.draws.last_mut()
@@ -28,25 +18,77 @@ pub(super) fn append_mesh(mesh: &Mesh, image: ImageKey, clip: [u32; 4], geometry
         });
     }
 }
+pub(super) fn append_mesh(mesh: &Mesh, image: ImageKey, clip: [u32; 4], geometry: &mut Geometry) {
+    let start = geometry.vertices.len() as u32;
+    for triangle in mesh.indices.as_chunks::<3>().0 {
+        if let (Some(a), Some(b), Some(c)) = (
+            mesh.vertices.get(triangle[0] as usize),
+            mesh.vertices.get(triangle[1] as usize),
+            mesh.vertices.get(triangle[2] as usize),
+        ) {
+            geometry.vertices.extend([*a, *b, *c]);
+        }
+    }
+    push_draw(geometry, image, clip, start);
+}
+pub(super) fn append_rect_with_uv(
+    rect: Rect,
+    uv: Rect,
+    color: Color32,
+    image: ImageKey,
+    clip: [u32; 4],
+    geometry: &mut Geometry,
+) {
+    let start = geometry.vertices.len() as u32;
+    let lt = Vertex {
+        pos: rect.left_top(),
+        uv: uv.left_top(),
+        color,
+    };
+    let rt = Vertex {
+        pos: rect.right_top(),
+        uv: uv.right_top(),
+        color,
+    };
+    let rb = Vertex {
+        pos: rect.right_bottom(),
+        uv: uv.right_bottom(),
+        color,
+    };
+    let lb = Vertex {
+        pos: rect.left_bottom(),
+        uv: uv.left_bottom(),
+        color,
+    };
+    geometry.vertices.extend([lt, rt, rb, lt, rb, lb]);
+    push_draw(geometry, image, clip, start);
+}
 pub(super) fn append_rect(rect: Rect, fill: Color32, clip: [u32; 4], geometry: &mut Geometry) {
     if !rect.is_positive() || fill.a() == 0 {
         return;
     }
-    let mut mesh = Mesh::default();
-    mesh.add_rect_with_uv(rect, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), fill);
-    append_mesh(&mesh, ImageKey::White, clip, geometry);
+    append_rect_with_uv(
+        rect,
+        Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+        fill,
+        ImageKey::White,
+        clip,
+        geometry,
+    );
 }
-pub(super) fn rounded_rect(rect: Rect, radius: CornerRadius) -> Vec<Pos2> {
+pub(super) fn fill_rounded_rect(rect: Rect, radius: CornerRadius, points: &mut Vec<Pos2>) {
+    points.clear();
     if radius == CornerRadius::ZERO {
-        return vec![
+        points.extend_from_slice(&[
             rect.left_top(),
             rect.right_top(),
             rect.right_bottom(),
             rect.left_bottom(),
-        ];
+        ]);
+        return;
     }
     let limit = (rect.width().min(rect.height()) * 0.5).max(0.0);
-    let mut points = Vec::with_capacity(28);
+    points.reserve(28);
     for (corner, radius, first_angle) in [
         (rect.left_top(), radius.nw, std::f32::consts::PI),
         (rect.right_top(), radius.ne, std::f32::consts::PI * 1.5),
@@ -69,7 +111,6 @@ pub(super) fn rounded_rect(rect: Rect, radius: CornerRadius) -> Vec<Pos2> {
             points.push(center + vec2(angle.cos(), angle.sin()) * radius);
         }
     }
-    points
 }
 pub(super) fn append_polygon(
     points: &[Pos2],
@@ -80,21 +121,20 @@ pub(super) fn append_polygon(
     if points.len() < 3 || fill.a() == 0 {
         return;
     }
-    let mesh = Mesh {
-        vertices: points
-            .iter()
-            .map(|pos| Vertex {
-                pos: *pos,
-                uv: Pos2::ZERO,
-                color: fill,
-            })
-            .collect(),
-        indices: (1..points.len() - 1)
-            .flat_map(|index| [0, index as u32, index as u32 + 1])
-            .collect(),
-        ..Default::default()
+    let start = geometry.vertices.len() as u32;
+    let vertex = |pos| Vertex {
+        pos,
+        uv: Pos2::ZERO,
+        color: fill,
     };
-    append_mesh(&mesh, ImageKey::White, clip, geometry);
+    let first = vertex(points[0]);
+    geometry.vertices.reserve((points.len() - 2) * 3);
+    for pair in points[1..].windows(2) {
+        geometry
+            .vertices
+            .extend([first, vertex(pair[0]), vertex(pair[1])]);
+    }
+    push_draw(geometry, ImageKey::White, clip, start);
 }
 pub(super) fn append_polyline(
     points: &[Pos2],

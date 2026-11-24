@@ -42,9 +42,6 @@ impl Vec2 {
     pub fn round(self) -> Self {
         vec2(self.x.round(), self.y.round())
     }
-    pub fn max_elem(self) -> f32 {
-        self.x.max(self.y)
-    }
     pub fn abs(self) -> Self {
         vec2(self.x.abs(), self.y.abs())
     }
@@ -331,11 +328,8 @@ pub struct Align2(pub [Align; 2]);
 impl Align2 {
     pub const LEFT_TOP: Self = Self([Align::Min, Align::Min]);
     pub const LEFT_CENTER: Self = Self([Align::Min, Align::Center]);
-    pub const LEFT_BOTTOM: Self = Self([Align::Min, Align::Max]);
     pub const CENTER_CENTER: Self = Self([Align::Center, Align::Center]);
-    pub const CENTER_BOTTOM: Self = Self([Align::Center, Align::Max]);
     pub const RIGHT_CENTER: Self = Self([Align::Max, Align::Center]);
-    pub const RIGHT_TOP: Self = Self([Align::Max, Align::Min]);
     pub fn anchor_rect(self, rect: Rect) -> Rect {
         let f = |a| match a {
             Align::Min => 0.0,

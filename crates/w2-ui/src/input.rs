@@ -36,10 +36,6 @@ impl Modifiers {
         mac_cmd: false,
         command: false,
     };
-    pub const ALT: Self = Self {
-        alt: true,
-        ..Self::NONE
-    };
     pub const CTRL: Self = Self {
         ctrl: true,
         ..Self::NONE
@@ -146,6 +142,17 @@ pub enum PointerButton {
     Extra1,
     Extra2,
 }
+impl PointerButton {
+    const fn bit(self) -> u8 {
+        match self {
+            Self::Primary => 1 << 0,
+            Self::Secondary => 1 << 1,
+            Self::Middle => 1 << 2,
+            Self::Extra1 => 1 << 3,
+            Self::Extra2 => 1 << 4,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TouchPhase {
     Start,
@@ -203,7 +210,6 @@ pub enum Event {
     WindowFocused(bool),
     Ime(ImeEvent),
     AccessKitActionRequest(crate::accesskit::ActionRequest),
-    Zoom(f32),
 }
 /// Outcome of a `ViewportCommand::PickFile` request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -255,17 +261,21 @@ impl RawInput {
         })
     }
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct PointerState {
     pub pos: Option<Pos2>,
     pub previous_pos: Option<Pos2>,
-    pub down: BTreeSet<PointerButton>,
-    pub pressed: BTreeSet<PointerButton>,
-    pub released: BTreeSet<PointerButton>,
+    down: u8,
+    pressed: u8,
+    released: u8,
     /// This frame's summed `Event::MouseMotion`.
     pub motion: Vec2,
 }
 impl PointerState {
+    pub(crate) fn clear_transient(&mut self) {
+        self.pressed = 0;
+        self.released = 0;
+    }
     pub fn hover_pos(&self) -> Option<Pos2> {
         self.pos
     }
@@ -278,22 +288,22 @@ impl PointerState {
             .map_or(Vec2::ZERO, |(a, b)| a - b)
     }
     pub fn any_down(&self) -> bool {
-        !self.down.is_empty()
+        self.down != 0
     }
     pub fn any_released(&self) -> bool {
-        !self.released.is_empty()
+        self.released != 0
     }
     pub fn any_click(&self) -> bool {
         self.any_released()
     }
     pub fn button_down(&self, button: PointerButton) -> bool {
-        self.down.contains(&button)
+        self.down & button.bit() != 0
     }
     pub fn button_pressed(&self, button: PointerButton) -> bool {
-        self.pressed.contains(&button)
+        self.pressed & button.bit() != 0
     }
     pub fn button_released(&self, button: PointerButton) -> bool {
-        self.released.contains(&button)
+        self.released & button.bit() != 0
     }
     pub fn primary_down(&self) -> bool {
         self.button_down(PointerButton::Primary)
@@ -346,8 +356,7 @@ impl Default for InputState {
 impl InputState {
     pub fn begin_frame(&mut self, raw: RawInput) {
         self.pointer.previous_pos = self.pointer.pos;
-        self.pointer.pressed.clear();
-        self.pointer.released.clear();
+        self.pointer.clear_transient();
         self.pointer.motion = Vec2::ZERO;
         self.modifiers = raw.modifiers;
         self.focused = raw.focused;
@@ -391,11 +400,11 @@ impl InputState {
                     self.pointer.pos = Some(*pos);
                     self.modifiers = *modifiers;
                     if *pressed {
-                        self.pointer.down.insert(*button);
-                        self.pointer.pressed.insert(*button);
+                        self.pointer.down |= button.bit();
+                        self.pointer.pressed |= button.bit();
                     } else {
-                        self.pointer.down.remove(button);
-                        self.pointer.released.insert(*button);
+                        self.pointer.down &= !button.bit();
+                        self.pointer.released |= button.bit();
                     }
                 }
                 Event::MouseWheel { unit, delta, .. } => {
@@ -411,7 +420,7 @@ impl InputState {
                     self.focused = *focused;
                     if !focused {
                         self.keys_down.clear();
-                        self.pointer.down.clear();
+                        self.pointer.down = 0;
                     }
                 }
                 _ => {}
@@ -419,7 +428,7 @@ impl InputState {
         }
         if !self.focused {
             self.keys_down.clear();
-            self.pointer.down.clear();
+            self.pointer.down = 0;
         }
         self.raw = raw;
     }
@@ -534,7 +543,7 @@ mod tests {
     fn focus_loss_and_regain_between_redraws_retire_old_held_gestures() {
         let mut input = InputState::default();
         input.keys_down.insert(Key::Space);
-        input.pointer.down.insert(PointerButton::Primary);
+        input.pointer.down |= PointerButton::Primary.bit();
         input.begin_frame(RawInput {
             events: vec![Event::WindowFocused(false), Event::WindowFocused(true)],
             ..RawInput::default()
