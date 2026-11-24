@@ -1,9 +1,8 @@
-use super::super::super::rope_host;
+use super::super::super::{actor_access, rope_host};
 use super::NormalRopeContext;
 use crate::StringErr;
 use w2_sim::{
     ground_step::GroundPosition,
-    launch_record::{LaunchRecordInput, launch_record_words},
     motion_step::MotionVelocity,
     ninja_rope::{AttachedFireWords, Class1ThrowField, Class1ThrowHost, throw_attached_class1},
 };
@@ -26,29 +25,10 @@ impl Class1ThrowHost for World<'_, '_, '_, '_> {
         }
     }
     fn velocity_60(&mut self) -> Result<MotionVelocity, String> {
-        let body = self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body;
-        Ok(MotionVelocity::new(
-            body.contact.landing.velocity_x,
-            body.contact.landing.entry.velocity_y,
-        ))
+        actor_access::actor_velocity(self.context.services, self.slot)
     }
     fn position_5c(&mut self) -> Result<GroundPosition, String> {
-        Ok(self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .position)
+        actor_access::actor_position(self.context.services, self.slot)
     }
     fn descriptor_kind(&self) -> Result<u32, String> {
         Ok(self.words()?.discriminators[1])
@@ -62,31 +42,14 @@ impl Class1ThrowHost for World<'_, '_, '_, '_> {
         //Reuse its accepted packet composer; never add actor velocity twice
         //or consume424090's ordinary class1 launch-angle random draw.
         let words = self.words()?;
-        let entry = self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry;
-        let shooting = self.context.controls.shooting[self.slot];
-        let packet = launch_record_words(LaunchRecordInput {
+        let packet = actor_access::attached_class1_packet(
+            self.context.services,
+            self.context.controls,
+            self.slot,
             position,
-            velocity: direction,
-            descriptor_class: words.discriminators[0],
-            descriptor_kind: words.discriminators[1],
-            descriptor_subtype: words.discriminators[2],
-            actor_21c: words.charge_21c,
-            identity: [entry.word_134, entry.word_138],
-            auxiliary: self.context.controls.targets[self.slot]
-                .map(|target| target.packet_words())
-                .unwrap_or([0; 2]),
-            selector_294: i32::from(shooting.high_bounce),
-            selector_290: i32::from(shooting.fuse),
-        });
+            direction,
+            words,
+        )?;
         self.context
             .journal
             .flush(self.context.services)

@@ -2,11 +2,11 @@
 use super::{HudFrame, HudTeamRow, WindDirection};
 use crate::hotseat_match::MatchCore;
 
-pub(crate) fn observe_normal<const N: usize>(
+pub(crate) fn observe_normal(
     core: &MatchCore,
     round_ms: i32,
     sudden_death: bool,
-    inks: [Option<[u8; 3]>; N],
+    inks: &[Option<[u8; 3]>],
     clock_state: super::ClockState,
 ) -> HudFrame {
     let roster = core.roster();

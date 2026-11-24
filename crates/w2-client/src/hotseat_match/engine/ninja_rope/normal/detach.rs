@@ -10,17 +10,7 @@ struct World<'a, 'b, 'session, 'families> {
 impl RopeDetachHost for World<'_, '_, '_, '_> {
     type Error = String;
     fn mode(&self) -> Result<u32, String> {
-        Ok(self
-            .context
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        super::super::super::actor_access::actor_mode(self.context.services, self.slot)
     }
     fn input_gate_9d3a(&self) -> Result<u8, String> {
         Ok(self

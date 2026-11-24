@@ -3,7 +3,9 @@
 mod children;
 use super::{
     CheckedHotseatSetup, MatchControls, MatchProjectile, PreparedMatchResources, TurnState,
-    direct_contact, homing, request_journal::MatchRequestJournal, terrain_changes::TerrainChanges,
+    direct_contact, homing,
+    request_journal::MatchRequestJournal,
+    terrain_changes::{LazyStagedTerrain, TerrainChanges},
 };
 use crate::StringErr;
 use crate::hotseat_match::engine::ProjectilePool;
@@ -52,7 +54,7 @@ pub(super) struct TerrainEffectInputs<'a, 'session> {
     pub projectiles: &'a mut ProjectilePool,
     pub graves: &'a mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     pub changes: &'a mut TerrainChanges,
-    pub terrain: &'a mut homing::StagedTerrain,
+    pub terrain: &'a mut LazyStagedTerrain,
     pub journal: &'a mut MatchRequestJournal,
 }
 
@@ -105,6 +107,59 @@ impl CommonEffects<'_> {
         )
         .map(|_| ())
     }
+
+    ///Immediate kind-1 terrain burst followed by synchronous registered-actor
+    ///and projectile blast receivers.
+    pub fn immediate_blast(
+        &mut self,
+        inputs: TerrainEffectInputs<'_, '_>,
+        blast: super::MatchBlast,
+        emitting: Option<u64>,
+    ) -> Result<(), String> {
+        let TerrainEffectInputs {
+            services,
+            resources,
+            configuration,
+            controls,
+            turn,
+            projectiles,
+            graves,
+            changes,
+            terrain,
+            journal,
+        } = inputs;
+        dispatch(
+            services,
+            resources,
+            configuration,
+            controls,
+            turn,
+            projectiles,
+            self.sequence,
+            graves,
+            changes,
+            terrain,
+            journal,
+            self.state,
+            FireEvent::TerrainBurst {
+                blast,
+                effect_word: 1,
+            },
+        )?;
+        super::settle_registered_blast(
+            blast,
+            services,
+            resources,
+            terrain.collision(resources),
+            controls,
+            turn,
+            graves,
+            journal,
+            configuration,
+            projectiles,
+        )?;
+        homing::receive_projectile_blast(projectiles, blast, emitting, &mut journal.blast_tiers)
+    }
 }
 
 pub(super) struct NormalFireContext<'a, 'session> {
@@ -117,7 +172,7 @@ pub(super) struct NormalFireContext<'a, 'session> {
     pub sequence: &'a mut u64,
     pub graves: &'a mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     pub changes: &'a mut TerrainChanges,
-    pub terrain: &'a mut homing::StagedTerrain,
+    pub terrain: &'a mut LazyStagedTerrain,
     pub journal: &'a mut MatchRequestJournal,
     pub state: &'a mut FireRegistryState,
     pub weapon: usize,
@@ -161,9 +216,11 @@ impl NormalFireContext<'_, '_> {
             self,
             |world| {
                 world.changes.push(blast);
-                world
-                    .terrain
-                    .apply(world.resources, raw.position, raw.power)
+                world.terrain.materialize_mut(world.resources).apply(
+                    world.resources,
+                    raw.position,
+                    raw.power,
+                )
             },
             |world, debris| world.insert_debris(debris),
         )
@@ -184,7 +241,7 @@ impl NormalFireContext<'_, '_> {
             blast,
             self.services,
             self.resources,
-            &self.terrain.collision,
+            self.terrain.collision(self.resources),
             self.controls,
             self.turn,
             self.graves,
@@ -376,10 +433,18 @@ impl FireWorld for NormalFireContext<'_, '_> {
         self.services.environment().force_x
     }
     fn ground_solid(&mut self, x: i32, y: i32) -> Result<bool, String> {
-        super::terrain_changes::sample_417590(self.resources, self.terrain, [x, y])
+        super::terrain_changes::sample_417590(
+            self.resources,
+            self.terrain.collision(self.resources),
+            [x, y],
+        )
     }
     fn retirement_solid(&mut self, x: i32, y: i32) -> Result<bool, String> {
-        super::terrain_changes::sample_4175b0(self.resources, self.terrain, [x, y])
+        super::terrain_changes::sample_4175b0(
+            self.resources,
+            self.terrain.collision(self.resources),
+            [x, y],
+        )
     }
     fn retirement_line(&self) -> i32 {
         self.services.environment().waterline
@@ -479,7 +544,7 @@ impl FireWorld for NormalFireContext<'_, '_> {
             },
             self.services,
             self.resources,
-            &self.terrain.collision,
+            self.terrain.collision(self.resources),
             self.controls,
             self.turn,
             Some(super::terrain_tools::ExitRegistry {
@@ -521,7 +586,7 @@ impl FireWorld for NormalFireContext<'_, '_> {
     }
     fn stamp(&mut self, tier: FireMaskTier, x: i32, y: i32) -> Result<(), String> {
         self.changes.fire_stamp(tier, [x, y])?;
-        self.terrain.stamp(
+        self.terrain.materialize_mut(self.resources).stamp(
             self.resources,
             super::terrain_changes::TerrainMask::Fire(tier),
             [x, y],
@@ -629,7 +694,7 @@ pub(super) fn dispatch(
     sequence: &mut u64,
     graves: &mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     changes: &mut TerrainChanges,
-    terrain: &mut homing::StagedTerrain,
+    terrain: &mut LazyStagedTerrain,
     journal: &mut MatchRequestJournal,
     state: &mut FireRegistryState,
     event: FireEvent<'_>,
@@ -727,9 +792,11 @@ pub(super) fn dispatch(
                 &mut world,
                 |world| {
                     world.changes.push(blast);
-                    world
-                        .terrain
-                        .apply(world.resources, blast.position, blast.power)
+                    world.terrain.materialize_mut(world.resources).apply(
+                        world.resources,
+                        blast.position,
+                        blast.power,
+                    )
                 },
                 |world, debris| world.insert_debris(debris),
             )

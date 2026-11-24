@@ -16,6 +16,9 @@ struct World {
     body_hit: bool,
     queries: u32,
     points: u32,
+    latch: u32,
+    held: bool,
+    events: Trace<u8, 4>,
 }
 impl World {
     fn new(count: i32) -> Self {
@@ -34,7 +37,13 @@ impl World {
             body_hit: false,
             queries: 0,
             points: 0,
+            latch: 0,
+            held: false,
+            events: Trace::new(),
         }
+    }
+    fn event(&mut self, id: u8) {
+        self.events.push(id);
     }
 }
 impl ConstraintWorld for World {
@@ -109,6 +118,32 @@ impl RopeSweepWorld for World {
     }
     fn swept_position(&mut self, p: GroundPosition) -> Result<(), Self::Error> {
         self.position = p;
+        Ok(())
+    }
+    fn base_contact_414630(&mut self, hit: u32) -> Result<(), Self::Error> {
+        assert_eq!(hit, 99);
+        self.event(1);
+        self.velocity = attached_base_velocity(self.velocity, 0x9999);
+        Ok(())
+    }
+    fn current_velocity(&mut self) -> Result<MotionVelocity, Self::Error> {
+        self.event(2);
+        Ok(self.velocity)
+    }
+    fn word_2ac(&self) -> Result<u32, Self::Error> {
+        Ok(self.latch)
+    }
+    fn clear_2ac(&mut self) -> Result<(), Self::Error> {
+        self.event(4);
+        self.latch = 0;
+        Ok(())
+    }
+    fn impulse_114(&mut self, v: MotionVelocity) -> Result<(), Self::Error> {
+        self.event(3);
+        if !self.held {
+            self.velocity.x = self.velocity.x.wrapping_add(v.x);
+            self.velocity.y = self.velocity.y.wrapping_add(v.y);
+        }
         Ok(())
     }
 }
@@ -208,58 +243,16 @@ fn late_attachment_count257_remains_a_diagnostic_without_buffer_access() {
     assert_eq!((w.points, w.queries), (0, 0));
 }
 
-struct ContactHost {
-    velocity: MotionVelocity,
-    latch: u32,
-    held: bool,
-    events: Trace<u8, 4>,
-}
-impl ContactHost {
-    fn event(&mut self, id: u8) {
-        self.events.push(id);
-    }
-}
-impl RopeAttachedContactHost for ContactHost {
-    type Error = &'static str;
-    type Contact = u32;
-    fn base_contact_414630(&mut self, hit: u32) -> Result<(), Self::Error> {
-        assert_eq!(hit, 99);
-        self.event(1);
-        self.velocity = attached_base_velocity(self.velocity, 0x9999);
-        Ok(())
-    }
-    fn current_velocity(&mut self) -> Result<MotionVelocity, Self::Error> {
-        self.event(2);
-        Ok(self.velocity)
-    }
-    fn word_2ac(&self) -> Result<u32, Self::Error> {
-        Ok(self.latch)
-    }
-    fn clear_2ac(&mut self) -> Result<(), Self::Error> {
-        self.event(4);
-        self.latch = 0;
-        Ok(())
-    }
-    fn impulse_114(&mut self, v: MotionVelocity) -> Result<(), Self::Error> {
-        self.event(3);
-        if !self.held {
-            self.velocity.x = self.velocity.x.wrapping_add(v.x);
-            self.velocity.y = self.velocity.y.wrapping_add(v.y);
-        }
-        Ok(())
-    }
-}
-
 #[test]
 fn attached_contact_runs_base_then_postbase_impulse_and_clears_latch_even_when_held() {
     for held in [false, true] {
         let initial = MotionVelocity::new(65536, -32768);
         let base = attached_base_velocity(initial, 0x9999);
-        let mut host = ContactHost {
+        let mut host = World {
             velocity: initial,
             latch: 9,
             held,
-            events: Trace::new(),
+            ..World::new(2)
         };
         attached_contact(&mut host, 99).unwrap();
         assert_eq!(host.events, [1, 2, 3, 4]);
@@ -278,11 +271,10 @@ fn attached_contact_runs_base_then_postbase_impulse_and_clears_latch_even_when_h
 #[test]
 fn attached_contact_large_postbase_speed_retains_latch_without_impulse() {
     let initial = MotionVelocity { x: 0x200000, y: 0 };
-    let mut host = ContactHost {
+    let mut host = World {
         velocity: initial,
         latch: 1,
-        held: false,
-        events: Trace::new(),
+        ..World::new(2)
     };
     attached_contact(&mut host, 99).unwrap();
     assert_eq!(host.events, [1, 2]);

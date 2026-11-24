@@ -4,7 +4,6 @@ use super::*;
 use crate::hotseat_match::engine::ProjectilePool;
 use w2_sim::hotseat_match::MATCH_WORMS;
 use w2_sim::{
-    random::GameRandomStream,
     world_objects::{OilDrumState, OilDrumUpdateHost, advance_oil_drum},
     worm_movement::MovementMatchServices,
 };
@@ -33,63 +32,24 @@ impl OilDrumUpdateHost for OilVisit<'_, '_> {
         Ok(self.active.body.wet_word != 0)
     }
     fn physically_active_f0(&mut self) -> Result<bool, String> {
-        let body = &self.active.body;
-        Ok(body.velocity.x != 0
-            || body.velocity.y != 0
-            || body.active_force != 0
-            || body.wet_word != 0)
+        Ok(super::physically_active_f0(&self.active.body))
     }
     fn refresh_rank_and_activity(&mut self, position: GroundPosition) -> Result<(), String> {
-        self.fire.journal.promote_entity(
-            super::super::common_registry::RegistryEntity::Projectile {
-                slot: self.slot as u16,
-                order: self.active.order,
-            },
-        )?;
-        let old = self.active.physical_rank;
-        if old != 0 {
-            for entry in self.fire.projectiles.iter_mut().flatten() {
-                if entry.order != self.active.order && entry.physical_rank < old {
-                    entry.physical_rank = entry.physical_rank.wrapping_add(1);
-                }
-            }
-            self.active.physical_rank = 0;
-        }
         //40ae80 supplies group12. Keep the common45caa0 range producer,
         //not a private per-oil activity clock or projectile-pending count.
-        let region = &mut self.activity.focus[12];
-        if region[0] == 0 {
-            *region = [
-                1,
-                position.x as u32,
-                position.y as u32,
-                position.x as u32,
-                position.y as u32,
-            ];
-        } else {
-            region[1] = (region[1] as i32).min(position.x) as u32;
-            region[2] = (region[2] as i32).min(position.y) as u32;
-            region[3] = (region[3] as i32).max(position.x) as u32;
-            region[4] = (region[4] as i32).max(position.y) as u32;
-        }
-        self.activity.pending_278 = 12;
-        Ok(())
+        super::refresh_rank_and_activity(
+            &mut self.fire,
+            self.active,
+            self.activity,
+            self.slot,
+            position,
+        )
     }
     fn draw_113c(&mut self) -> u32 {
-        self.fire
-            .services
-            .with_random(|random| Ok::<_, String>(random.next_u32(GameRandomStream::State113c)))
-            .expect("infallible selected world-effect draw")
+        super::draw_113c(self.fire.services)
     }
     fn water_effect(&mut self, position: GroundPosition, count: u32) -> Result<(), String> {
-        if self.water.len() < super::super::request_journal::MAX_PRESENTATION_RECEIPTS {
-            self.water.push(WorldWaterEffect {
-                slot: super::super::projectile_key(self.slot),
-                appearance: self.active.order,
-                position,
-                count,
-            });
-        }
+        super::record_water_effect(self.water, self.slot, self.active.order, position, count);
         Ok(())
     }
     fn set_query_mask(&mut self, mask: u32) -> Result<(), String> {
@@ -105,13 +65,7 @@ impl OilDrumUpdateHost for OilVisit<'_, '_> {
         self.fire.ignite_oil(None, self.active.body.position)
     }
     fn remove(&mut self) -> Result<(), String> {
-        self.active.body.removed = true;
-        let old = self.active.physical_rank;
-        for entry in self.fire.projectiles.iter_mut().flatten() {
-            if entry.order != self.active.order && entry.physical_rank > old {
-                entry.physical_rank = entry.physical_rank.wrapping_sub(1);
-            }
-        }
+        super::remove_world_object(self.fire.projectiles, self.active);
         Ok(())
     }
 }
@@ -127,7 +81,7 @@ pub(in crate::hotseat_match::engine) fn visit_oil(
     sequence: &mut u64,
     graves: &mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     changes: &mut terrain_changes::TerrainChanges,
-    terrain: &mut homing::StagedTerrain,
+    terrain: &mut terrain_changes::LazyStagedTerrain,
     journal: &mut request_journal::MatchRequestJournal,
     fire_state: &mut fire_host::FireRegistryState,
     activity: &mut placed_host::RegistryActivity,

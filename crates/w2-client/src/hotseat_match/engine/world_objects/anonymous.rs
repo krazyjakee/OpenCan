@@ -66,12 +66,13 @@ pub(super) fn construct(
         .ok_or("World appearance order is exhausted.")?;
     let settings = settings();
     let (body, state) = settings.initialize_body(packet, fire.configuration.friction_byte);
+    let collision = fire.terrain.collision(fire.resources);
     let geometry = super::initial::ConstructionGeometry {
         resources: fire.resources,
         actors: fire.services.actors(),
         entries: fire.projectiles,
         holder: 3,
-        collision: Some(&fire.terrain.collision),
+        collision: Some(collision),
         exclude: None,
     };
     let requested = GroundPosition::new(packet[2] as i32, packet[3] as i32);
@@ -144,7 +145,7 @@ pub(in crate::hotseat_match::engine) fn visit(
     sequence: &mut u64,
     graves: &mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     changes: &mut super::super::terrain_changes::TerrainChanges,
-    terrain: &mut super::super::homing::StagedTerrain,
+    terrain: &mut super::super::terrain_changes::LazyStagedTerrain,
     journal: &mut super::super::request_journal::MatchRequestJournal,
     fire_state: &mut super::super::fire_host::FireRegistryState,
     scene_tasks: &mut super::super::environment_rules::SceneTasks,
@@ -153,18 +154,12 @@ pub(in crate::hotseat_match::engine) fn visit(
     active: &mut super::super::MatchProjectile,
     removal_y: i32,
 ) -> Result<(), String> {
-    use super::super::{animal_host, contacts, homing};
+    use super::super::{animal_host, contacts};
     let state = active
         .animal
         .take()
         .ok_or("The anonymous world projectile lost its retained state.")?;
-    let stage = std::cell::RefCell::new(std::mem::replace(
-        terrain,
-        homing::StagedTerrain {
-            collision: Vec::new(),
-            cluster: None,
-        },
-    ));
+    let stage = std::cell::RefCell::new(std::mem::take(terrain));
     let mut contacts = animal_host::StagedContacts {
         inner: contacts(resources, services.actors())?,
         stage: &stage,

@@ -113,7 +113,7 @@ pub fn cpu_direct_trial(
         ];
         let pixels = point.map(|v| v >> 16);
         hit = pixels.map(|v| v.wrapping_shl(16));
-        if footprint(pixels, &mut occupied) {
+        if super::terrain::footprint_occupied(pixels, &mut occupied) {
             break;
         }
         let Some(next) = travel.checked_add(0x10000) else {
@@ -177,7 +177,7 @@ pub fn cpu_targeted_trial(
         if pixels[1] > lower_limit {
             return None;
         }
-        if footprint(pixels, &mut occupied) {
+        if super::terrain::footprint_occupied(pixels, &mut occupied) {
             break pixels.map(|v| v.wrapping_shl(16));
         }
         travel = travel.checked_add(0x10000)?;
@@ -221,23 +221,6 @@ pub fn cpu_melee_top(jump_percent: i32, gravity: i32) -> Option<i32> {
         velocity = velocity.wrapping_sub(gravity);
     }
     Some((-15_i32).wrapping_sub(height >> 16))
-}
-
-fn footprint([x, y]: [i32; 2], occupied: &mut impl FnMut(i32, i32) -> bool) -> bool {
-    //The sixth probe repeats left-middle in BOTH original predictors.
-    [
-        [-4, -4],
-        [0, -4],
-        [4, -4],
-        [-4, 0],
-        [0, 0],
-        [-4, 0],
-        [-4, 4],
-        [0, 4],
-        [4, 4],
-    ]
-    .iter()
-    .any(|&[dx, dy]| occupied(x.wrapping_add(dx), y.wrapping_add(dy)))
 }
 
 #[cfg(test)]

@@ -1,6 +1,5 @@
 //!43c3d0's separate4000ms forced-special drop path and retained deal order.
 use super::{CrateChoice, CrateContents, CrateDropHost, CrateDropOutcome};
-use crate::ground_step::GroundPosition;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpecialCrateBag {
@@ -71,11 +70,7 @@ impl ForcedCrateState {
         words
     }
 }
-pub trait ForcedCrateHost: CrateDropHost {
-    ///Same43be10 random placement with param3=1, not ordinary0.
-    fn forced_position(&mut self) -> Result<Option<GroundPosition>, Self::Error>;
-}
-pub fn advance_forced_crates<H: ForcedCrateHost>(
+pub fn advance_forced_crates<H: CrateDropHost>(
     state: &mut ForcedCrateState,
     host: &mut H,
 ) -> Result<CrateDropOutcome, H::Error> {

@@ -18,7 +18,6 @@ pub(in crate::hotseat_match::engine) struct NormalRopeContext<'a, 'session, 'fam
     pub services: &'a mut MovementMatchServices<'session, MATCH_WORMS>,
     pub resources: &'a PreparedMatchResources,
     pub journal: &'a mut MatchRequestJournal,
-    pub terrain: &'a super::super::homing::StagedTerrain,
     pub configuration: &'a super::super::CheckedHotseatSetup,
     pub controls: &'a mut super::super::MatchControls,
     pub families: &'a mut RopeFamilies<'families>,

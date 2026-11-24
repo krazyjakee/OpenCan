@@ -47,10 +47,7 @@ pub(super) fn apply_registered(
             )
             .map_err(|error| format!("Blast tether reach is unavailable: {error}"))?
             {
-                services
-                    .set_match_fall_context(slot, u32::from(services.environment().context))
-                    .string_err()?;
-                super::mobility_tools::borrowed_constraint_release(services, slot)?;
+                release_attached_constraint(services, slot)?;
                 let pose = resources.pose(0x17, 0)?;
                 services
                     .enter_match_tool_pose(
@@ -103,22 +100,7 @@ pub(super) fn apply_registered(
             services.set_motion(slot, velocity, 1).string_err()?;
             //4194f0 releases the SAME attachment before its recovery tail.
             //The sole CC host/kernel retains anchor/length/count/segments.
-            if services
-                .actor(slot)
-                .string_err()?
-                .words()
-                .body
-                .contact
-                .landing
-                .entry
-                .word_104
-                != 0
-            {
-                services
-                    .set_match_fall_context(slot, u32::from(services.environment().context))
-                    .string_err()?;
-                super::mobility_tools::borrowed_constraint_release(services, slot)?;
-            }
+            release_attached_constraint(services, slot)?;
             super::terrain_tools::before_entry(
                 services,
                 controls,
@@ -173,6 +155,31 @@ pub(super) fn apply_registered(
                 turn.skip();
             }
         }
+    }
+    Ok(())
+}
+
+/// Release an attached actor's constraint (`word_104 != 0`) after publishing
+/// fall context from the current environment.
+pub(super) fn release_attached_constraint(
+    services: &mut MovementMatchServices<'_, MATCH_WORMS>,
+    slot: usize,
+) -> Result<(), String> {
+    if services
+        .actor(slot)
+        .string_err()?
+        .words()
+        .body
+        .contact
+        .landing
+        .entry
+        .word_104
+        != 0
+    {
+        services
+            .set_match_fall_context(slot, u32::from(services.environment().context))
+            .string_err()?;
+        super::mobility_tools::borrowed_constraint_release(services, slot)?;
     }
     Ok(())
 }

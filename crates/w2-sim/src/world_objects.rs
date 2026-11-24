@@ -27,7 +27,7 @@ pub use drops::{
     CrateContents, CrateDropContext, CrateDropError, CrateDropHost, CrateDropOutcome,
     CrateDropSettings, CrateDropState, CrateHealthBag, drop_turn_crate,
 };
-pub use forced::{ForcedCrateHost, ForcedCrateState, SpecialCrateBag, advance_forced_crates};
+pub use forced::{ForcedCrateState, SpecialCrateBag, advance_forced_crates};
 pub use initial::{
     InitialHazard, InitialHazardHost, InitialHazardKind, InitialHazardOptions,
     spawn_initial_hazards,

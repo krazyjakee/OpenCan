@@ -1,6 +1,7 @@
 //! Byte layout recovered from 42b4a0, borrowing the existing prepared font.
 //! No Unicode/codepage, font role, alignment or native text-cache policy is
 //! inferred here. The actual worm-label owner supplies raw name/health bytes.
+use std::sync::{Arc, Mutex};
 use w2_ui::{self as ui, Color32, Painter, Pos2, Rect, TextureHandle};
 
 const MAX_TEXT_BYTES: usize = 512;
@@ -48,7 +49,6 @@ pub(crate) struct TextCacheStyle {
 
 /// Current selector palette plus a few retained alternatives. Fade frames
 /// recolour an existing allocation instead of creating a texture per glyph.
-#[derive(Clone)]
 struct FontTextures {
     digest: [u8; 32],
     colours: Vec<[u8; 3]>,
@@ -60,7 +60,6 @@ struct FontTextures {
     painted: u64,
     spare: Vec<FontVariant>,
 }
-#[derive(Clone)]
 struct FontVariant {
     colours: Vec<[u8; 3]>,
     images: Vec<Option<TextureHandle>>,
@@ -304,43 +303,68 @@ impl BitmapFont {
         //(43e890), so zero outer corner pixels remain transparent. Do not fill a rounded
         //modern rectangle behind them or use a glyph's palette as a box colour.
         let mut cache_pixels = ui::Mesh::default();
-        for y in 0..height {
-            let start = if framed && (y == 0 || y == full_height - 1) {
-                1
-            } else {
-                0
+        if let Some(background) = style.background {
+            let mut add_rect = |x: i32, y: i32, w: i32, h: i32| {
+                if w > 0 && h > 0 {
+                    cache_pixels.add_colored_rect(
+                        Rect::from_min_size(
+                            rect.min + ui::vec2(x as f32, y as f32) * scale,
+                            ui::vec2(w as f32, h as f32) * scale,
+                        ),
+                        background,
+                    );
+                }
             };
-            let end = if framed && (y == 0 || y == full_height - 1) {
-                width.min(full_width - 1)
+            if !framed {
+                add_rect(0, 0, width, height);
             } else {
-                width
-            };
-            if let Some(background) = style.background
-                && end > start
-            {
-                cache_pixels.add_colored_rect(
-                    Rect::from_min_size(
-                        rect.min + ui::vec2(start as f32, y as f32) * scale,
-                        ui::vec2((end - start) as f32, 1.0) * scale,
-                    ),
-                    background,
-                );
+                let cap_end = width.min(full_width - 1);
+                add_rect(1, 0, cap_end - 1, 1);
+                let mid_end = height.min(full_height - 1);
+                add_rect(0, 1, width, mid_end - 1);
+                if full_height > 1 && height == full_height {
+                    add_rect(1, full_height - 1, cap_end - 1, 1);
+                }
             }
         }
         if let Some(border) = style.border {
-            for y in 0..height {
-                for x in 0..width {
-                    let edge = ((y == 0 || y == full_height - 1) && x > 0 && x < full_width - 1)
-                        || ((x == 0 || x == full_width - 1) && y > 0 && y < full_height - 1)
-                        || ((x == 1 || x == full_width - 2) && (y == 1 || y == full_height - 2));
-                    if edge {
-                        cache_pixels.add_colored_rect(
-                            Rect::from_min_size(
-                                rect.min + ui::vec2(x as f32, y as f32) * scale,
-                                ui::vec2(scale, scale),
-                            ),
-                            border,
-                        );
+            let mut add_rect = |x: i32, y: i32, w: i32, h: i32| {
+                if w > 0 && h > 0 {
+                    cache_pixels.add_colored_rect(
+                        Rect::from_min_size(
+                            rect.min + ui::vec2(x as f32, y as f32) * scale,
+                            ui::vec2(w as f32, h as f32) * scale,
+                        ),
+                        border,
+                    );
+                }
+            };
+            let horiz_end = width.min(full_width - 1);
+            let vert_end = height.min(full_height - 1);
+            add_rect(1, 0, horiz_end - 1, 1);
+            if full_height > 1 && height == full_height {
+                add_rect(1, full_height - 1, horiz_end - 1, 1);
+            }
+            add_rect(0, 1, 1, vert_end - 1);
+            if full_width > 1 && width == full_width {
+                add_rect(full_width - 1, 1, 1, vert_end - 1);
+            }
+            let corner_xs = [Some(1), (full_width - 2 != 1).then_some(full_width - 2)];
+            let corner_ys = [Some(1), (full_height - 2 != 1).then_some(full_height - 2)];
+            for cy in corner_ys.into_iter().flatten() {
+                if cy < 0 || cy >= height {
+                    continue;
+                }
+                for cx in corner_xs.into_iter().flatten() {
+                    if cx < 0 || cx >= width {
+                        continue;
+                    }
+                    let on_edge = ((cy == 0 || cy == full_height - 1)
+                        && cx > 0
+                        && cx < full_width - 1)
+                        || ((cx == 0 || cx == full_width - 1) && cy > 0 && cy < full_height - 1);
+                    if !on_edge {
+                        add_rect(cx, cy, 1, 1);
                     }
                 }
             }
@@ -351,29 +375,9 @@ impl BitmapFont {
             painter.add(ui::Shape::mesh(cache_pixels));
         }
         let text_origin = rect.min + ui::vec2(if framed { 4.0 } else { 0.0 }, 0.0) * scale;
-        self.paint_scaled_with_colours(
-            &painter,
-            selector,
-            text,
-            text_origin + ui::vec2(run.width as f32, run.height as f32) * scale / 2.0,
-            scale,
-            colours,
-        )?;
+        let text_center = text_origin + ui::vec2(run.width as f32, run.height as f32) * scale / 2.0;
+        self.paint_run_with_colours(&painter, selector, run, text_center, scale, colours)?;
         Ok(rect)
-    }
-
-    /// Paint the proved raw name/health role at the current host's label anchor.
-    /// This does not claim original world-label placement or native cache parity.
-    /// Every required texture is admitted before painting any glyph, so failure
-    /// takes the complete readable fallback rather than a partially drawn label.
-    pub(crate) fn paint(
-        &self,
-        painter: &Painter,
-        selector: u8,
-        text: &[u8],
-        center: Pos2,
-    ) -> Result<Rect, &'static str> {
-        self.paint_scaled(painter, selector, text, center, 1.0)
     }
 
     /// Scale the completed source layout through the admitted presentation
@@ -411,15 +415,39 @@ impl BitmapFont {
             return Err("Unproved original font selector.");
         }
         let run = self.drawable_on(painter, text)?;
+        self.paint_run_with_colours(painter, selector, run, center, scale, colours)
+    }
+
+    fn paint_run_with_colours(
+        &self,
+        painter: &Painter,
+        selector: u8,
+        run: TextRun,
+        center: Pos2,
+        scale: f32,
+        colours: &[[u8; 3]],
+    ) -> Result<Rect, &'static str> {
         let id = ui::Id::new(("round67-prepared-font-textures", selector));
         // Twelve proved replaceable selector caches; changed external font data
         // cannot retain stale glyphs. The prepared font/pixels remain immutable.
         let frame = painter.ctx().cumulative_frame_nr();
-        let mut cache = painter
-            .ctx()
-            .data(|data| data.get_temp::<FontTextures>(id))
-            .filter(|cache| cache.digest == self.digest)
-            .unwrap_or_else(|| FontTextures::new(self.digest, colours, self.glyphs.len(), frame));
+        let slot = painter.ctx().data_mut(|data| {
+            if let Some(existing) = data.get_temp::<Arc<Mutex<FontTextures>>>(id) {
+                return existing;
+            }
+            let created = Arc::new(Mutex::new(FontTextures::new(
+                self.digest,
+                colours,
+                self.glyphs.len(),
+                frame,
+            )));
+            data.insert_temp(id, Arc::clone(&created));
+            created
+        });
+        let mut cache = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.digest != self.digest {
+            *cache = FontTextures::new(self.digest, colours, self.glyphs.len(), frame);
+        }
         cache.select(colours, frame);
         // Preflight every missing glyph before changing any retained texture.
         let mut images = Vec::new();
@@ -484,7 +512,6 @@ impl BitmapFont {
                 Color32::WHITE,
             );
         }
-        painter.ctx().data_mut(|data| data.insert_temp(id, cache));
         Ok(bounds)
     }
 }
@@ -532,7 +559,14 @@ pub(crate) fn paint_name_health(
     if let Some(background) = background {
         painter.rect_filled(rect.expand(2.0), 2.0, background);
     }
-    font.paint(painter, selector, name, name_center)?;
-    font.paint(painter, selector, health, health_center)?;
+    font.paint_run_with_colours(painter, selector, name_run, name_center, 1.0, &font.colours)?;
+    font.paint_run_with_colours(
+        painter,
+        selector,
+        health_run,
+        health_center,
+        1.0,
+        &font.colours,
+    )?;
     Ok(rect)
 }

@@ -729,6 +729,35 @@ impl crate::ninja_rope::RopeSweepWorld for AttachedPhysics<'_, '_, '_, '_> {
         self.body.contact.landing.position = position;
         Ok(())
     }
+    fn base_contact_414630(&mut self, _: MovementContact) -> Result<(), Self::Error> {
+        //Complete4138d0 (saved reader275/445) initializes class9C4=9999.
+        //None of the admitted worm setters changes C4; it is an immutable
+        //constructor parameter of this same normal body profile, like E4/E8.
+        let velocity =
+            crate::ninja_rope::attached_base_velocity(self.body.contact.landing.velocity(), 0x9999);
+        self.body.contact.landing.set_velocity(velocity);
+        Ok(())
+    }
+    fn current_velocity(&mut self) -> Result<MotionVelocity, Self::Error> {
+        Ok(self.body.contact.landing.velocity())
+    }
+    fn word_2ac(&self) -> Result<u32, Self::Error> {
+        Ok(self.services.tools.word_2ac)
+    }
+    fn clear_2ac(&mut self) -> Result<(), Self::Error> {
+        self.services.tools.word_2ac = 0;
+        Ok(())
+    }
+    fn impulse_114(&mut self, velocity: MotionVelocity) -> Result<(), Self::Error> {
+        if self.body.word_90 == 0 {
+            let scale = self.services.control.word_94;
+            self.body
+                .contact
+                .landing
+                .add_scaled_velocity(velocity, scale);
+        }
+        Ok(())
+    }
 }
 
 fn attached_error(error: ConstraintError<MovementPreparedError>) -> MovementPreparedError {
@@ -783,39 +812,6 @@ fn attached_contact(
     services: &mut PhysicsServices<'_, '_, '_>,
 ) -> Result<(), MovementPreparedError> {
     crate::ninja_rope::attached_contact(&mut AttachedPhysics { body, services }, hit)
-}
-impl crate::ninja_rope::RopeAttachedContactHost for AttachedPhysics<'_, '_, '_, '_> {
-    type Error = MovementPreparedError;
-    type Contact = MovementContact;
-    fn base_contact_414630(&mut self, _: MovementContact) -> Result<(), Self::Error> {
-        //Complete4138d0 (saved reader275/445) initializes class9C4=9999.
-        //None of the admitted worm setters changes C4; it is an immutable
-        //constructor parameter of this same normal body profile, like E4/E8.
-        let velocity =
-            crate::ninja_rope::attached_base_velocity(self.body.contact.landing.velocity(), 0x9999);
-        self.body.contact.landing.set_velocity(velocity);
-        Ok(())
-    }
-    fn current_velocity(&mut self) -> Result<MotionVelocity, Self::Error> {
-        Ok(self.body.contact.landing.velocity())
-    }
-    fn word_2ac(&self) -> Result<u32, Self::Error> {
-        Ok(self.services.tools.word_2ac)
-    }
-    fn clear_2ac(&mut self) -> Result<(), Self::Error> {
-        self.services.tools.word_2ac = 0;
-        Ok(())
-    }
-    fn impulse_114(&mut self, velocity: MotionVelocity) -> Result<(), Self::Error> {
-        if self.body.word_90 == 0 {
-            let scale = self.services.control.word_94;
-            self.body
-                .contact
-                .landing
-                .add_scaled_velocity(velocity, scale);
-        }
-        Ok(())
-    }
 }
 impl WormStateEntryServices for PhysicsServices<'_, '_, '_> {
     type Error = MovementPreparedError;

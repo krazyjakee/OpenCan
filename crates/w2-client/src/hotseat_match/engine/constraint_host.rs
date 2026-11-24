@@ -35,14 +35,14 @@ pub(super) fn position_fc(
     slot: usize,
     target: GroundPosition,
 ) -> Result<bool, String> {
-    let stage = changes.stage(resources)?;
+    let collision = changes.collision(resources)?;
     if position_blocked(
         services,
         resources,
         configuration,
         projectiles,
         graves,
-        &stage.collision,
+        &collision,
         slot,
         target,
     )? {
@@ -107,7 +107,8 @@ pub(super) fn position_blocked(
 type Holder<'r> = (w2_sim::terrain::MonoMask<'r>, (i32, i32));
 
 /// Exclusion flags retained per baseline position for one registry.
-pub(super) type RetainedBaselines = std::cell::RefCell<Vec<(GroundPosition, Vec<bool>)>>;
+pub(super) type RetainedBaselines =
+    std::cell::RefCell<std::collections::HashMap<[i32; 2], Vec<bool>>>;
 
 ///One mask's `position_blocked` registry over unchanged actors, entities and
 ///collision: the bodies, holders and category buckets of every query. Each
@@ -321,12 +322,10 @@ impl<'r> PositionRegistry<'r> {
         };
         //A retained baseline came from a validated prepare over these same
         //records, so the shared scan answers exactly as that snapshot would.
+        let baseline_key = [current.x, current.y];
         if self.mask != 0
             && let Some(baselines) = baselines
-            && let Some((_, flags)) = baselines
-                .borrow()
-                .iter()
-                .find(|(position, _)| *position == current)
+            && let Some(flags) = baselines.borrow().get(&baseline_key)
         {
             return Ok(first_contact_with_exclusions(
                 actor.id,
@@ -355,7 +354,7 @@ impl<'r> PositionRegistry<'r> {
         {
             baselines
                 .borrow_mut()
-                .push((current, prepared.exclusion_flags().to_vec()));
+                .insert(baseline_key, prepared.exclusion_flags().to_vec());
         }
         Ok(prepared
             .first_contact(target, self.mask, overlap)

@@ -2,54 +2,15 @@
 //! The initial provider pair drives the complete table scan. Team-gate and
 //! loaded-resource metadata are explicit caller-owned services, with no defaults.
 
-use crate::movement_entry::MovementEntryServices;
-use crate::provider_phase::{ProviderPhaseError, provider_phase_clear, provider_phase_enqueue};
+use crate::movement_entry::{MovementEntryError, MovementEntryServices};
+use crate::provider_phase::{provider_phase_clear, provider_phase_enqueue};
 use crate::worm_movement::WormMovementWords;
 use crate::worm_state_entry::WormStateEntryOutcome;
-use core::fmt;
 
 pub trait MovementIdleServices: MovementEntryServices {
     /// Ordered415dd0(context+1158, raw team134) request. Only zero/nonzero is
     /// interpreted; no team, CPU, selected or enabled meaning is inferred.
     fn idle_team_gate(&mut self, actor: &WormMovementWords) -> Result<u32, Self::Error>;
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MovementIdleError<E> {
-    UnsupportedEdge { old_mode: u32, new_mode: u32 },
-    UnsupportedTailWord { offset: u16, word: u32 },
-    Service(E),
-    Provider(ProviderPhaseError),
-}
-
-impl<E> From<E> for MovementIdleError<E> {
-    fn from(error: E) -> Self {
-        Self::Service(error)
-    }
-}
-impl<E: fmt::Display> fmt::Display for MovementIdleError<E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnsupportedEdge { old_mode, new_mode } => {
-                write!(f, "unsupported idle entry {old_mode:#x} -> {new_mode:#x}")
-            }
-            Self::UnsupportedTailWord { offset, word } => {
-                write!(f, "unsupported idle entry tail +{offset:#x}: {word:#x}")
-            }
-            Self::Service(error) => write!(f, "idle entry service: {error}"),
-            Self::Provider(error) => error.fmt(f),
-        }
-    }
-}
-
-impl<E: core::error::Error + 'static> core::error::Error for MovementIdleError<E> {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::Service(error) => Some(error),
-            Self::Provider(error) => Some(error),
-            _ => None,
-        }
-    }
 }
 
 // Physical order of the23 zero-third rows from the complete41-row478ad0 table.
@@ -88,7 +49,7 @@ pub fn movement_idle_entry<S: MovementIdleServices>(
     words: &mut WormMovementWords,
     context_9d1d: u8,
     services: &mut S,
-) -> Result<WormStateEntryOutcome, MovementIdleError<S::Error>> {
+) -> Result<WormStateEntryOutcome, MovementEntryError<S::Error>> {
     movement_idle_entry_bound(words, context_9d1d, None, services)
 }
 
@@ -100,17 +61,17 @@ pub(crate) fn movement_idle_entry_bound<S: MovementIdleServices>(
     context_9d1d: u8,
     pose: Option<crate::provider_phase::ProviderPhaseEntry>,
     services: &mut S,
-) -> Result<WormStateEntryOutcome, MovementIdleError<S::Error>> {
+) -> Result<WormStateEntryOutcome, MovementEntryError<S::Error>> {
     let old_mode = words.body.contact.landing.entry.word_8c;
     if !matches!(old_mode, 0x65..=0x72 | 0x74 | 0x76..=0x7e) {
-        return Err(MovementIdleError::UnsupportedEdge {
+        return Err(MovementEntryError::UnsupportedEdge {
             old_mode,
             new_mode: 0x65,
         });
     }
     let word = words.body.contact.landing.entry.word_22c;
     if word != 0 {
-        return Err(MovementIdleError::UnsupportedTailWord {
+        return Err(MovementEntryError::UnsupportedTailWord {
             offset: 0x22c,
             word,
         });
@@ -162,7 +123,7 @@ pub(crate) fn movement_idle_entry_bound<S: MovementIdleServices>(
             metadata.phase_c = 0;
             metadata.resource_8 = resource;
             provider_phase_enqueue(&mut next.provider, metadata)
-                .map_err(MovementIdleError::Provider)?;
+                .map_err(MovementEntryError::Provider)?;
         }
     }
     let state_flag_return =
@@ -470,7 +431,7 @@ mod tests {
             services.fail_at = fail_at;
             assert_eq!(
                 movement_idle_entry(&mut actor, 0, &mut services),
-                Err(MovementIdleError::Service(7))
+                Err(MovementEntryError::Service(7))
             );
             assert_eq!(actor, before);
             assert_eq!(services.count, fail_at);
@@ -545,7 +506,7 @@ mod tests {
         services.fail_at = 6; //The real final roster flag, after provider append.
         assert_eq!(
             movement_idle_entry_bound(&mut actor, 0, Some(pose), &mut services),
-            Err(MovementIdleError::Service(7))
+            Err(MovementEntryError::Service(7))
         );
         assert_eq!(actor, before);
         assert_eq!(
@@ -568,7 +529,7 @@ mod tests {
             let mut services = Services::new(0x2e, 0);
             assert_eq!(
                 movement_idle_entry(&mut actor, 0, &mut services),
-                Err(MovementIdleError::UnsupportedEdge {
+                Err(MovementEntryError::UnsupportedEdge {
                     old_mode: mode,
                     new_mode: 0x65
                 })
@@ -582,7 +543,7 @@ mod tests {
         let mut services = Services::new(0x2e, 0);
         assert_eq!(
             movement_idle_entry(&mut actor, 0, &mut services),
-            Err(MovementIdleError::UnsupportedTailWord {
+            Err(MovementEntryError::UnsupportedTailWord {
                 offset: 0x22c,
                 word: u32::MAX
             })

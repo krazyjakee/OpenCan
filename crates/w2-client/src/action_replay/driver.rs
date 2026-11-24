@@ -1,6 +1,5 @@
 //! Incremental form of the existing normal-runtime headless replay driver.
 use crate::StringErr;
-use crate::hotseat_match::PreparedHotseatStart;
 use crate::hotseat_match::{NormalHotseatRuntime, ReplayDivergence, ReplayReport};
 use w2_replay::{Limits, ReplayLog, Snapshot};
 
@@ -28,9 +27,6 @@ impl Playback {
         log: ReplayLog,
     ) -> Result<Self, String> {
         Self::with_runtime(runtime, log)
-    }
-    pub(crate) fn new(start: PreparedHotseatStart, log: ReplayLog) -> Result<Self, String> {
-        Self::with_runtime(NormalHotseatRuntime::new(start)?, log)
     }
     fn with_runtime(mut runtime: NormalHotseatRuntime, log: ReplayLog) -> Result<Self, String> {
         log.validate(Limits::default()).string_err()?;

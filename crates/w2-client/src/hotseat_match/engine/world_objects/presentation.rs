@@ -1,5 +1,5 @@
 //! Readonly458b70/40b08e draw submissions from committed inputs.
-use w2_sim::{ground_step::GroundPosition, world_objects::CrateContents};
+use w2_sim::{ground_step::GroundPosition, world_objects::CrateState};
 
 ///The world mine has the independent427070 producer/protection/fuse, while
 ///its SAME452480 draw branch is shared with a deployed mine. Supplying only
@@ -51,11 +51,9 @@ pub(in crate::hotseat_match) fn world_render_words_at_rank(
                 crate::hotseat_match::resources::placed_static_resource,
             )?)
         }
-        Some(WorldObjectState::Crate(state)) => Some(crate_render_words(
-            state.into(),
-            entry.body.position,
-            actual_rank,
-        )?),
+        Some(WorldObjectState::Crate(state)) => {
+            Some(crate_render_words(state, entry.body.position, actual_rank)?)
+        }
         Some(WorldObjectState::OilDrum(state)) => Some(oil_drum_render_words(
             state.damage,
             entry.body.position,
@@ -66,32 +64,14 @@ pub(in crate::hotseat_match) fn world_render_words_at_rank(
     })
 }
 
-///Ephemeral view of the retained crate, not another mutable state owner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::hotseat_match) struct CrateDrawState {
-    pub contents: CrateContents,
-    pub mode: u32,
-    pub opening: i32,
-    pub animation_phase: u32,
-}
-impl From<w2_sim::world_objects::CrateState> for CrateDrawState {
-    fn from(state: w2_sim::world_objects::CrateState) -> Self {
-        Self {
-            contents: state.contents,
-            mode: state.mode,
-            opening: state.opening,
-            animation_phase: state.animation_phase as u32,
-        }
-    }
-}
-
 pub(in crate::hotseat_match) fn crate_render_words(
-    state: CrateDrawState,
+    state: CrateState,
     position: GroundPosition,
     physical_rank: u32,
 ) -> Result<[i32; 6], String> {
     let health = state.contents.selector == 0;
     let mut resource = if health { 449 } else { 446 };
+    let animation_phase = state.animation_phase as u32;
     let phase = match state.mode {
         0x64 => {
             resource += 2;
@@ -99,13 +79,13 @@ pub(in crate::hotseat_match) fn crate_render_words(
         }
         0x65 => {
             resource += 1;
-            state.animation_phase
+            animation_phase
         }
         0x66 => {
             resource = world_static_resource(resource)?;
-            state.animation_phase
+            animation_phase
         }
-        _ => state.animation_phase,
+        _ => animation_phase,
     };
     Ok([
         physical_rank.wrapping_mul(2).wrapping_add(0x90001) as i32,

@@ -67,8 +67,7 @@ pub struct MovementTickReport {
 /// streams participate in the enclosing transaction. Holes never compact.
 ///
 /// This is the selected movement portion of the accepted drain, in its proved
-/// registry-before-input-before-control order. The complete SupportedSession
-/// remains separate until its controller/effects and movement profiles join.
+/// registry-before-input-before-control order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreparedMovementSession<const N: usize> {
     pub(super) actors: [Option<PreparedControl>; N],
@@ -89,8 +88,7 @@ impl<const N: usize> PreparedMovementSession<N> {
         terrain_body: MovementTerrainBody,
         environment: MovementEnvironment,
     ) -> Result<Self, MovementSessionError> {
-        // The normal match keeps eight sparse physical slots for each of six
-        // teams. The unrelated core-preview SessionInitial has its own bound.
+        // The normal match keeps eight sparse physical slots for each of six teams.
         if N > crate::hotseat_match::MATCH_WORMS {
             return Err(MovementSessionError::Bounds("physical actor count"));
         }

@@ -1,6 +1,6 @@
 //! Immediate attached Drill/Girder/Nuclear consumers of the shared4232d0.
 //! Every capability borrows the enclosing normal transaction's existing owner.
-use super::super::{environment_rules, melee_host::NormalMeleeContext, terrain_tools};
+use super::super::{environment_rules, melee_host::NormalMeleeContext};
 use crate::StringErr;
 use w2_sim::{
     environment_rules::EnvironmentRules,
@@ -36,7 +36,7 @@ pub(in crate::hotseat_match::engine) enum AttachedUseSource {
 }
 
 struct World<'a, 'session> {
-    terrain: terrain_tools::NormalTerrainToolContext<'a, 'session>,
+    terrain: NormalMeleeContext<'a, 'session>,
     launches: &'a mut Vec<(usize, [u32; 11])>,
     environment: Option<AttachedToolEnvironment<'a>>,
     source: AttachedUseSource,
@@ -70,7 +70,7 @@ impl AttachedToolHost for World<'_, '_> {
     type Packet = [u32; 11];
 
     fn words(&self) -> Result<AttachedFireWords, String> {
-        let controls = &self.terrain.common.controls;
+        let controls = &self.terrain.controls;
         let selected = controls.selected_weapons[self.slot];
         let weapon = self.terrain.configuration.weapons[selected];
         let cells = controls.animal_actor[self.slot];
@@ -106,28 +106,16 @@ impl AttachedToolHost for World<'_, '_> {
     }
     fn cue(&mut self, cue: u32, kind: u32) -> Result<(), String> {
         self.terrain
-            .common
             .services
             .emit_match_effect_kind(self.slot, cue, kind)
             .string_err()?;
         self.terrain
-            .common
             .journal
-            .flush(self.terrain.common.services)
+            .flush(self.terrain.services)
             .string_err()
     }
     fn mode(&mut self) -> Result<u32, String> {
-        Ok(self
-            .terrain
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        super::super::actor_access::actor_mode(self.terrain.services, self.slot)
     }
     fn packet_424090(&mut self) -> Result<[u32; 11], String> {
         let words = self.words()?;
@@ -155,9 +143,8 @@ impl AttachedToolHost for World<'_, '_> {
         let weapon = self.terrain.configuration.weapons[index];
         let uses = self.uses();
         self.terrain
-            .common
             .journal
-            .flush(self.terrain.common.services)
+            .flush(self.terrain.services)
             .string_err()?;
         self.terrain
             .journal
@@ -182,7 +169,7 @@ impl AttachedToolHost for World<'_, '_> {
             .environment
             .as_mut()
             .ok_or("The actual environment owner was not lent to the attached Nuclear factory.")?;
-        let common = &mut self.terrain.common;
+        let common = &mut self.terrain;
         let limit = common.controls.animal_actor[slot].limit_25c;
         let mut finished = false;
         let mut receiver = environment_rules::NormalNuclearContext {
@@ -203,9 +190,8 @@ impl AttachedToolHost for World<'_, '_> {
     fn reset_419480(&mut self) -> Result<(), String> {
         let slot = self.slot;
         self.terrain
-            .common
             .journal
-            .flush(self.terrain.common.services)
+            .flush(self.terrain.services)
             .string_err()?;
         let entry = self
             .terrain
@@ -224,7 +210,6 @@ impl AttachedToolHost for World<'_, '_> {
         cells.limit_25c = 0;
         cells.selected_168 = 0;
         self.terrain
-            .common
             .services
             .set_match_herd_total(slot, 0)
             .string_err()?;
@@ -240,9 +225,8 @@ impl AttachedToolHost for World<'_, '_> {
             .string_err()?;
         self.terrain.controls.finish_ammunition(slot);
         self.terrain
-            .common
             .journal
-            .flush(self.terrain.common.services)
+            .flush(self.terrain.services)
             .string_err()
     }
 }
@@ -260,7 +244,7 @@ pub(in crate::hotseat_match::engine) fn normal_attached_foreign_tool<'a, 'sessio
         return Err("The attached foreign tool requires Drill, Girder or Nuclear.".into());
     }
     let mut world = World {
-        terrain: terrain_tools::NormalTerrainToolContext::new(common),
+        terrain: common,
         launches,
         source,
         environment,
@@ -279,9 +263,8 @@ pub(in crate::hotseat_match::engine) fn normal_attached_foreign_tool<'a, 'sessio
     let outcome = use_attached_tool(&mut world)?;
     world
         .terrain
-        .common
         .journal
-        .flush(world.terrain.common.services)
+        .flush(world.terrain.services)
         .string_err()?;
     Ok(matches!(outcome, AttachedToolOutcome::Dispatched { .. }))
 }

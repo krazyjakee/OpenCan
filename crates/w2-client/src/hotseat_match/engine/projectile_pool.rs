@@ -108,14 +108,6 @@ impl ProjectilePool {
         self.0.iter().filter(|entry| entry.is_none()).count() + self.1.saturating_sub(self.0.len())
     }
 
-    /// Rollback fixtures exercise the bound failure without constructing
-    /// tens of thousands of real tasks; production always uses the arena bound.
-    #[cfg(test)]
-    pub fn set_bound(&mut self, bound: usize) {
-        assert!((MAX_MATCH_PROJECTILES..=MAX_PROJECTILE_POOL).contains(&bound));
-        self.1 = bound;
-    }
-
     /// Candidate scan length: unchanged (actors, prefix, graves) until the
     /// pool extends; the terrain key then decodes to no candidate.
     pub fn key_count(&self) -> usize {

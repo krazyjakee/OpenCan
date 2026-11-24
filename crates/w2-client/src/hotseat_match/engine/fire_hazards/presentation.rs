@@ -13,7 +13,7 @@ pub(in crate::hotseat_match) struct FirePresentation {
 impl FirePresentation {
     const STORAGE_KEY: &'static str = "w2-normal-fire-presentation";
 
-    /// Session-local UI state uses the existing egui context. No new desktop
+    /// Session-local UI state uses the existing w2-ui context. No new desktop
     /// constructor field or generic profile/IO ownership is required.
     pub fn load(ctx: &ui::Context) -> Self {
         ctx.data(|data| data.get_temp::<Self>(ui::Id::new(Self::STORAGE_KEY)))

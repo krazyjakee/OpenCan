@@ -9,8 +9,8 @@ use w2_sim::hotseat_match::MATCH_WORMS;
 use w2_sim::{
     ground_step::GroundPosition,
     special_weapons::{
-        Nuclear73Host, NuclearAdmission, NuclearDispatch, NuclearEntryHost, NuclearHost,
-        advance_nuclear73, dispatch_nuclear, enter_nuclear73,
+        NuclearAdmission, NuclearDispatch, NuclearHost, advance_nuclear73, dispatch_nuclear,
+        enter_nuclear73,
     },
     worm_movement::MovementMatchServices,
 };
@@ -207,9 +207,6 @@ impl NuclearHost for NormalNuclearActor<'_, '_, '_> {
     fn finish_factory(&mut self) -> Result<(), String> {
         self.receiver.finish_factory(self.services, self.slot)
     }
-}
-
-impl NuclearEntryHost for NormalNuclearActor<'_, '_, '_> {
     fn begin_environmental_action(&mut self) -> Result<(), String> {
         self.receiver
             .begin_environmental_action(self.services, self.slot)
@@ -235,10 +232,6 @@ impl NuclearEntryHost for NormalNuclearActor<'_, '_, '_> {
     fn selected_descriptor_mode(&mut self) -> Result<u32, String> {
         self.receiver.selected_nuclear_mode(self.slot)
     }
-}
-
-impl Nuclear73Host for NormalNuclearActor<'_, '_, '_> {
-    type Error = String;
     fn action_pending(&mut self) -> Result<bool, String> {
         Ok(self.receiver.shared_action_pending())
     }

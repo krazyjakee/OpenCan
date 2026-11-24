@@ -128,11 +128,9 @@ pub(super) fn control_registered(
     let drowning_pose = entering
         .then(|| resources.common_drowning_pose())
         .transpose()?;
-    if (words.body.contact.landing.entry.word_8c == 0x71
-        || words.body.contact.landing.entry.word_104 != 0)
-        && !matches!(words.body.contact.landing.entry.word_8c, 0x81..=0x83)
-        && words.body.contact.landing.position.y >> 16 < removal_y
-        && words.body.word_f8 != 0
+    if entering
+        && (words.body.contact.landing.entry.word_8c == 0x71
+            || words.body.contact.landing.entry.word_104 != 0)
     {
         let health = services
             .actor(slot)
@@ -141,22 +139,7 @@ pub(super) fn control_registered(
             .ok_or("The drowning actor has no roster health.")?
             .current;
         services.damage(slot, health, 1).string_err()?;
-        if services
-            .actor(slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_104
-            != 0
-        {
-            services
-                .set_match_fall_context(slot, u32::from(services.environment().context))
-                .string_err()?;
-            super::mobility_tools::borrowed_constraint_release(services, slot)?;
-        }
+        super::recovery::release_attached_constraint(services, slot)?;
         super::terrain_tools::before_entry(
             services,
             controls,

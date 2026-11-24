@@ -41,6 +41,23 @@ pub trait NuclearHost {
     fn enter_actor_state(&mut self, state: u32) -> Result<(), Self::Error>;
     /// Common4254ae virtual64(1), after the selected branch, not ammo debit.
     fn finish_factory(&mut self) -> Result<(), Self::Error>;
+    ///Lookup1,0 /3f7 /parameter0 /nullpayload, synchronously before sampling.
+    fn begin_environmental_action(&mut self) -> Result<(), Self::Error>;
+    fn position(&mut self) -> Result<crate::ground_step::GroundPosition, Self::Error>;
+    ///Actual shared27c in integer pixels, sampled after position virtual5c.
+    fn waterline(&mut self) -> Result<i32, Self::Error>;
+    ///Shared45cc70, also consumed by the animal owner. It replaces the focus
+    ///bounds at this exact point; it is not a particle or a timer/RNG helper.
+    fn focus_marker(
+        &mut self,
+        position: crate::ground_step::GroundPosition,
+    ) -> Result<(), Self::Error>;
+    ///Read current selected6c AFTER the marker callback, not from a label.
+    fn selected_descriptor_mode(&mut self) -> Result<u32, Self::Error>;
+    ///Common45cd10 predicate reading shared278.
+    fn action_pending(&mut self) -> Result<bool, Self::Error>;
+    fn enter_idle65(&mut self) -> Result<(), Self::Error>;
+    fn publish_actor_label(&mut self) -> Result<(), Self::Error>;
 }
 
 pub fn dispatch_nuclear<H: NuclearHost>(
@@ -64,23 +81,7 @@ pub fn dispatch_nuclear<H: NuclearHost>(
 /// sends3f7, samples current position/waterline, resets the shared focus marker,
 /// then reads the selected descriptor and dispatches430/431/effect5 in order.
 /// Neither this entry nor its45cc70 marker consumes a random draw.
-pub trait NuclearEntryHost: NuclearHost {
-    ///Lookup1,0 /3f7 /parameter0 /nullpayload, synchronously before sampling.
-    fn begin_environmental_action(&mut self) -> Result<(), Self::Error>;
-    fn position(&mut self) -> Result<crate::ground_step::GroundPosition, Self::Error>;
-    ///Actual shared27c in integer pixels, sampled after position virtual5c.
-    fn waterline(&mut self) -> Result<i32, Self::Error>;
-    ///Shared45cc70, also consumed by the animal owner. It replaces the focus
-    ///bounds at this exact point; it is not a particle or a timer/RNG helper.
-    fn focus_marker(
-        &mut self,
-        position: crate::ground_step::GroundPosition,
-    ) -> Result<(), Self::Error>;
-    ///Read current selected6c AFTER the marker callback, not from a label.
-    fn selected_descriptor_mode(&mut self) -> Result<u32, Self::Error>;
-}
-
-pub fn enter_nuclear73<H: NuclearEntryHost>(host: &mut H) -> Result<(), H::Error> {
+pub fn enter_nuclear73<H: NuclearHost>(host: &mut H) -> Result<(), H::Error> {
     host.begin_environmental_action()?;
     let position = host.position()?;
     let waterline = host.waterline()?;
@@ -94,17 +95,9 @@ pub fn enter_nuclear73<H: NuclearEntryHost>(host: &mut H) -> Result<(), H::Error
     host.effect(5)
 }
 
-/// Exact422610 principal. The common45cd10 predicate reads shared278;
-/// this does not replace it with a private actor countdown or guessed timer.
-pub trait Nuclear73Host {
-    type Error;
-    fn action_pending(&mut self) -> Result<bool, Self::Error>;
-    fn enter_idle65(&mut self) -> Result<(), Self::Error>;
-    fn publish_actor_label(&mut self) -> Result<(), Self::Error>;
-}
-
-/// True only on the actual transition. Repeated active visits do no other work.
-pub fn advance_nuclear73<H: Nuclear73Host>(host: &mut H) -> Result<bool, H::Error> {
+/// Exact422610 principal. True only on the actual transition. Repeated active
+/// visits do no other work.
+pub fn advance_nuclear73<H: NuclearHost>(host: &mut H) -> Result<bool, H::Error> {
     if host.action_pending()? {
         return Ok(false);
     }

@@ -93,14 +93,8 @@ impl MusicPlaylist {
         })
     }
 
-    pub fn open_word(&self) -> u32 {
-        self.open_word
-    }
     pub fn index(&self) -> i32 {
         self.index
-    }
-    pub fn tracks(&self) -> &[u32] {
-        &self.tracks
     }
     pub fn pending(&self) -> Option<MusicLoadRequest> {
         self.pending

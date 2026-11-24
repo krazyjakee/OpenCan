@@ -1,4 +1,4 @@
-use super::NormalTerrainToolContext;
+use super::super::melee_host::NormalMeleeContext;
 use crate::StringErr;
 use w2_sim::terrain_tools::{GirderAdmissionWorld, GirderPlacement, GirderVariant, admit_girder};
 
@@ -16,7 +16,7 @@ impl AdmittedGirderPlacement {
 }
 
 pub(super) fn admit_current(
-    ctx: &mut NormalTerrainToolContext<'_, '_>,
+    ctx: &mut NormalMeleeContext<'_, '_>,
     slot: usize,
 ) -> Result<Option<AdmittedGirderPlacement>, String> {
     let Some(target) = ctx.controls.targets[slot] else {
@@ -37,7 +37,7 @@ pub(super) fn admit_current(
 }
 
 struct Admission<'a, 'session, 'owner> {
-    ctx: &'a mut NormalTerrainToolContext<'owner, 'session>,
+    ctx: &'a mut NormalMeleeContext<'owner, 'session>,
     slot: usize,
 }
 impl GirderAdmissionWorld for Admission<'_, '_, '_> {
@@ -67,6 +67,6 @@ impl GirderAdmissionWorld for Admission<'_, '_, '_> {
     }
 }
 
-fn registry_scratch(ctx: &NormalTerrainToolContext<'_, '_>) -> Result<Vec<u8>, String> {
+fn registry_scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, String> {
     super::registry_raster::scratch(ctx)
 }

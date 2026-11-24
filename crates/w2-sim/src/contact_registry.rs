@@ -300,6 +300,17 @@ fn validate<E>(
             }
         }
     }
+    if bodies.len() > 16 {
+        let mut ids = [0_u32; MAX_REGISTRY_BODIES];
+        for (dst, body) in ids.iter_mut().zip(bodies) {
+            *dst = body.id;
+        }
+        let sorted = &mut ids[..bodies.len()];
+        sorted.sort_unstable();
+        if !sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Ok(());
+        }
+    }
     for (index, body) in bodies.iter().enumerate() {
         if bodies[..index].iter().any(|prior| prior.id == body.id) {
             return Err(ContactRegistryError::DuplicateBodyId { id: body.id });
@@ -711,5 +722,30 @@ mod tests {
             Err(ContactRegistryError::Overlap("candidate"))
         );
         assert_eq!(prepared.exclusion_flags(), [false]);
+    }
+
+    #[test]
+    fn large_body_set_checks_uniqueness_and_reports_earliest_duplicate() {
+        let empty = [&[][..]; 32];
+        let unique: [RegistryBody; 20] = core::array::from_fn(|i| body(100 - i as u32, true, 0, 0));
+        PreparedContacts::prepare::<&str>(actor(0), &unique, &empty, &[false; 20], |_, _, _| {
+            Ok(false)
+        })
+        .unwrap();
+
+        let mut dup = unique;
+        // Earliest duplicate in scan order is index 5 (id 99, matching index 1),
+        // even though a numerically smaller duplicate (id 5) appears later.
+        dup[1] = body(99, true, 0, 0);
+        dup[5] = body(99, true, 0, 0);
+        dup[10] = body(5, true, 0, 0);
+        dup[15] = body(5, true, 0, 0);
+        assert_eq!(
+            PreparedContacts::prepare::<&str>(actor(0), &dup, &empty, &[false; 20], |_, _, _| {
+                panic!("duplicate identity")
+            })
+            .unwrap_err(),
+            ContactRegistryError::DuplicateBodyId { id: 99 }
+        );
     }
 }

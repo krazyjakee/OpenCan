@@ -235,7 +235,10 @@ impl<'a> MovementTerrain<'a> {
     ) -> Result<Option<MovementContact>, MovementTerrainError> {
         let stamp = self.stamp()?;
         for category in 0..32_u8 {
-            if let Some(index) = self.obstacle_at(&stamp, position, Some(category), &admit) {
+            if !self.obstacles.is_empty()
+                && (self.obstacle_mask & (1_u32 << category)) != 0
+                && let Some(index) = self.obstacle_at(&stamp, position, Some(category), &admit)
+            {
                 return Ok(Some(MovementContact::Obstacle(index)));
             }
             if category == terrain_category

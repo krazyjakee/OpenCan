@@ -4,6 +4,7 @@
 use super::*;
 use crate::StringErr;
 use std::sync::Arc;
+use w2_formats::image::{ImageDepth, ImageRecord};
 use w2_formats::palette::CompactIndexRemap;
 use w2_formats::palette_registry::PaletteRegistry;
 use w2_sim::terrain::MonoMaskMut;

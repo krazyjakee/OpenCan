@@ -41,11 +41,6 @@ impl FlameSeed {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FlameError {
-    Numeric(FixedDivError),
-}
-
 /// Retained state required by the cached update and child-emission consumers.
 /// Fields follow behavior, not an original allocation/ABI layout contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,18 +67,18 @@ impl FlameState {
         seed: FlameSeed,
         appearance_serial: u32,
         random: &mut GameRandomStreams,
-    ) -> Result<Self, FlameError> {
+    ) -> Result<Self, FixedDivError> {
         let phase = (random.next_u32(GameRandomStream::State1138) & 0xffff) as i32;
         //41f07a DIV leaves the quotient in EAX;41f07c retains EAX, not EDX.
         let variation = (random.next_u32(GameRandomStream::State1138) & 0xffff) / 500;
         let divisor = seed.words[7].wrapping_mul(50);
         let base = 0x03e8_0000_i32
             .checked_div(divisor)
-            .ok_or(FlameError::Numeric(if divisor == 0 {
+            .ok_or(if divisor == 0 {
                 FixedDivError::DivideByZero
             } else {
                 FixedDivError::QuotientOverflow
-            }))?;
+            })?;
         Ok(Self {
             seed,
             elapsed: 0,
@@ -103,7 +98,11 @@ impl FlameState {
     ///41fc30 receives3fd synchronously at its original ordered entity visit.
     /// It strengthens/moves the flame; it is not the actor's413fa0 hit formula.
     /// Exact-center and outside-radius inputs do nothing, including no RNG.
-    pub fn receive_blast(&mut self, power: i32, origin: GroundPosition) -> Result<(), FlameError> {
+    pub fn receive_blast(
+        &mut self,
+        power: i32,
+        origin: GroundPosition,
+    ) -> Result<(), FixedDivError> {
         let radius = power.wrapping_mul(5).wrapping_shl(17);
         if radius == 0 {
             return Ok(());
@@ -119,8 +118,7 @@ impl FlameState {
         if distance > radius || distance == 0 {
             return Ok(());
         }
-        let fraction = checked_fixed_div(radius.wrapping_sub(distance.max(0)), radius)
-            .map_err(FlameError::Numeric)?;
+        let fraction = checked_fixed_div(radius.wrapping_sub(distance.max(0)), radius)?;
         let amount = fixed_mul(power, fraction);
         let strength = self.strength.wrapping_add(amount.wrapping_shl(16) / 100);
         self.strength = if strength >= 0x10000 {

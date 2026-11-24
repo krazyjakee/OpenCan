@@ -46,6 +46,7 @@ fn special_category_and_scoped_terrain_gate_preserve_all_eight_and_the_separate_
 #[derive(Default)]
 struct Host {
     ec: bool,
+    pending: bool,
     calls: Trace<(u32, u32, u32), 16>,
     fail: Option<u32>,
     position: [i32; 2],
@@ -89,9 +90,6 @@ impl NuclearHost for Host {
         self.calls.push((0x64, 1, 0));
         Ok(())
     }
-}
-
-impl NuclearEntryHost for Host {
     fn begin_environmental_action(&mut self) -> Result<(), u32> {
         self.calls.push((0x3f7, 0, 0));
         if self.fail == Some(0x3f7) {
@@ -123,6 +121,18 @@ impl NuclearEntryHost for Host {
     fn selected_descriptor_mode(&mut self) -> Result<u32, u32> {
         self.calls.push((0x6c, 0, 0));
         Ok(self.entry_mode)
+    }
+    fn action_pending(&mut self) -> Result<bool, u32> {
+        self.calls.push((0x45cd10, 0, 0));
+        Ok(self.pending)
+    }
+    fn enter_idle65(&mut self) -> Result<(), u32> {
+        self.calls.push((0x65, 0, 0));
+        Ok(())
+    }
+    fn publish_actor_label(&mut self) -> Result<(), u32> {
+        self.calls.push((0x418a80, 0, 0));
+        Ok(())
     }
 }
 
@@ -350,35 +360,19 @@ fn donkey_contact_blast_repeats_without_retiring_body_and_draws_at_zero_variatio
 
 #[test]
 fn nuclear73_waits_for_the_actual_predicate_then_enters_idle_before_its_label() {
-    struct Principal {
-        pending: bool,
-        calls: Trace<u32, 3>,
-    }
-    impl Nuclear73Host for Principal {
-        type Error = ();
-        fn action_pending(&mut self) -> Result<bool, ()> {
-            self.calls.push(0x45cd10);
-            Ok(self.pending)
-        }
-        fn enter_idle65(&mut self) -> Result<(), ()> {
-            self.calls.push(0x65);
-            Ok(())
-        }
-        fn publish_actor_label(&mut self) -> Result<(), ()> {
-            self.calls.push(0x418a80);
-            Ok(())
-        }
-    }
-    let mut host = Principal {
+    let mut host = Host {
         pending: true,
-        calls: Trace::new(),
+        ..Host::default()
     };
     assert_eq!(advance_nuclear73(&mut host), Ok(false));
-    assert_eq!(host.calls, [0x45cd10]);
+    assert_eq!(host.calls, [(0x45cd10, 0, 0)]);
     host.pending = false;
     host.calls.clear();
     assert_eq!(advance_nuclear73(&mut host), Ok(true));
-    assert_eq!(host.calls, [0x45cd10, 0x65, 0x418a80]);
+    assert_eq!(
+        host.calls,
+        [(0x45cd10, 0, 0), (0x65, 0, 0), (0x418a80, 0, 0)]
+    );
 }
 
 #[test]

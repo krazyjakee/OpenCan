@@ -7,7 +7,8 @@ use w2_sim::terrain_tools::{
     TerrainToolWorld, enter_digging, visit_digging,
 };
 
-use super::{NormalTerrainToolContext, PreparedTerrainTool, apply_girder, host};
+use super::super::melee_host::NormalMeleeContext;
+use super::{PreparedTerrainTool, apply_girder, host};
 use crate::StringErr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,22 +29,20 @@ impl TerrainToolControlOutcome {
 ///65 entry; it does not consume another action, RNG draw or stock item.
 ///Returns true only when this press finished the fired use, like an expiry.
 pub(in crate::hotseat_match::engine) fn begin_tool(
-    ctx: &mut NormalTerrainToolContext<'_, '_>,
+    ctx: &mut NormalMeleeContext<'_, '_>,
     slot: usize,
     prepared: PreparedTerrainTool,
     action: &mut TerrainToolAction,
 ) -> Result<bool, String> {
     let id = prepared.behavior.id();
-    let actor = ctx.common.services.actor(slot).string_err()?;
+    let actor = ctx.services.actor(slot).string_err()?;
     let mode = actor.words().body.contact.landing.entry.word_8c;
     let selected = *ctx
-        .common
         .controls
         .selected_weapons
         .get(slot)
         .ok_or("The terrain-tool actor selection is unavailable.")?;
     if ctx
-        .common
         .configuration
         .weapons
         .get(selected)
@@ -51,9 +50,8 @@ pub(in crate::hotseat_match::engine) fn begin_tool(
     {
         return Err("The selected terrain-tool profile is stale.".to_owned());
     }
-    if ctx.common.turn.phase != TurnPhase::Active
+    if ctx.turn.phase != TurnPhase::Active
         || ctx
-            .common
             .turn
             .active
             .map(crate::hotseat_match::controls::physical_slot)
@@ -65,13 +63,13 @@ pub(in crate::hotseat_match::engine) fn begin_tool(
     if action.can_stop(mode, id) {
         TerrainToolWorld::enter_mode(ctx, slot as u32, 0x65)?;
         action.interrupt();
-        ctx.common.controls.finish_ammunition(slot);
+        ctx.controls.finish_ammunition(slot);
         return Ok(true);
     }
     if !matches!(mode, 0x65..=0x67)
         || !crate::hotseat_match::controls::ready(actor)
-        || ctx.common.controls.ammunition[selected][slot / 8] == 0
-        || ctx.common.controls.shooting[slot].phase != w2_sim::hotseat_match::ShotPhase::Aiming
+        || ctx.controls.ammunition[selected][slot / 8] == 0
+        || ctx.controls.shooting[slot].phase != w2_sim::hotseat_match::ShotPhase::Aiming
         || action.phase != TerrainToolPhase::Aiming
         || action.actions_used >= prepared.actions
     {
@@ -94,16 +92,15 @@ pub(in crate::hotseat_match::engine) fn begin_tool(
     action.girder = placement;
     let selection = host::selection_168(ctx, slot)?;
     let aim = id
-        .prepared_aim(ctx.common.controls.shooting[slot].aim, selection)
+        .prepared_aim(ctx.controls.shooting[slot].aim, selection)
         .map_err(|error| format!("Terrain-tool selected aim is unavailable: {error:?}"))?;
-    ctx.common.controls.shooting[slot].aim = aim;
+    ctx.controls.shooting[slot].aim = aim;
     //420060/420580 retain the selected aim provider. None of these three
     //subkinds has a separate before animation or charging voice draw.
     if mode != 0x67 {
         aiming_pose(ctx, slot, id, mode, aim)?;
     }
     let current = ctx
-        .common
         .services
         .actor(slot)
         .string_err()?
@@ -115,26 +112,23 @@ pub(in crate::hotseat_match::engine) fn begin_tool(
     //non-aimable Drill/Girder. This differs from420060's initial virtual1c
     //phase0 append; retain that raw phase even when direction remains zero.
     if current != id.aim_resource() {
-        let pose = ctx.common.resources.pose(id.aim_resource(), aim as u32)?;
-        ctx.common
-            .services
+        let pose = ctx.resources.pose(id.aim_resource(), aim as u32)?;
+        ctx.services
             .set_match_provider(slot, true, &[pose])
             .string_err()?;
     } else {
-        ctx.common
-            .services
+        ctx.services
             .set_match_phase(slot, aim as u32)
             .string_err()?;
     }
-    ctx.common
-        .services
+    ctx.services
         .enter_match_pose(slot, 0x69, false, &[])
         .string_err()?;
     Ok(false)
 }
 
 fn aiming_pose(
-    ctx: &mut NormalTerrainToolContext<'_, '_>,
+    ctx: &mut NormalMeleeContext<'_, '_>,
     slot: usize,
     id: TerrainToolId,
     old_mode: u32,
@@ -143,16 +137,15 @@ fn aiming_pose(
     let mut poses = Vec::with_capacity(2);
     if id == TerrainToolId::BlowTorch && old_mode == 0x65 {
         //420060's selected70 inserts the actual6a draw animation first.
-        poses.push(ctx.common.resources.pose(0x6a, 0)?);
+        poses.push(ctx.resources.pose(0x6a, 0)?);
     }
     let phase = if id == TerrainToolId::BlowTorch {
         aim as u32
     } else {
         0
     };
-    poses.push(ctx.common.resources.pose(id.aim_resource(), phase)?);
-    ctx.common
-        .services
+    poses.push(ctx.resources.pose(id.aim_resource(), phase)?);
+    ctx.services
         .enter_match_pose(slot, 0x67, true, &poses)
         .string_err()
 }
@@ -160,21 +153,20 @@ fn aiming_pose(
 ///Ordinary held aim, using the SAME actor's common repeat counters. ROOT
 ///delegates the selected tool before its generic charged-shot aiming path.
 pub(in crate::hotseat_match::engine) fn aim_tool(
-    ctx: &mut NormalTerrainToolContext<'_, '_>,
+    ctx: &mut NormalMeleeContext<'_, '_>,
     slot: usize,
     prepared: PreparedTerrainTool,
     up: bool,
     down: bool,
 ) -> Result<(), String> {
-    let actor = *ctx.common.services.actor(slot).string_err()?;
+    let actor = *ctx.services.actor(slot).string_err()?;
     let mode = actor.words().body.contact.landing.entry.word_8c;
     if (!up && !down)
         || prepared.behavior.id() != TerrainToolId::BlowTorch
         || !matches!(mode, 0x65..=0x67)
         || !crate::hotseat_match::controls::ready(&actor)
-        || ctx.common.turn.phase != TurnPhase::Active
+        || ctx.turn.phase != TurnPhase::Active
         || ctx
-            .common
             .turn
             .active
             .map(crate::hotseat_match::controls::physical_slot)
@@ -187,42 +179,37 @@ pub(in crate::hotseat_match::engine) fn aim_tool(
     let mut common = *actor.common();
     let aim = id
         .adjust_aim(
-            ctx.common.controls.shooting[slot].aim,
+            ctx.controls.shooting[slot].aim,
             up,
             down,
             selection,
             &mut common,
         )
         .map_err(|error| format!("Terrain-tool held aim is unavailable: {error:?}"))?;
-    ctx.common.controls.shooting[slot].aim = aim;
-    ctx.common.services.set_common(slot, common).string_err()?;
+    ctx.controls.shooting[slot].aim = aim;
+    ctx.services.set_common(slot, common).string_err()?;
     if mode != 0x67 {
         aiming_pose(ctx, slot, id, mode, aim)?;
     }
-    ctx.common
-        .services
-        .set_match_phase(slot, aim as u32)
-        .string_err()
+    ctx.services.set_match_phase(slot, aim as u32).string_err()
 }
 
 ///The normal actor continuation. The placement retained by ordinary Before
 ///comes only from the OWNED human admission, not from a later cursor rectangle.
 ///No family child task is created by this immediate factory branch.
 pub(in crate::hotseat_match::engine) fn normal_actor_control(
-    ctx: &mut NormalTerrainToolContext<'_, '_>,
+    ctx: &mut NormalMeleeContext<'_, '_>,
     slot: usize,
     prepared: PreparedTerrainTool,
     action: &mut TerrainToolAction,
 ) -> Result<TerrainToolControlOutcome, String> {
     let id = prepared.behavior.id();
     let selected = *ctx
-        .common
         .controls
         .selected_weapons
         .get(slot)
         .ok_or("The terrain-tool physical slot is unavailable.")?;
     if ctx
-        .common
         .configuration
         .weapons
         .get(selected)
@@ -230,7 +217,7 @@ pub(in crate::hotseat_match::engine) fn normal_actor_control(
     {
         return Err("The selected weapon and terrain-tool profile disagree.".to_owned());
     }
-    let actor = *ctx.common.services.actor(slot).string_err()?;
+    let actor = *ctx.services.actor(slot).string_err()?;
     let mode = actor.words().body.contact.landing.entry.word_8c;
     let admitted = match action.phase {
         TerrainToolPhase::Before => mode == 0x69,
@@ -247,7 +234,7 @@ pub(in crate::hotseat_match::engine) fn normal_actor_control(
             TerrainToolPhase::Actor | TerrainToolPhase::After | TerrainToolPhase::Finishing
         );
         action.interrupt();
-        ctx.common.controls.finish_ammunition(slot);
+        ctx.controls.finish_ammunition(slot);
         return Ok(TerrainToolControlOutcome {
             finished: fired,
             continues_suffix: true,
@@ -260,17 +247,16 @@ pub(in crate::hotseat_match::engine) fn normal_actor_control(
         if visit == DigVisit::Stopped {
             //421170/422740 return directly to65; no6a/6b animation is added.
             action.interrupt();
-            ctx.common.controls.finish_ammunition(slot);
+            ctx.controls.finish_ammunition(slot);
         }
-        ctx.common.journal.flush(ctx.common.services).string_err()?;
+        ctx.journal.flush(ctx.services).string_err()?;
         return Ok(TerrainToolControlOutcome {
             finished: visit == DigVisit::Stopped,
             continues_suffix: true,
         });
     }
-    let active = ctx.common.turn.phase == TurnPhase::Active
+    let active = ctx.turn.phase == TurnPhase::Active
         && ctx
-            .common
             .turn
             .active
             .map(crate::hotseat_match::controls::physical_slot)
@@ -287,52 +273,39 @@ pub(in crate::hotseat_match::engine) fn normal_actor_control(
                 return Err("Girder requires an admitted placement before firing.".to_owned());
             }
             dispatch_factory(ctx, slot, prepared, &mut staged)?;
-            let mode = ctx
-                .common
-                .services
-                .actor(slot)
-                .string_err()?
-                .words()
-                .body
-                .contact
-                .landing
-                .entry
-                .word_8c;
+            let mode = super::super::actor_access::actor_mode(ctx.services, slot)?;
             staged.dispatched(id, mode);
             if staged.phase == TerrainToolPhase::After {
-                ctx.common
-                    .services
+                ctx.services
                     .enter_match_pose(slot, 0x6a, false, &[])
                     .string_err()?;
             } else if staged.phase == TerrainToolPhase::Retired {
-                ctx.common.controls.finish_ammunition(slot);
+                ctx.controls.finish_ammunition(slot);
             }
         }
         TerrainToolControl::Finishing => ctx
-            .common
             .services
             .enter_match_pose(slot, 0x6b, false, &[])
             .string_err()?,
         TerrainToolControl::Aiming => {
             let phase = if id == TerrainToolId::BlowTorch {
-                ctx.common.controls.shooting[slot].aim as u32
+                ctx.controls.shooting[slot].aim as u32
             } else {
                 0
             };
-            let pose = ctx.common.resources.pose(id.aim_resource(), phase)?;
-            ctx.common
-                .services
+            let pose = ctx.resources.pose(id.aim_resource(), phase)?;
+            ctx.services
                 .enter_match_pose(slot, 0x67, true, &[pose])
                 .string_err()?;
         }
         TerrainToolControl::Retired => {
             TerrainToolWorld::enter_mode(ctx, slot as u32, 0x65)?;
-            ctx.common.controls.finish_ammunition(slot);
+            ctx.controls.finish_ammunition(slot);
             outcome.finished = true;
         }
         TerrainToolControl::None => {}
     }
-    ctx.common.journal.flush(ctx.common.services).string_err()?;
+    ctx.journal.flush(ctx.services).string_err()?;
     *action = staged;
     Ok(outcome)
 }
@@ -340,7 +313,7 @@ pub(in crate::hotseat_match::engine) fn normal_actor_control(
 ///The sole actual4/7/11/16 factory. Ordinary Before and attached4232d0
 ///supply their already incremented action count and validated placement.
 fn dispatch_factory(
-    ctx: &mut NormalTerrainToolContext<'_, '_>,
+    ctx: &mut NormalMeleeContext<'_, '_>,
     slot: usize,
     prepared: PreparedTerrainTool,
     action: &mut TerrainToolAction,
@@ -349,7 +322,7 @@ fn dispatch_factory(
     if id == TerrainToolId::Girder && action.girder.is_none() {
         return Err("Girder requires an admitted placement before firing.".into());
     }
-    ctx.common.journal.flush(ctx.common.services).string_err()?;
+    ctx.journal.flush(ctx.services).string_err()?;
     let eligible = ctx.turn.phase == TurnPhase::Active
         && ctx
             .turn
@@ -390,14 +363,14 @@ fn dispatch_factory(
             ctx.services
                 .set_match_fall_context(slot, fall)
                 .string_err()?;
-            super::super::mobility_tools::borrowed_constraint_release(ctx.common.services, slot)?;
+            super::super::mobility_tools::borrowed_constraint_release(ctx.services, slot)?;
         }
         enter_digging(ctx, slot as u32, prepared.behavior, &mut action.dig)?;
     }
     Ok(())
 }
 
-impl NormalTerrainToolContext<'_, '_> {
+impl NormalMeleeContext<'_, '_> {
     pub(in crate::hotseat_match::engine) fn admit_attached_girder(
         &mut self,
         slot: usize,
@@ -419,18 +392,9 @@ impl NormalTerrainToolContext<'_, '_> {
         action.actions_used = uses;
         action.girder = placement;
         dispatch_factory(self, slot, prepared, &mut action)?;
-        let mode = self
-            .services
-            .actor(slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c;
+        let mode = super::super::actor_access::actor_mode(self.services, slot)?;
         action.dispatched(prepared.behavior.id(), mode);
         self.controls.terrain_tools[slot] = action;
-        self.common.journal.flush(self.common.services).string_err()
+        self.journal.flush(self.services).string_err()
     }
 }

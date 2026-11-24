@@ -165,7 +165,7 @@ impl SceneBatch {
         Ok(())
     }
 
-    /// One egui mesh for every visible ordered instance, using one texture ID.
+    /// One w2-ui mesh for every visible ordered instance, using one texture ID.
     /// The caller supplies the FINAL displayed terrain rectangle and clip.
     pub(crate) fn mesh(&self, texture: w2_ui::TextureId, image_rect: w2_ui::Rect) -> w2_ui::Mesh {
         use w2_ui::{Color32, Mesh, Rect, pos2};

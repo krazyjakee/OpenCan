@@ -40,12 +40,6 @@ impl FirearmShot {
         })
     }
 
-    pub const fn shooter(self) -> usize {
-        self.shooter
-    }
-    pub const fn ordinal(self) -> i32 {
-        self.ordinal
-    }
     pub const fn total(self) -> i32 {
         self.total
     }

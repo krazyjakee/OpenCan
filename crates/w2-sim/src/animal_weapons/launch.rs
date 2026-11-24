@@ -86,18 +86,11 @@ pub fn animal_launch_packet(input: AnimalLaunchInput) -> Option<[u32; 11]> {
 /// registration; it supplies its retained original packet and current pose.
 /// No RNG or next-ordinal mutation occurs before the common constructor.
 pub const fn confused_sheep_packet(
-    mut parent: [u32; 11],
+    parent: [u32; 11],
     position: GroundPosition,
     horizontal_percent: i32,
 ) -> [u32; 11] {
-    parent[2] = position.x as u32;
-    parent[3] = position.y as u32;
-    parent[4] = horizontal_percent
-        .wrapping_mul(parent[4] as i32)
-        .wrapping_div(25) as u32;
-    parent[5] = 0;
-    parent[8] = 0;
-    parent
+    crate::air_strikes::payload_packet(parent, position, horizontal_percent)
 }
 
 /// TEAM407e67's424 arm (case14) after it sets the pending8c debit: packet

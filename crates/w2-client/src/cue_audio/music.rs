@@ -75,10 +75,6 @@ impl SourceMusicPlaylist {
     pub fn belongs_to(&self, session: w2_app::SessionId, source: &Arc<NativeDirectory>) -> bool {
         self.session == session && Arc::ptr_eq(&self.source, source)
     }
-    #[cfg(test)]
-    pub fn playlist(&self) -> &MusicPlaylist {
-        &self.playlist
-    }
     pub fn begin_current(&mut self) -> Result<Option<MusicLoadRequest>, String> {
         self.playlist.begin_current().string_err()
     }

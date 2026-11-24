@@ -36,16 +36,7 @@ pub(in crate::hotseat_match::engine) struct NormalStrikeActor<'a, 'session, 'hos
 
 impl NormalStrikeActor<'_, '_, '_> {
     fn mode(&self) -> Result<u32, String> {
-        Ok(self
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        super::super::actor_access::actor_mode(self.services, self.slot)
     }
 
     ///423490 class3: skips418a80 and class1 charge/voice path. Its ONE1138

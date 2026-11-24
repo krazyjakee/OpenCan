@@ -352,9 +352,11 @@ impl CpuNavigation {
         }
         //The original entry compares its stored signed shorts against these
         //full incoming words. Do not silently replace that with a pixel match.
-        if self.visited[..self.visited_count]
-            .iter()
-            .any(|&[x, y]| i32::from(x) == position.x && i32::from(y) == position.y)
+        if i16::try_from(position.x).is_ok()
+            && i16::try_from(position.y).is_ok()
+            && self.visited[..self.visited_count]
+                .iter()
+                .any(|&[x, y]| i32::from(x) == position.x && i32::from(y) == position.y)
         {
             return Ok(());
         }

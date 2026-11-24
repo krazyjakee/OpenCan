@@ -34,7 +34,6 @@ pub enum FirearmProfileError {
     Spread,
     Damage,
     Impulse,
-    TerrainComposition,
     Range,
     Effect,
 }

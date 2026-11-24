@@ -2,9 +2,6 @@
 //! or registry entity identity. Native handles never enter canonical gameplay.
 use super::*;
 use crate::StringErr;
-use crate::hotseat_match::{
-    EnvelopeAudioHost, EnvironmentLoop, synchronize_crowd_audio, synchronize_envelope_audio,
-};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnvironmentPlayback {
@@ -42,23 +39,44 @@ pub(super) fn registered_environment_filename(words: [u32; 5]) -> Option<&'stati
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EnvironmentLoop {
+    First,
+    Second,
+    ///426e10's victory/replay crowd loops (+460/+464), priority9.
+    CrowdFirst,
+    CrowdSecond,
+}
+
+impl EnvironmentLoop {
+    const fn effect(self) -> u32 {
+        match self {
+            Self::First => 0x10003,
+            Self::Second => 0x10004,
+            Self::CrowdFirst => 0x10001,
+            Self::CrowdSecond => 0x10002,
+        }
+    }
+
+    const fn slot(self) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Second => 1,
+            Self::CrowdFirst => 2,
+            Self::CrowdSecond => 3,
+        }
+    }
+}
+
 struct Host<'a, B: AudioBackend> {
     original: &'a mut OriginalAudio,
     handles: &'a mut [Option<u32>; 4],
     resolver: Option<&'a BankAudioResolver>,
+    byte_cache: &'a mut CueByteCache,
     audio: &'a mut AudioService<B>,
     source: &'a NativeDirectory,
     tick: TickIndex,
     results: &'a mut Vec<Result<EnvironmentPlayback, String>>,
-}
-
-fn loop_index(which: EnvironmentLoop) -> usize {
-    match which {
-        EnvironmentLoop::First => 0,
-        EnvironmentLoop::Second => 1,
-        EnvironmentLoop::CrowdFirst => 2,
-        EnvironmentLoop::CrowdSecond => 3,
-    }
 }
 
 impl<B: AudioBackend> Host<'_, B> {
@@ -77,7 +95,9 @@ impl<B: AudioBackend> Host<'_, B> {
                 validate_cue_input(AudioChannel::Effects, resolved.input).string_err()?,
             ),
             None => {
-                let input = validated_input(self.source, &path, AudioChannel::Effects)?;
+                let input =
+                    self.byte_cache
+                        .validated_input(self.source, &path, AudioChannel::Effects)?;
                 (path, input)
             }
         };
@@ -116,40 +136,46 @@ impl<B: AudioBackend> Host<'_, B> {
             voice_slot,
         })
     }
-}
 
-impl<B: AudioBackend> EnvelopeAudioHost for Host<'_, B> {
-    type Handle = u32;
-    fn handle(&self, which: EnvironmentLoop) -> Option<u32> {
-        self.handles[loop_index(which)]
+    fn synchronize_envelope(&mut self, gain: i32) {
+        self.synchronize_loops([EnvironmentLoop::First, EnvironmentLoop::Second], 10, gain);
     }
-    fn set_handle(&mut self, which: EnvironmentLoop, handle: Option<u32>) {
-        self.handles[loop_index(which)] = handle;
+
+    ///426e10: a nonzero crowd volume starts each missing loop at priority9 or
+    ///updates its gain through45bfa0; zero stops both handles and clears them.
+    fn synchronize_crowd(&mut self, volume: i32) {
+        self.synchronize_loops(
+            [EnvironmentLoop::CrowdFirst, EnvironmentLoop::CrowdSecond],
+            9,
+            volume,
+        );
     }
-    fn start_loop(
-        &mut self,
-        effect: u32,
-        kind: u32,
-        left: u32,
-        right: u32,
-        final_word: u32,
-    ) -> Option<u32> {
-        let result = self.play([effect, kind, left, right, final_word]);
-        let handle = result.as_ref().ok().and_then(|result| result.handle);
-        self.results.push(result);
-        handle
-    }
-    fn set_gain(&mut self, handle: u32, gain: u32) {
-        if let Err(error) = self
-            .original
-            .set_handle_coefficient(self.audio, handle, gain as i32)
-        {
-            self.results.push(Err(error.to_string()));
-        }
-    }
-    fn stop_loop(&mut self, handle: u32) {
-        if let Err(error) = self.original.release(self.audio, handle) {
-            self.results.push(Err(error.to_string()));
+
+    fn synchronize_loops(&mut self, loops: [EnvironmentLoop; 2], kind: u32, gain: i32) {
+        for which in loops {
+            let slot = which.slot();
+            let handle = self.handles[slot];
+            if gain != 0 {
+                if let Some(handle) = handle {
+                    if let Err(error) = self
+                        .original
+                        .set_handle_coefficient(self.audio, handle, gain)
+                    {
+                        self.results.push(Err(error.to_string()));
+                    }
+                } else {
+                    let result = self.play([which.effect(), kind, 0x10000, gain as u32, 0]);
+                    self.handles[slot] = result.as_ref().ok().and_then(|result| result.handle);
+                    self.results.push(result);
+                }
+            } else {
+                if let Some(handle) = handle
+                    && let Err(error) = self.original.release(self.audio, handle)
+                {
+                    self.results.push(Err(error.to_string()));
+                }
+                self.handles[slot] = None;
+            }
         }
     }
 }
@@ -167,6 +193,7 @@ impl CueAudio {
             original: &mut self.original,
             handles: &mut self.environment_handles,
             resolver: self.bank_resolver.as_deref(),
+            byte_cache: &mut self.byte_cache,
             audio,
             source,
             tick,
@@ -174,7 +201,7 @@ impl CueAudio {
         };
         //Reuse the current four-slot owner: crowd2/3 and nuclear0/1.
         //Polling and committed snapshots therefore cannot start duplicate loops.
-        synchronize_crowd_audio(gain, &mut host);
+        host.synchronize_crowd(gain);
         results
     }
 
@@ -190,6 +217,7 @@ impl CueAudio {
             original: &mut self.original,
             handles: &mut self.environment_handles,
             resolver: self.bank_resolver.as_deref(),
+            byte_cache: &mut self.byte_cache,
             audio,
             source,
             tick,
@@ -197,8 +225,8 @@ impl CueAudio {
         };
         //Core water/envelope precedes derived settled-controller announcement.
         //Use the same order after commit, with no authoritative state mutation.
-        synchronize_envelope_audio(snapshot.gain, &mut host);
-        synchronize_crowd_audio(snapshot.crowd, &mut host);
+        host.synchronize_envelope(snapshot.gain);
+        host.synchronize_crowd(snapshot.crowd);
         for words in &snapshot.effects {
             let result = host.play(*words);
             host.results.push(result);

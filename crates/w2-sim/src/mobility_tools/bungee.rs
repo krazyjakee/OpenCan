@@ -1,4 +1,4 @@
-use super::world::BungeeStateWorld;
+use super::world::MobilityWorld;
 use crate::fixed_word::fixed_mul;
 
 /// Newly admitted original actor1d4/1d8 cells. Movement and collision remain
@@ -28,7 +28,7 @@ pub enum BungeeActivation {
 ///422160 is strictly the kind4/subkind6 off-edge operation. It does not cast
 ///a rope ray, create an anchor task or run Ninja Rope's refire mechanism.
 ///Normal hosts lend individual cells from the same control slot.
-pub fn activate_bungee_retained<W: BungeeStateWorld>(
+pub fn activate_bungee_retained<W: MobilityWorld>(
     world: &mut W,
     source: usize,
     kind: u32,
@@ -83,7 +83,7 @@ pub fn activate_bungee_retained<W: BungeeStateWorld>(
 
 ///One422380 principal, following the caller's common provider/prefix. Signed
 ///IDIV truncates toward zero; every source-word addition/product wraps first.
-pub fn visit_bungee_retained<W: BungeeStateWorld>(
+pub fn visit_bungee_retained<W: MobilityWorld>(
     world: &mut W,
     source: usize,
 ) -> Result<(), W::Error> {

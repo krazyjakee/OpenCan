@@ -1,13 +1,93 @@
 //! Shared registry/transaction capabilities consumed by the owned58 carrier.
 //! Carrier decisions, payload production and visit order remain in air_strikes.
-use super::air_strikes::{NormalStrikeCarrier, NormalStrikeWorld};
+use super::air_strikes::{StrikePayload, StrikeSettings};
 use super::*;
 use crate::StringErr;
 use crate::hotseat_match::engine::ProjectilePool;
-use w2_sim::air_strikes::{CarrierState, CarrierVisit};
-use w2_sim::cluster_weapons::ChildConstruction;
+use w2_sim::air_strikes::{CarrierHost, CarrierState, CarrierVisit, payload_packet};
+use w2_sim::cluster_weapons::{ChildConstruction, FragmentHost};
 use w2_sim::hotseat_match::MATCH_WORMS;
+use w2_sim::random::GameRandomStreams;
 use w2_sim::worm_movement::MovementMatchServices;
+
+struct NormalStrikeWorld<'a, 'session, C, E, F, A> {
+    settings: StrikeSettings,
+    services: &'a mut MovementMatchServices<'session, MATCH_WORMS>,
+    construct: C,
+    effect: E,
+    focus: F,
+    activity: A,
+}
+
+impl<'session, C, E, F, A> FragmentHost for NormalStrikeWorld<'_, 'session, C, E, F, A>
+where
+    C: FnMut(
+        &mut MovementMatchServices<'session, MATCH_WORMS>,
+        [u32; 11],
+    ) -> Result<ChildConstruction, String>,
+{
+    type Error = String;
+    fn with_random<R>(
+        &mut self,
+        consume: impl FnOnce(&mut GameRandomStreams) -> Result<R, String>,
+    ) -> Result<R, String> {
+        self.services.with_random(consume)
+    }
+    fn construct_child(&mut self, packet: [u32; 11]) -> Result<ChildConstruction, String> {
+        (self.construct)(self.services, packet)
+    }
+}
+
+impl<'session, C, E, F, A> CarrierHost for NormalStrikeWorld<'_, 'session, C, E, F, A>
+where
+    C: FnMut(
+        &mut MovementMatchServices<'session, MATCH_WORMS>,
+        [u32; 11],
+    ) -> Result<ChildConstruction, String>,
+    E: FnMut(&mut MovementMatchServices<'session, MATCH_WORMS>, [u32; 5]) -> Result<(), String>,
+    F: FnMut(
+        &mut MovementMatchServices<'session, MATCH_WORMS>,
+        u32,
+        GroundPosition,
+    ) -> Result<(), String>,
+    A: FnMut(&mut MovementMatchServices<'session, MATCH_WORMS>) -> Result<(), String>,
+{
+    type Error = String;
+    fn emit_payload(
+        &mut self,
+        parent: [u32; 11],
+        position: GroundPosition,
+        horizontal_percent: i32,
+    ) -> Result<(), String> {
+        match self.settings.payload {
+            //Consume the actual57 producer, including its packet8==0 and
+            //absence of preallocation RNG, rather than a walking Sheep alias.
+            StrikePayload::Sheep(profile) => {
+                profile.emit_from_carrier(parent, position, horizontal_percent, self)?;
+            }
+            StrikePayload::Ordinary(_) | StrikePayload::Special(_) => {
+                self.construct_child(payload_packet(parent, position, horizontal_percent))?;
+            }
+        }
+        Ok(())
+    }
+    fn cue(
+        &mut self,
+        effect: u32,
+        kind: u32,
+        scale: u32,
+        frequency: u32,
+        trailing: u32,
+    ) -> Result<(), String> {
+        (self.effect)(self.services, [effect, kind, scale, frequency, trailing])
+    }
+    fn focus(&mut self, kind: u32, position: GroundPosition) -> Result<(), String> {
+        (self.focus)(self.services, kind, position)
+    }
+    fn activity(&mut self) -> Result<(), String> {
+        (self.activity)(self.services)
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn carrier_visit(
@@ -20,7 +100,7 @@ pub(super) fn carrier_visit(
     sequence: &mut u64,
     graves: &mut [Option<w2_sim::hotseat_match::Grave>; MATCH_WORMS],
     changes: &mut terrain_changes::TerrainChanges,
-    terrain: &mut homing::StagedTerrain,
+    terrain: &mut terrain_changes::LazyStagedTerrain,
     journal: &mut request_journal::MatchRequestJournal,
     fire: &mut fire_host::FireRegistryState,
     focus: &mut [u32; 5],
@@ -39,9 +119,9 @@ pub(super) fn carrier_visit(
     let weapon = active.weapon;
     let packet = active.packet;
     let order = active.order;
-    let journal_cell = RefCell::new(journal);
-    let shared = RefCell::new((controls, turn, graves, &journal_cell, fire));
+    let shared = RefCell::new((controls, turn, graves, journal, fire));
     let mut world = NormalStrikeWorld {
+        settings,
         services,
         construct: |services: &mut MovementMatchServices<'_, MATCH_WORMS>, packet| {
             if projectiles.iter().all(Option::is_some) {
@@ -49,71 +129,40 @@ pub(super) fn carrier_visit(
             }
             let mask = w2_sim::terrain::MonoMask::new(
                 resources.terrain.mask().layout(),
-                &terrain.collision,
+                terrain.collision(resources),
             )
             .string_err()?;
-            let child = {
-                let shared = shared.borrow_mut();
-                launch_into(
-                    configuration,
-                    resources,
-                    services.actors(),
-                    projectiles,
-                    sequence,
-                    Some(mask),
-                    weapon,
-                    packet,
-                    &mut shared.3.borrow_mut(),
-                )?
-            };
+            let mut shared = shared.borrow_mut();
+            let (controls, turn, graves, journal, fire) = &mut *shared;
+            let child = launch_into(
+                configuration,
+                resources,
+                services.actors(),
+                projectiles,
+                sequence,
+                Some(mask),
+                weapon,
+                packet,
+                journal,
+            )?;
             let blocked = projectiles[child]
                 .expect("registered strike payload")
                 .constructor_pending;
-            homing::finish_constructors(
+            homing::finish_constructors_with_context(homing::ConstructorContext {
                 configuration,
                 resources,
                 services,
+                controls,
+                turn,
                 projectiles,
                 sequence,
+                graves,
                 changes,
-                &mut |services, blast, rows, projectiles| {
-                    let mut shared = shared.borrow_mut();
-                    let (controls, turn, graves, journal, _) = &mut *shared;
-                    settle_registered_blast(
-                        blast,
-                        services,
-                        resources,
-                        rows,
-                        controls,
-                        turn,
-                        graves,
-                        &mut journal.borrow_mut(),
-                        configuration,
-                        projectiles,
-                    )
-                },
-                &mut |services, projectiles, sequence, changes, terrain, event| {
-                    let mut shared = shared.borrow_mut();
-                    let (controls, turn, graves, journal, fire) = &mut *shared;
-                    fire_host::dispatch(
-                        services,
-                        resources,
-                        configuration,
-                        controls,
-                        turn,
-                        projectiles,
-                        sequence,
-                        graves,
-                        changes,
-                        terrain,
-                        &mut journal.borrow_mut(),
-                        fire,
-                        event,
-                    )
-                },
-                &journal_cell,
-            )?;
-            *terrain = changes.stage(resources)?;
+                journal,
+                fire: Some(fire),
+                missing_fire_error: "The strike carrier constructor lost its fire owner.",
+            })?;
+            terrain.refresh_from(resources, changes)?;
             Ok(if blocked {
                 ChildConstruction::ExplodedAtConstruction
             } else {
@@ -123,10 +172,9 @@ pub(super) fn carrier_visit(
         effect: |services: &mut MovementMatchServices<'_, MATCH_WORMS>, words| {
             let mut shared = shared.borrow_mut();
             let journal = &mut shared.3;
-            journal.borrow_mut().flush(services).string_err()?;
+            journal.flush(services).string_err()?;
             //The registry identity remains valid after the source worm is gone.
             journal
-                .borrow_mut()
                 .retain_queued_entity_effect(
                     super::projectile_key(slot),
                     order,
@@ -160,21 +208,16 @@ pub(super) fn carrier_visit(
             *busy = true;
             let mut shared = shared.borrow_mut();
             let journal = &mut shared.3;
-            journal.borrow_mut().flush(services).string_err()?;
+            journal.flush(services).string_err()?;
             journal
-                .borrow_mut()
                 .retain_entity_activity(super::projectile_key(slot), [12, 0, 0])
                 .string_err()
         },
     };
-    let mut carrier = NormalStrikeCarrier {
-        settings: &settings,
-        state: &mut state,
-    };
     let visit = if construct {
-        carrier.construct(&mut world)?
+        state.construct(settings.carrier, &mut world)?
     } else {
-        carrier.advance(&mut world)?
+        state.advance(settings.carrier, &mut world)?
     };
     active.strike_carrier = Some(state);
     Ok(visit == CarrierVisit::Retain)
@@ -334,7 +377,7 @@ pub(super) fn contact<'world>(
                 blast,
                 1,
             )?;
-            let rows = contacts.stage.borrow().collision.clone();
+            let rows = contacts.stage.borrow().collision(resources).to_vec();
             settle_registered_blast(
                 blast,
                 services,
@@ -511,19 +554,16 @@ impl NormalStrikeActorContext<'_> {
         slot: usize,
         mode: u32,
     ) -> Result<(), String> {
-        self.journal.flush(services).string_err()?;
-        //An ordinary65 entry also runs41fd10's table row: wairtlk -> wairbak.
-        let (clear, poses) = if mode == 0x65 {
-            let actor = services.actor(slot).string_err()?;
-            super::idle_pose::entry(actor, &self.controls.surrendered, self.resources)
-                .string_err()?
-        } else {
-            (false, Vec::new())
-        };
-        services
-            .enter_match_pose(slot, mode, clear, &poses)
-            .string_err()?;
-        self.journal.flush(services).string_err()
+        super::actor_access::enter_actor_pose(
+            services,
+            self.resources,
+            self.controls,
+            self.journal,
+            slot,
+            mode,
+            false,
+            &[],
+        )
     }
     ///420580 resets the existing current phase when its resource matches,
     ///otherwise clears and replaces it with the requested checked pose.
@@ -604,26 +644,19 @@ impl NormalStrikeActorContext<'_> {
             )
             .string_err()?;
         let sequence = self.controls.animal_actor[slot];
-        let mode = services
-            .actor(slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c;
+        let mode = super::actor_access::actor_mode(services, slot)?;
         let uses = if matches!(mode, 0x79 | 0x7a) {
             self.controls.mobility[slot].uses_258
         } else {
             sequence.uses_258 as i32
         };
-        let mut terrain = self.changes.stage(self.resources)?;
+        let mut terrain =
+            terrain_changes::LazyStagedTerrain::from_changes(self.resources, self.changes)?;
         inventory_actions::record_team_firing_sequence(
             services,
             self.turn,
             self.resources,
-            Some(&terrain.collision),
+            Some(terrain.collision(self.resources)),
             slot,
             [uses, sequence.limit_25c],
             self.configuration.weapons[weapon].counts_attack(),
@@ -676,30 +709,6 @@ impl NormalStrikeActorContext<'_> {
         services: &mut MovementMatchServices<'_, MATCH_WORMS>,
         slot: usize,
     ) -> Result<(), String> {
-        let physical = self.controls.animal_actor[slot].selected_168;
-        if physical == 0 && !self.controls.ammo_pending[slot] {
-            return Ok(());
-        }
-        let entry = services
-            .actor(slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry;
-        self.journal.flush(services).string_err()?;
-        self.controls.animal_actor[slot].selected_168 = 0;
-        self.controls.finish_ammunition(slot);
-        self.controls.shooting[slot].set_action_phase(w2_sim::hotseat_match::ShotPhase::Aiming, 0);
-        self.journal
-            .retain_detached(
-                slot,
-                MovementRequest {
-                    tag: 0x425,
-                    words: [entry.word_134, entry.word_138, physical],
-                },
-            )
-            .string_err()
+        super::actor_access::finish_actor_action(services, self.controls, self.journal, slot, false)
     }
 }

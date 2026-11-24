@@ -23,9 +23,9 @@ pub use control::{
     MobilityModeCoefficients, ParachuteGate, TeleportBefore, mode_coefficients,
     parachute_control_impulse, parachute_opening_requested, parachute_should_close,
 };
-pub use detach::{MobilityDetachOutcome, MobilityDetachWorld, detach_mobility};
+pub use detach::{MobilityDetachOutcome, detach_mobility};
 pub use teleport::{TeleportState, TeleportVisit, teleport_draw_phase, visit_teleport_retained};
-pub use world::{BungeeStateWorld, MobilityView, MobilityWorld, TeleportStateWorld};
+pub use world::{MobilityView, MobilityWorld};
 
 /// Physical GAME selectors. These are independent of WEP row ordinals and of
 /// the shared factory's common-finalization branch.

@@ -31,16 +31,7 @@ impl NormalAnimalActorContext<'_, '_> {
             .ok_or_else(|| "The selected actor has no checked animal profile.".to_owned())
     }
     pub fn mode(&self) -> Result<u32, String> {
-        Ok(self
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry
-            .word_8c)
+        super::actor_access::actor_mode(self.services, self.slot)
     }
     pub fn counter(&self) -> i32 {
         self.controls.shooting[self.slot].remaining()
@@ -54,25 +45,16 @@ impl NormalAnimalActorContext<'_, '_> {
         clear: bool,
         poses: &[w2_sim::provider_phase::ProviderPhaseEntry],
     ) -> Result<(), String> {
-        self.journal.flush(self.services).string_err()?;
-        //An ordinary65 entry also runs41fd10's table row.
-        let idle = if mode == 0x65 && !clear && poses.is_empty() {
-            let actor = self.services.actor(self.slot).string_err()?;
-            Some(
-                super::idle_pose::entry(actor, &self.controls.surrendered, self.resources)
-                    .string_err()?,
-            )
-        } else {
-            None
-        };
-        let (clear, poses) = match &idle {
-            Some((clear, poses)) => (*clear, poses.as_slice()),
-            None => (clear, poses),
-        };
-        self.services
-            .enter_match_pose(self.slot, mode, clear, poses)
-            .string_err()?;
-        self.journal.flush(self.services).string_err()
+        super::actor_access::enter_actor_pose(
+            self.services,
+            self.resources,
+            self.controls,
+            self.journal,
+            self.slot,
+            mode,
+            clear,
+            poses,
+        )
     }
     pub fn pose(
         &self,
@@ -167,151 +149,110 @@ impl NormalAnimalActorContext<'_, '_> {
     /// blast/removal. No queueing across the post-call ordinal reread.
     pub(super) fn construct(&mut self, packet: [u32; 11]) -> Result<(), String> {
         let index = self.controls.selected_weapons[self.slot];
-        let terrain = self.changes.stage(self.resources)?;
-        let mask = w2_sim::terrain::MonoMask::new(
-            self.resources.terrain.mask().layout(),
-            &terrain.collision,
-        )
-        .string_err()?;
-        self.journal.flush(self.services).string_err()?;
-        self.controls.ammo_pending[self.slot] = true;
-        let entry = self
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry;
-        self.journal
-            .retain_detached(
-                self.slot,
-                MovementRequest {
-                    tag: 0x424,
-                    words: [
-                        entry.word_134,
-                        entry.word_138,
-                        self.configuration.weapons[index].id.value(),
-                    ],
-                },
-            )
-            .string_err()?;
-        let eligible = self.turn.active.map(physical_slot) == Some(self.slot)
-            && self
+        {
+            let collision = self.changes.collision(self.resources)?;
+            let mask =
+                w2_sim::terrain::MonoMask::new(self.resources.terrain.mask().layout(), &collision)
+                    .string_err()?;
+            self.journal.flush(self.services).string_err()?;
+            self.controls.ammo_pending[self.slot] = true;
+            let entry = self
                 .services
                 .actor(self.slot)
                 .string_err()?
-                .health()
-                .is_some_and(|health| health.current > 0);
-        let sequence = self.controls.animal_actor[self.slot];
-        //The same424's TEAM receiver: herd word6 (2a0!=0) with ordinal264>1
-        //spends that member now; the final425 settles the pending word.
-        if herd_member_debits_stock(entry.word_2a0, sequence.ordinal_264) {
-            self.controls.debit_herd_member(self.slot);
-        }
-        inventory_actions::record_team_firing_sequence(
-            self.services,
-            self.turn,
-            self.resources,
-            Some(&terrain.collision),
-            self.slot,
-            [sequence.uses_258 as i32, sequence.limit_25c],
-            self.configuration.weapons[index].counts_attack(),
-        )?;
-        self.turn
-            .record_weapon_retirement(self.configuration.weapons[index].fire_retreat_ms, eligible);
-        //423b70's class2 arm, after its424 and before the factory: no retained
-        //herd (2a0) or the first herd ordinal (29c==1) queues Laugh1d, priority3.
-        if entry.word_2a0 == 0 || self.controls.animal_actor[self.slot].next_29c == 1 {
+                .words()
+                .body
+                .contact
+                .landing
+                .entry;
             self.journal
                 .retain_detached(
                     self.slot,
                     MovementRequest {
-                        tag: 20,
-                        words: [0x1d, 3, 1],
+                        tag: 0x424,
+                        words: [
+                            entry.word_134,
+                            entry.word_138,
+                            self.configuration.weapons[index].id.value(),
+                        ],
                     },
                 )
                 .string_err()?;
+            let eligible = self.turn.active.map(physical_slot) == Some(self.slot)
+                && self
+                    .services
+                    .actor(self.slot)
+                    .string_err()?
+                    .health()
+                    .is_some_and(|health| health.current > 0);
+            let sequence = self.controls.animal_actor[self.slot];
+            //The same424's TEAM receiver: herd word6 (2a0!=0) with ordinal264>1
+            //spends that member now; the final425 settles the pending word.
+            if herd_member_debits_stock(entry.word_2a0, sequence.ordinal_264) {
+                self.controls.debit_herd_member(self.slot);
+            }
+            inventory_actions::record_team_firing_sequence(
+                self.services,
+                self.turn,
+                self.resources,
+                Some(&collision),
+                self.slot,
+                [sequence.uses_258 as i32, sequence.limit_25c],
+                self.configuration.weapons[index].counts_attack(),
+            )?;
+            self.turn.record_weapon_retirement(
+                self.configuration.weapons[index].fire_retreat_ms,
+                eligible,
+            );
+            //423b70's class2 arm, after its424 and before the factory: no retained
+            //herd (2a0) or the first herd ordinal (29c==1) queues Laugh1d, priority3.
+            if entry.word_2a0 == 0 || self.controls.animal_actor[self.slot].next_29c == 1 {
+                self.journal
+                    .retain_detached(
+                        self.slot,
+                        MovementRequest {
+                            tag: 20,
+                            words: [0x1d, 3, 1],
+                        },
+                    )
+                    .string_err()?;
+            }
+            launch_into(
+                self.configuration,
+                self.resources,
+                self.services.actors(),
+                self.projectiles,
+                self.sequence,
+                Some(mask),
+                index,
+                packet,
+                self.journal,
+            )?;
         }
-        launch_into(
-            self.configuration,
-            self.resources,
-            self.services.actors(),
-            self.projectiles,
-            self.sequence,
-            Some(mask),
-            index,
-            packet,
-            self.journal,
-        )?;
         self.launches.push((index, packet));
-        let journal = std::cell::RefCell::new(&mut *self.journal);
-        let controls = &mut *self.controls;
-        let turn = &mut *self.turn;
-        let graves = &mut *self.graves;
-        let resources = self.resources;
-        let configuration = self.configuration;
-        homing::finish_constructors(
-            self.configuration,
-            resources,
-            self.services,
-            self.projectiles,
-            self.sequence,
-            self.changes,
-            &mut |services, blast, rows, projectiles| {
-                settle_registered_blast(
-                    blast,
-                    services,
-                    resources,
-                    rows,
-                    controls,
-                    turn,
-                    graves,
-                    &mut journal.borrow_mut(),
-                    configuration,
-                    projectiles,
-                )
-            },
-            &mut |_, _, _, _, _, _| {
-                Err("An animal constructor cannot emit a Petrol root.".to_owned())
-            },
-            &journal,
-        )
+        homing::finish_constructors_with_context(homing::ConstructorContext {
+            configuration: self.configuration,
+            resources: self.resources,
+            services: self.services,
+            controls: self.controls,
+            turn: self.turn,
+            projectiles: self.projectiles,
+            sequence: self.sequence,
+            graves: self.graves,
+            changes: self.changes,
+            journal: self.journal,
+            fire: None,
+            missing_fire_error: "An animal constructor cannot emit a Petrol root.",
+        })
     }
     ///419480 completion: existing action/ammo/turn retirement owner.
     pub(super) fn finish_herd(&mut self) -> Result<(), String> {
-        let old = self.controls.animal_actor[self.slot].selected_168;
-        if old == 0 && !self.controls.ammo_pending[self.slot] {
-            return Ok(());
-        }
-        self.journal.flush(self.services).string_err()?;
-        let entry = self
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .contact
-            .landing
-            .entry;
-        //419480 snapshots identity+old168 before clearing the retained action.
-        self.services
-            .set_match_herd_total(self.slot, 0)
-            .string_err()?;
-        self.controls.animal_actor[self.slot].uses_258 = 0;
-        self.controls.animal_actor[self.slot].limit_25c = 0;
-        self.controls.animal_actor[self.slot].selected_168 = 0;
-        self.controls.finish_ammunition(self.slot);
-        self.set_phase(w2_sim::hotseat_match::ShotPhase::Aiming, 0);
-        self.journal
-            .retain_detached(
-                self.slot,
-                MovementRequest {
-                    tag: 0x425,
-                    words: [entry.word_134, entry.word_138, old],
-                },
-            )
-            .string_err()
+        super::actor_access::finish_actor_action(
+            self.services,
+            self.controls,
+            self.journal,
+            self.slot,
+            true,
+        )
     }
 }
