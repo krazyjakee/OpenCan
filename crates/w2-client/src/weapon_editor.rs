@@ -37,23 +37,6 @@ impl WeaponEditor {
         self.applied != self.working
     }
 
-    /// Change one working word through the verified frontend slider bounds.
-    ///
-    /// Unknown controls, checkbox controls and out-of-range edits fail before
-    /// changing either copy. Import itself does not enforce these UI bounds.
-    #[cfg(test)]
-    pub fn edit_slider(
-        &mut self,
-        row: WeaponRowId,
-        input_id: u16,
-        value: i32,
-    ) -> Result<(), WeaponSchemeError> {
-        let mut next = self.working.clone();
-        next.set_slider_value(row, input_id, value)?;
-        self.history.commit(&mut self.working, next);
-        Ok(())
-    }
-
     /// Atomic complete-word transaction. Unknown checkbox words remain raw bits,
     /// without a fabricated boolean conversion or gameplay meaning.
     pub fn edit_words(

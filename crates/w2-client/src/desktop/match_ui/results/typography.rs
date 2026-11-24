@@ -1,9 +1,9 @@
 //! Captured Results text role profile through the existing checked OS resolver.
 //! Arial/weight tags are original evidence. The em profile is visual evidence,
 //! not an asserted recovered GDI constructor size or a fit-to-width adjustment.
+use crate::desktop::frontend_ui::controls::font_roles::bounded_diagnostic as bounded;
 use std::sync::OnceLock;
 use w2_ui as ui;
-const MAX_DIAGNOSTIC_BYTES: usize = 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Role {
@@ -63,17 +63,6 @@ impl Profile {
             },
         }
     }
-}
-fn bounded(mut text: String) -> String {
-    if text.len() > MAX_DIAGNOSTIC_BYTES {
-        let mut end = MAX_DIAGNOSTIC_BYTES - 3;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text.truncate(end);
-        text.push_str("...");
-    }
-    text
 }
 fn profiles() -> &'static [Profile; 4] {
     static PROFILES: OnceLock<[Profile; 4]> = OnceLock::new();

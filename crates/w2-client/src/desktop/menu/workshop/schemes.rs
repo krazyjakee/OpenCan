@@ -126,7 +126,6 @@ impl DesktopShell {
         let busy = status.busy;
         let editable = status.has_draft && !busy;
 
-        // Footer, status and the Save as row from the bottom up.
         let footer = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 2.8 * rem), inner.max);
         let status_rect = Rect::from_min_max(
             pos2(inner.left(), footer.top() - 2.3 * rem),
@@ -149,7 +148,6 @@ impl DesktopShell {
         let mut picker_anchor = None;
         let mut action = None;
         chrome::scoped(kit, |kit| {
-            // Toolbar: scheme picker, Undo / Redo, Delete.
             let current = status.current.clone().unwrap_or_else(|| {
                 match (
                     &self.menu.workshop.schemes.shown,
@@ -221,7 +219,6 @@ impl DesktopShell {
                 action = Some(SchemeAction::Ask(Ask::Delete(name.clone())));
             }
 
-            // The fields.
             if !status.has_draft {
                 theme::text_in(
                     &kit.painter(),
@@ -241,7 +238,6 @@ impl DesktopShell {
                 self.workshop_weapon_page(kit, id, body, editable);
             }
 
-            // Save as…
             if save_open {
                 let name_caption = pos2(save_rect.left(), save_rect.top());
                 controls::caption(kit, name_caption, "Name");
@@ -276,24 +272,8 @@ impl DesktopShell {
                 }
             }
 
-            // Status line.
-            let message = if busy && status.message.is_empty() {
-                "Working…".to_owned()
-            } else {
-                status.message.clone()
-            };
-            let painter = kit.painter();
-            let galley = painter.layout(
-                message,
-                theme::body(0.75 * rem),
-                theme::INK_SOFT,
-                status_rect.width(),
-            );
-            painter
-                .with_clip_rect(status_rect)
-                .galley(status_rect.min, galley, theme::INK_SOFT);
+            controls::status_line(kit, status_rect, &status.message, busy);
 
-            // Footer.
             let button = |x: f32, width: f32| {
                 Rect::from_min_size(pos2(x, footer.top()), vec2(width, footer.height()))
             };
@@ -337,7 +317,6 @@ impl DesktopShell {
             }
         });
 
-        // Layers above the editor: the picker, then questions.
         if self.menu.workshop.schemes.picker.is_some()
             && let Some(anchor) = picker_anchor
         {
@@ -404,34 +383,29 @@ impl DesktopShell {
                 }
             }
         } else if let Some(ask) = &self.menu.workshop.schemes.ask {
-            let (title, message, buttons, cancel): (&str, String, &[(&str, ButtonStyle)], usize) =
-                match ask {
-                    Ask::Leave => (
+            let answer = match ask {
+                Ask::Leave => chrome::scoped(kit, |kit| {
+                    controls::confirm(
+                        kit,
+                        id.with("ask"),
                         "Unapplied changes",
-                        "Apply them for your next battles, discard them, or keep editing."
-                            .to_owned(),
+                        "Apply them for your next battles, discard them, or keep editing.",
                         &[
                             ("Apply", ButtonStyle::Primary),
                             ("Discard", ButtonStyle::Ghost),
                             ("Keep editing", ButtonStyle::Ghost),
                         ],
                         2,
-                    ),
-                    Ask::Delete(name) => (
-                        "Delete scheme?",
-                        format!(
-                            "Delete the saved scheme {name}? The game's own schemes are not affected."
-                        ),
-                        &[
-                            ("Delete", ButtonStyle::Primary),
-                            ("Keep it", ButtonStyle::Ghost),
-                        ],
-                        1,
-                    ),
-                };
-            let answer = chrome::scoped(kit, |kit| {
-                controls::confirm(kit, id.with("ask"), title, &message, buttons, cancel)
-            });
+                    )
+                }),
+                Ask::Delete(name) => {
+                    let name = name.clone();
+                    chrome::scoped(kit, |kit| {
+                        controls::confirm_delete(kit, id.with("ask"), "scheme", "schemes", &name)
+                    })
+                    .map(|yes| usize::from(!yes))
+                }
+            };
             if let Some(answer) = answer {
                 let ask = self.menu.workshop.schemes.ask.take();
                 match (ask, answer) {
@@ -516,7 +490,7 @@ impl DesktopShell {
         let offset = scroll.begin(kit, body);
         let mut edits = Vec::new();
         let mut content: f32 = 0.0;
-        controls::clipped(kit, body, |kit| {
+        kit.clipped(body, |kit| {
             // Left: Weapons menu, Timing, Land mines. Right: the rest.
             for (side, range) in [(0usize, 0..3), (1, 3..groups.len())] {
                 let x = body.left() + side as f32 * (column + gap);
@@ -566,13 +540,12 @@ impl DesktopShell {
             .schemes
             .weapon_row
             .min(names.len().saturating_sub(1));
-        // The weapon list.
         let list = Rect::from_min_size(body.min, vec2(12.0 * rem, body.height()));
         let row = 2.0 * rem;
         let mut scroll = self.menu.workshop.schemes.list;
         let offset = scroll.begin(kit, list);
         let mut chosen = None;
-        controls::clipped(kit, list, |kit| {
+        kit.clipped(list, |kit| {
             for (index, name) in names.iter().enumerate() {
                 let rect = Rect::from_min_size(
                     pos2(list.left(), list.top() + index as f32 * row - offset),
@@ -601,7 +574,6 @@ impl DesktopShell {
             self.menu.workshop.schemes.fields.offset = 0.0;
         }
 
-        // The selected weapon's page.
         let page = Rect::from_min_max(pos2(list.right() + 1.6 * rem, body.top()), body.max);
         let painter = kit.painter();
         if let Some(name) = names.get(selected) {
@@ -626,7 +598,7 @@ impl DesktopShell {
         let mut scroll = self.menu.workshop.schemes.fields;
         let offset = scroll.begin(kit, view);
         let mut edits = Vec::new();
-        controls::clipped(kit, view, |kit| {
+        kit.clipped(view, |kit| {
             for (index, field) in fields.iter().enumerate() {
                 let rect = Rect::from_min_size(
                     pos2(view.left(), view.top() + index as f32 * row - offset),

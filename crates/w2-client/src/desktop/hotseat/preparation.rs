@@ -71,7 +71,8 @@ impl DesktopShell {
             landscape_path: self.scene_landscape_path.clone(),
             sprite_archive_path: self.scene_sprite_archive_path.clone(),
         };
-        let factory = self.hotseat.factory.as_mut().ok_or(ENGINE_UNAVAILABLE)?;
+        let engine = self.hotseat.factory.as_ref().ok_or(ENGINE_UNAVAILABLE)?;
+        let landscape = engine.landscape_for(&resources.landscape_path);
         let launch = HotseatLaunch {
             new_seed: proposal.as_ref().map_or(0, |proposal| proposal.seed),
             start_order: order,
@@ -82,11 +83,9 @@ impl DesktopShell {
             resources: resources.clone(),
             choices: self.hotseat_options,
         };
-        let Some(job) = factory.prepare_background(launch, &self.hotseat.preparation_cache) else {
-            return Ok(false);
-        };
+        let job = self.hotseat.preparation_cache.spawn(launch, landscape)?;
         self.hotseat.preparation = Some(PendingPreparation {
-            job: job?,
+            job,
             kind,
             draft,
             shell: self.shell.clone(),

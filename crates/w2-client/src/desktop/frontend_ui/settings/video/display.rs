@@ -5,7 +5,7 @@ use crate::ui_display::{Selection, UiSize, WorldZoom};
 use w2_ui as ui;
 
 pub(in crate::desktop) mod store;
-pub(in crate::desktop) use store::DisplayStore;
+pub(in crate::desktop) use store::open as open_display_store;
 
 const AUTO: &str = "Auto (largest fitting integer)";
 const SCOPE: &str = "UI size uses whole pixels, independently of system DPI. World framing changes only how much landscape is visible.";
@@ -57,7 +57,7 @@ fn choices(ui: &mut ui::Ui, current: Selection, maximum: u8) -> Option<(UiSize, 
 impl DesktopShell {
     pub(in crate::desktop) fn configure_display_preferences(
         &mut self,
-        store: Result<Option<DisplayStore>, String>,
+        store: Result<Option<crate::preview_preferences::settings_file::TextFile>, String>,
     ) {
         let loaded = store.and_then(|store| {
             self.display_store = store;
@@ -65,7 +65,7 @@ impl DesktopShell {
                 return Ok(None);
             };
             self.user_storage_allowed(store.directory())?;
-            store.load()
+            store::load(store)
         });
         match loaded {
             Ok(Some((size, zoom))) => match self.display_preferences.changed(size, zoom) {
@@ -93,7 +93,7 @@ impl DesktopShell {
         let next = self.display_preferences.changed(size, zoom)?;
         if let Some(store) = &self.display_store {
             self.user_storage_allowed(store.directory())?;
-            store.save(size, zoom)?;
+            store::save(store, size, zoom)?;
         }
         self.display_preferences = next;
         Ok(())

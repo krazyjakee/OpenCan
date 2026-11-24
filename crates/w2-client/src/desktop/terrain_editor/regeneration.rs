@@ -3,10 +3,102 @@
 use super::*;
 mod initial;
 
+pub(super) struct SetupGenerationSubmission {
+    pub source: Arc<NativeDirectory>,
+    pub previous: Option<TerrainDocument>,
+    pub settings: TerrainSettings,
+    pub frontend_random: Option<w2_content::FrontendRandom>,
+    pub preference: Option<u8>,
+    pub update_panel_fields: bool,
+    pub clear_setup_browser: bool,
+    pub message: &'static str,
+}
+
 impl DesktopShell {
-    ///40a359 allocates a fresh446925 controller for Quick Game, then44881a
-    ///takes five geometry draws followed by one catalog draw each for theme
-    ///and water. Keep this distinct from regenerating an edited controller.
+    /// Validate `settings`, reopen the terrain editor on `previous`, submit the
+    /// worker generation job, and arm Setup adoption. Any failure restores
+    /// `previous` so the retained terrain and pending state remain intact.
+    pub(super) fn submit_setup_terrain_generation(
+        &mut self,
+        submission: SetupGenerationSubmission,
+    ) -> Result<(), String> {
+        let SetupGenerationSubmission {
+            source,
+            previous,
+            mut settings,
+            frontend_random,
+            preference,
+            update_panel_fields,
+            clear_setup_browser,
+            message,
+        } = submission;
+        settings.border_scalar = u32::from(settings.kind == TerrainKind::Cavern);
+        settings.validate()?;
+        let text = settings.canonical_code();
+        let code = TerrainCodeProvenance::parse_canonical(&text)?;
+        let math = crate::terrain_generation::accepted_math_profile()?;
+        let drawing = match (&previous, settings.use_drawing) {
+            (Some(document), true) => Some(Arc::new(document.drawing_image())),
+            _ => None,
+        };
+        let mode = if drawing.is_some() {
+            Mode::Grafitti
+        } else {
+            Mode::Generate
+        };
+        self.terrain_panel.editor.reopen(previous.clone());
+        let ticket = match self
+            .terrain_panel
+            .editor
+            .begin_resolved_code_generation(code)
+        {
+            Ok(ticket) => ticket,
+            Err(error) => {
+                self.terrain_panel.editor.reopen(previous);
+                return Err(error);
+            }
+        };
+        let request = GenerationJobRequest {
+            owner_revision: ticket.serial,
+            generation: settings.request(mode, math),
+            selection: ThemeSelection {
+                theme_path: settings.theme.clone(),
+                water_path: settings.water.clone(),
+            },
+            drawing,
+        };
+        if let Err(error) = self.worker.generate_terrain(Arc::clone(&source), request) {
+            self.terrain_panel.editor.reopen(previous);
+            return Err(error);
+        }
+        if update_panel_fields {
+            self.terrain_panel.settings = settings.clone();
+            self.terrain_panel.code = text;
+            self.terrain_panel.code_profile = TerrainCodeProfile::Canonical;
+            self.terrain_panel.decoration = settings.decoration_seed.to_string();
+        }
+        self.terrain_panel.setup_regeneration = true;
+        if clear_setup_browser {
+            self.terrain_panel.setup_browser = None;
+            self.terrain_panel.setup_preview = None;
+        }
+        self.terrain_panel.pending = Some(Operation::Generate {
+            source,
+            root: self.selected_root.clone(),
+            ticket,
+            settings,
+            after: AfterGeneration::RegenerateSetup,
+            frontend_random,
+            preference,
+        });
+        self.worker.bind_owner(self.job_owner_stamp());
+        self.data_message = message.to_owned();
+        Ok(())
+    }
+
+    /// 40a359 allocates a fresh 446925 controller for Quick Game, then 44881a
+    /// takes five geometry draws followed by one catalog draw each for theme
+    /// and water. Keep this distinct from regenerating an edited controller.
     pub(in crate::desktop) fn reset_quick_terrain(&mut self, factor: u32) -> Result<(), String> {
         if self.shell.view() != View::Setup
             || self.worker.busy()
@@ -40,47 +132,18 @@ impl DesktopShell {
         let mut settings = base.regenerated_with_preference(factor, 0, &mut random);
         settings.theme = themes[usize::from(random.next_u15()) % themes.len()].clone();
         settings.water = waters[usize::from(random.next_u15()) % waters.len()].clone();
-        settings.border_scalar = u32::from(settings.kind == TerrainKind::Cavern);
-        settings.validate()?;
-        let code = TerrainCodeProvenance::parse_canonical(&settings.canonical_code())?;
-        let math = crate::terrain_generation::accepted_math_profile()?;
-        self.terrain_panel
-            .editor
-            .reopen(self.terrain_panel.applied.clone());
-        let ticket = self
-            .terrain_panel
-            .editor
-            .begin_resolved_code_generation(code)?;
-        let request = GenerationJobRequest {
-            owner_revision: ticket.serial,
-            generation: settings.request(Mode::Generate, math),
-            selection: ThemeSelection {
-                theme_path: settings.theme.clone(),
-                water_path: settings.water.clone(),
-            },
-            drawing: None,
-        };
-        if let Err(error) = self.worker.generate_terrain(Arc::clone(&source), request) {
-            self.terrain_panel.editor.cancel_job();
-            return Err(error);
-        }
-        self.terrain_panel.setup_regeneration = true;
-        self.terrain_panel.setup_browser = None;
-        self.terrain_panel.setup_preview = None;
-        self.terrain_panel.pending = Some(Operation::Generate {
+        let previous = self.terrain_panel.applied.clone();
+        self.submit_setup_terrain_generation(SetupGenerationSubmission {
             source,
-            root: self.selected_root.clone(),
-            ticket,
+            previous,
             settings,
-            after: AfterGeneration::RegenerateSetup,
             frontend_random: Some(random),
             preference: Some(0),
-        });
-        self.worker.bind_owner(self.job_owner_stamp());
-        self.data_message =
-            "Preparing a fresh Quick Game landscape… Previous landscape retained until ready."
-                .to_owned();
-        Ok(())
+            update_panel_fields: false,
+            clear_setup_browser: true,
+            message:
+                "Preparing a fresh Quick Game landscape… Previous landscape retained until ready.",
+        })
     }
 
     pub(in crate::desktop) fn terrain_frontend_audio_ready(&self) -> bool {
@@ -182,64 +245,25 @@ impl DesktopShell {
             .generation_preference()
             .ok_or("The selected terrain has no retained frontend type preference.")?;
         let mut random = self.terrain_panel.frontend_random;
-        let mut settings =
+        let settings =
             previous
                 .settings()
                 .regenerated_with_preference(factor, preference, &mut random);
-        settings.border_scalar = u32::from(settings.kind == TerrainKind::Cavern);
-        settings.validate()?;
-        let text = settings.canonical_code();
-        let code = TerrainCodeProvenance::parse_canonical(&text)?;
-        let math = crate::terrain_generation::accepted_math_profile()?;
         let source = Arc::clone(
             self.source
                 .as_ref()
                 .ok_or("Choose your original data folder first.")?,
         );
-        self.terrain_panel.editor.reopen(Some(previous.clone()));
-        let ticket = self
-            .terrain_panel
-            .editor
-            .begin_resolved_code_generation(code)?;
-        let request = GenerationJobRequest {
-            owner_revision: ticket.serial,
-            generation: settings.request(
-                if settings.use_drawing {
-                    Mode::Grafitti
-                } else {
-                    Mode::Generate
-                },
-                math,
-            ),
-            selection: ThemeSelection {
-                theme_path: settings.theme.clone(),
-                water_path: settings.water.clone(),
-            },
-            drawing: settings
-                .use_drawing
-                .then(|| Arc::new(previous.drawing_image())),
-        };
-        if let Err(error) = self.worker.generate_terrain(Arc::clone(&source), request) {
-            self.terrain_panel.editor.reopen(Some(previous));
-            return Err(error);
-        }
-        self.terrain_panel.settings = settings.clone();
-        self.terrain_panel.code = text;
-        self.terrain_panel.code_profile = TerrainCodeProfile::Canonical;
-        self.terrain_panel.decoration = settings.decoration_seed.to_string();
-        self.terrain_panel.setup_regeneration = true;
-        self.terrain_panel.pending = Some(Operation::Generate {
+        self.submit_setup_terrain_generation(SetupGenerationSubmission {
             source,
-            root: self.selected_root.clone(),
-            ticket,
+            previous: Some(previous),
             settings,
-            after: AfterGeneration::RegenerateSetup,
             frontend_random: Some(random),
             preference: Some(preference),
-        });
-        self.worker.bind_owner(self.job_owner_stamp());
-        self.data_message = "Regenerating the selected landscape… Previous terrain remains selected until preparation succeeds.".to_owned();
-        Ok(())
+            update_panel_fields: true,
+            clear_setup_browser: false,
+            message: "Regenerating the selected landscape… Previous terrain remains selected until preparation succeeds.",
+        })
     }
 
     pub(in crate::desktop) fn maintain_setup_terrain_regeneration(&mut self) {

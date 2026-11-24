@@ -9,55 +9,39 @@ use w2_net::lobby::{RoomPolicy, SlotOwner};
 
 pub(in crate::desktop) use w2_net::lobby::Member;
 
-/// The multiplayer phase as the menu sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::desktop) enum MpPhase {
-    /// Choosing a game: the tabs before joining or hosting.
     Menu,
-    /// In a game's lobby, hosting or joined.
     Lobby,
-    /// Go! was pressed: the start barrier is in progress.
     Starting,
-    /// The match (or its Results) owns the view.
     Match,
 }
 
-/// Whether the Internet lobby service answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) enum Reach {
-    /// This computer has no network route.
     Offline,
-    /// The last request for games failed with this error.
     Unreachable(String),
-    /// Games were listed, or nobody has asked yet.
     Reachable,
 }
 
-/// Where Join goes for a listed game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) enum JoinTarget {
-    /// A lobby-service listing, resolved to its address by the service.
+    /// Resolved to its address by the lobby service.
     Listing(String),
-    /// A game announced in a room or found on the local network.
     Address(String),
 }
 
-/// One game in the browser.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) struct MpGame {
     pub name: String,
-    /// Players in the game and how many it admits, when listed.
     pub players: Option<(u8, u8)>,
     pub protected: bool,
-    /// Why it cannot be joined: closed door or another game version.
     pub blocked: Option<&'static str>,
     pub target: JoinTarget,
-    /// The hosting player and how many members watch, when known.
     pub host: Option<String>,
     pub watchers: Option<u8>,
 }
 
-/// One room listed by the lobby service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) struct MpRoomListing {
     pub id: String,
@@ -66,7 +50,6 @@ pub(in crate::desktop) struct MpRoomListing {
     pub compatible: bool,
 }
 
-/// The room this player is in.
 pub(in crate::desktop) struct MpRoom {
     pub name: String,
     pub password_needed: bool,
@@ -75,7 +58,7 @@ pub(in crate::desktop) struct MpRoom {
     pub chat: Vec<ChatLine>,
 }
 
-/// The host's room settings as shown (staged edits, else applied).
+/// Host room settings as shown (staged edits, else applied).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) struct MpSettings {
     pub teams_allowed: u8,
@@ -85,33 +68,29 @@ pub(in crate::desktop) struct MpSettings {
     /// A series is in progress, so the target stays fixed until it ends.
     pub series_fixed: bool,
     pub password: Option<String>,
-    /// The game's listed name; `None` for the default.
     pub name: Option<String>,
 }
 
-/// One team position of the shared Setup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) struct MpSlot {
     pub team: String,
     pub owner: SlotOwner,
 }
 
-/// Everything the game lobby shows.
 pub(in crate::desktop) struct MpLobby {
     pub host: bool,
-    /// The applied game name (the host's choice or the default).
     pub game_name: String,
     pub local: PeerId,
     pub members: Vec<Member>,
     pub slots: Vec<MpSlot>,
     pub chat: Vec<ChatLine>,
     pub ready: bool,
-    /// The local Setup check passed (always for the host).
+    /// Local Setup check passed (always true for the host).
     pub can_ready: bool,
     pub setup: Option<NetworkSetup>,
     pub starting: bool,
     pub policy: Option<RoomPolicy>,
-    /// The host's start blocker, or the joiner's Setup check.
+    /// Host's start blocker, or joiner's Setup check.
     pub note: Option<String>,
     pub blocker: Option<String>,
     /// Settings or local Setup edits not applied yet (host).
@@ -119,7 +98,6 @@ pub(in crate::desktop) struct MpLobby {
     /// Settings edited since the last Apply (host).
     pub staged: bool,
     pub settings: Option<MpSettings>,
-    /// The hosted game's invite code.
     pub code: Option<String>,
     pub private: bool,
     pub lan: bool,
@@ -129,13 +107,11 @@ pub(in crate::desktop) struct MpLobby {
     pub password_needed: bool,
     pub waiting: Vec<String>,
     pub replay: bool,
-    /// The joiner's library, the teams it offered and those now in game.
     pub library: Vec<String>,
     pub offered: Vec<usize>,
     pub confirmed: Vec<usize>,
 }
 
-/// The text fields the menu edits in place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::desktop) enum MpField {
     LobbyChat,
@@ -169,7 +145,6 @@ impl DesktopShell {
         &self.multiplayer.message
     }
 
-    /// The name a game this player hosts is listed under by default.
     pub(in crate::desktop) fn mp_default_game_name(&self) -> String {
         room::default_game_name(&self.multiplayer.name)
     }
@@ -178,13 +153,10 @@ impl DesktopShell {
         !self.multiplayer.name.is_empty()
     }
 
-    /// A lobby-service or relay request (listing or resolving a game,
-    /// registering to host) is running.
     pub(in crate::desktop) fn mp_busy(&self) -> bool {
         self.multiplayer.discovery.is_some()
     }
 
-    /// Hosting a game or room is waiting for the relay server.
     pub(in crate::desktop) fn mp_registering(&self) -> bool {
         matches!(self.multiplayer.discovery, Some(Discovery::Registering(..)))
     }
@@ -210,7 +182,6 @@ impl DesktopShell {
         }
     }
 
-    /// The Local network tab is shown (else Internet).
     pub(in crate::desktop) fn mp_lan_tab(&self) -> bool {
         self.multiplayer.page == MenuPage::Lan
     }
@@ -584,23 +555,6 @@ impl DesktopShell {
         })
     }
 
-    /// The joiner's own team library, by name in pool order.
-    fn library_team_names(&self) -> Vec<String> {
-        let Some(teams) = self.shell.imported_teams() else {
-            return Vec::new();
-        };
-        let pool = teams.pool();
-        (0..pool.len())
-            .map(|index| {
-                pool.record(index)
-                    .ok()
-                    .and_then(|record| record.team_name().ok())
-                    .map(|name| name.iter().map(|byte| char::from(*byte)).collect())
-                    .unwrap_or_else(|| format!("Team {}", index + 1))
-            })
-            .collect()
-    }
-
     fn mp_input(&mut self, input: LobbyInput) {
         self.apply_lobby_input(input);
     }
@@ -693,7 +647,6 @@ impl DesktopShell {
         self.multiplayer.message = "Unapplied settings cancelled.".to_owned();
     }
 
-    /// Stage the host's edited settings until Apply.
     pub(in crate::desktop) fn mp_stage(&mut self, settings: MpSettings) {
         let Some(host) = self.hosting() else {
             return;
@@ -721,14 +674,12 @@ impl DesktopShell {
         self.multiplayer.staged = (staged != committed).then_some(staged);
     }
 
-    /// Offer the chosen library teams to the host.
     pub(in crate::desktop) fn mp_offer(&mut self, chosen: Vec<usize>) {
         if let Err(error) = self.offer_own_teams(chosen) {
             self.multiplayer.message = error;
         }
     }
 
-    /// Spectate: give up every team and watch from Having a Look.
     pub(in crate::desktop) fn mp_watch(&mut self) {
         if let Err(error) = self.watch_instead() {
             self.multiplayer.message = error;
@@ -739,7 +690,6 @@ impl DesktopShell {
         self.save_shared_replay();
     }
 
-    /// Answer the joined game's password prompt (the `GamePassword` field).
     pub(in crate::desktop) fn mp_send_password(&mut self) {
         let password = self.multiplayer.join_password.clone();
         if let Phase::Lobby(Lobby::Guest(guest)) = &mut self.multiplayer.phase
@@ -749,7 +699,6 @@ impl DesktopShell {
         }
     }
 
-    /// The landscape preview the joiner's Setup check built.
     pub(in crate::desktop) fn mp_guest_preview(&self) -> Option<([u8; 32], Arc<ui::ColorImage>)> {
         self.multiplayer.joiner_view.preview.clone()
     }
@@ -802,7 +751,6 @@ impl DesktopShell {
         }
     }
 
-    /// Validate, use and store the edited servers.
     pub(in crate::desktop) fn mp_save_servers(&mut self) {
         self.save_servers();
     }
@@ -816,7 +764,6 @@ impl DesktopShell {
         self.verify_shared_replay();
     }
 
-    /// The lobby service and relay in use.
     pub(in crate::desktop) fn mp_servers(&self) -> (String, String) {
         (
             self.multiplayer.servers.lobby.clone(),
@@ -825,7 +772,6 @@ impl DesktopShell {
     }
 }
 
-/// What Join a friend was given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::desktop) enum JoinEntry {
     Code(String),

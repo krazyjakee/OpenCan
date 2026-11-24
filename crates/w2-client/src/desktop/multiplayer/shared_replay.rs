@@ -10,24 +10,7 @@ use w2_assets::AssetSource;
 
 /// `<user data>/worms2/replays`, beside the existing user preferences.
 pub(super) fn replay_directory() -> Result<PathBuf, String> {
-    #[cfg(target_os = "linux")]
-    let base = crate::desktop::preferences::preview_preferences_directory(
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
-        std::env::var_os("HOME").map(PathBuf::from),
-    )?;
-    #[cfg(target_os = "windows")]
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| "No absolute user application-data directory is available".to_owned())?
-        .join("worms2");
-    #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| "No absolute user home directory is available".to_owned())?
-        .join("Library/Application Support/worms2");
-    Ok(base.join("replays"))
+    crate::desktop::preferences::native_user_data_directory().map(|base| base.join("replays"))
 }
 
 /// A file name from the session identity: only ASCII letters and digits.

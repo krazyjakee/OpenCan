@@ -4,11 +4,10 @@
 //! fixed-step owner. The competition child accepts explicit terminal words;
 //! the separate native library owns their decided-series storage transaction.
 
-use crate::shell::Shell;
+use w2_app::TeamId;
 use w2_app::round_series::{
     RoundOutcome, RoundSeedPolicy, RoundSeries, TeamRoundHealth, WormRoundDamage,
 };
-use w2_app::{AppError, MatchResult, SessionId, TeamId};
 
 pub(crate) mod competition;
 mod report;
@@ -19,16 +18,6 @@ pub use competition::WormCompetitionHealth;
 pub const SERIES_SCORING_NOTICE: &str =
     "Round history is retained. Series scoring is unavailable for this profile.";
 pub const MAX_RESULT_NAME_CHARS: usize = 128;
-
-pub fn accept_terminal_observed(
-    shell: &mut Shell,
-    session: SessionId,
-    result: MatchResult,
-    outcome: RoundOutcome,
-    observation: w2_app::round_series::TerminalRoundObservation<'_>,
-) -> Result<(), AppError> {
-    shell.finish_round_observed(session, result, outcome, observation)
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoundHistoryLine {

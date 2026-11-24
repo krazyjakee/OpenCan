@@ -86,7 +86,7 @@ impl MenuStore {
 
     /// Missing storage is `None`; a malformed record is refused intact.
     pub fn load(&self) -> Result<Option<MenuPrefs>, String> {
-        self.file.load()?.map(|bytes| decode(&bytes)).transpose()
+        self.file.load_with(decode)
     }
 
     pub fn save(&self, prefs: MenuPrefs) -> Result<(), String> {

@@ -99,9 +99,6 @@ impl ChatBox {
     pub fn revision(&self) -> u64 {
         self.revision
     }
-    pub fn excluded(&self) -> &[PeerId] {
-        &self.exclude
-    }
     fn name(&self, peer: PeerId) -> String {
         self.names
             .iter()

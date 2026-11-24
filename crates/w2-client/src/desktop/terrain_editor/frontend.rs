@@ -49,9 +49,7 @@ fn terrain_cancel(panel: &crate::desktop::frontend_ui::MenuPanel, dialog: u16) -
         .map_or(Some(2), |template| template.cancel_button())
 }
 
-fn rect(origin: ui::Pos2, x: f32, y: f32, w: f32, h: f32) -> ui::Rect {
-    ui::Rect::from_min_size(origin + ui::vec2(x, y), ui::vec2(w, h))
-}
+use controls::rect;
 
 impl DesktopShell {
     pub(in crate::desktop) fn original_terrain_escape(&mut self, ctx: &ui::Context) -> bool {
@@ -105,317 +103,284 @@ impl DesktopShell {
             self.terrain_panel.frontend.pending_from_more = false;
         }
         let was_busy = self.worker.busy();
-        ui::CentralPanel::default()
-            .frame(ui::Frame::NONE.fill(ui::Color32::BLACK))
-            .show(ui, |ui| {
-                let viewport = ui.available_size();
-                let drawing =
-                    self.terrain_panel.frontend.drawing && !self.terrain_panel.frontend.browser;
-                let page_id = if self.terrain_panel.frontend.browser {
-                    288
-                } else if drawing {
-                    145
-                } else {
-                    143
-                };
-                let page = Layout::new(&self.menu_panel, page_id, ui::Pos2::ZERO);
-                let source_size = match page_id {
-                    288 => [423, 202],
-                    145 => [405, 237],
-                    _ => [405, 215],
-                };
-                let page_size = page.size(source_size);
-                let pinned_size = crate::desktop::frontend_ui::dialog_geometry::rect(
-                    ui::Pos2::ZERO,
-                    [0, 0, source_size[0], source_size[1]],
-                )
-                .size();
-                let baseline = ui::vec2(636.0, if drawing { 550.0 } else { 431.0 })
-                    + (page_size - pinned_size).max(ui::Vec2::ZERO);
-                ui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let (space, _) =
-                            ui.allocate_exact_size(viewport.max(baseline), ui::Sense::hover());
-                        let origin = ui::pos2(
-                            (space.center().x - baseline.x / 2.0).floor(),
-                            (space.center().y - baseline.y / 2.0).floor(),
+        let drawing = self.terrain_panel.frontend.drawing && !self.terrain_panel.frontend.browser;
+        let page_id = if self.terrain_panel.frontend.browser {
+            288
+        } else if drawing {
+            145
+        } else {
+            143
+        };
+        let page = Layout::new(&self.menu_panel, page_id, ui::Pos2::ZERO);
+        let source_size = match page_id {
+            288 => [423, 202],
+            145 => [405, 237],
+            _ => [405, 215],
+        };
+        let page_size = page.size(source_size);
+        let pinned_size = crate::desktop::frontend_ui::dialog_geometry::rect(
+            ui::Pos2::ZERO,
+            [0, 0, source_size[0], source_size[1]],
+        )
+        .size();
+        let baseline = ui::vec2(636.0, if drawing { 550.0 } else { 431.0 })
+            + (page_size - pinned_size).max(ui::Vec2::ZERO);
+        self.show_original_canvas(ui, baseline, 0.0, |this, ui, origin| {
+            controls::at(
+                ui,
+                ui::Rect::from_min_size(origin, baseline),
+                "original-terrain",
+                |ui| {
+                    if this.terrain_panel.frontend.more
+                        || this.terrain_panel.frontend.code_dialog.is_some()
+                        || this.terrain_panel.library.name_dialog.is_some()
+                        || this.terrain_panel.library.confirmation.is_some()
+                    {
+                        ui.disable();
+                    }
+                    if let Some(texture) = this.menu_panel.original_texture(227) {
+                        ui.painter().image(
+                            texture.id(),
+                            rect(origin, 0.0, -23.0, 638.0, 454.0),
+                            ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
+                            ui::Color32::WHITE,
                         );
-                        self.menu_panel.paint_background(ui.painter(), 227, origin);
-                        controls::at(
-                            ui,
-                            ui::Rect::from_min_size(origin, baseline),
-                            "original-terrain",
-                            |ui| {
-                                if self.terrain_panel.frontend.more
-                                    || self.terrain_panel.frontend.code_dialog.is_some()
-                                    || self.terrain_panel.library.name_dialog.is_some()
-                                    || self.terrain_panel.library.confirmation.is_some()
-                                {
-                                    ui.disable();
-                                }
-                                if let Some(texture) = self.menu_panel.original_texture(227) {
-                                    ui.painter().image(
-                                        texture.id(),
-                                        rect(origin, 0.0, -23.0, 638.0, 454.0),
-                                        ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
-                                        ui::Color32::WHITE,
-                                    );
-                                }
-                                let page_id = if self.terrain_panel.frontend.browser {
-                                    288
-                                } else if self.terrain_panel.frontend.drawing {
-                                    145
-                                } else {
-                                    143
-                                };
-                                let layout = Layout::new(
-                                    &self.menu_panel,
-                                    page_id,
-                                    origin + ui::vec2(3.0, 25.0),
-                                );
-                                layout.apply_font(ui);
-                                let back_area = match page_id {
-                                    143 => layout.control(2, [110, 66, 85, 14]),
-                                    145 => layout.control(2, [321, 87, 76, 14]),
-                                    _ => rect(origin, 8.0, 5.0, 66.0, 22.0),
-                                };
-                                let back = controls::button(
+                    }
+                    let page_id = if this.terrain_panel.frontend.browser {
+                        288
+                    } else if this.terrain_panel.frontend.drawing {
+                        145
+                    } else {
+                        143
+                    };
+                    let layout =
+                        Layout::new(&this.menu_panel, page_id, origin + ui::vec2(3.0, 25.0));
+                    layout.apply_font(ui);
+                    let back_area = match page_id {
+                        143 => layout.control(2, [110, 66, 85, 14]),
+                        145 => layout.control(2, [321, 87, 76, 14]),
+                        _ => rect(origin, 8.0, 5.0, 66.0, 22.0),
+                    };
+                    let back = controls::button(
+                        ui,
+                        back_area,
+                        "terrain-back",
+                        &terrain_caption(
+                            &this.menu_panel,
+                            if this.terrain_panel.frontend.drawing {
+                                744
+                            } else {
+                                732
+                            },
+                            "Back",
+                        ),
+                        true,
+                        false,
+                    );
+                    if page_id != 288 {
+                        layout.track(layout.cancel_button().unwrap_or(2), &back);
+                    }
+                    // The preview and drawing prefilters use
+                    // different explicit help tables for control 2.
+                    controls::resource_hint(
+                        ui,
+                        &back,
+                        match page_id {
+                            143 => this.menu_panel.original_string(617),
+                            145 => this.menu_panel.original_string(628),
+                            _ => None,
+                        },
+                    );
+                    if back.clicked() {
+                        this.request_back();
+                    }
+                    controls::at(
+                        ui,
+                        rect(origin, 82.0, 5.0, 284.0, 22.0),
+                        "terrain-mode-tabs",
+                        |ui| {
+                            let rows = [
+                                controls::selection_button(
                                     ui,
-                                    back_area,
-                                    "terrain-back",
-                                    &terrain_caption(
-                                        &self.menu_panel,
-                                        if self.terrain_panel.frontend.drawing {
-                                            744
-                                        } else {
-                                            732
-                                        },
-                                        "Back",
-                                    ),
+                                    rect(origin, 82.0, 5.0, 99.0, 22.0),
+                                    "terrain-select-level",
+                                    "Select landscape",
                                     true,
-                                    false,
-                                );
-                                if page_id != 288 {
-                                    layout.track(layout.cancel_button().unwrap_or(2), &back);
-                                }
-                                // The preview and drawing prefilters use
-                                //different explicit help tables for control2.
+                                    this.terrain_panel.frontend.browser,
+                                ),
+                                controls::selection_button(
+                                    ui,
+                                    rect(origin, 187.0, 5.0, 82.0, 22.0),
+                                    "terrain-preview-tab",
+                                    &terrain_caption(&this.menu_panel, 701, "Preview"),
+                                    true,
+                                    !this.terrain_panel.frontend.drawing
+                                        && !this.terrain_panel.frontend.browser,
+                                ),
+                                controls::selection_button(
+                                    ui,
+                                    rect(origin, 275.0, 5.0, 91.0, 22.0),
+                                    "terrain-drawing-tab",
+                                    &terrain_caption(&this.menu_panel, 700, "Edit drawing"),
+                                    true,
+                                    this.terrain_panel.frontend.drawing
+                                        && !this.terrain_panel.frontend.browser,
+                                ),
+                            ];
+                            // 422f39 binds 353 to Select Level, 286 to the
+                            // landscape page and 352 to Edit Landscape.
+                            for (response, hint) in rows.iter().zip([353, 286, 352]) {
                                 controls::resource_hint(
                                     ui,
-                                    &back,
-                                    match page_id {
-                                        143 => self.menu_panel.original_string(617),
-                                        145 => self.menu_panel.original_string(628),
-                                        _ => None,
-                                    },
+                                    response,
+                                    this.menu_panel.original_string(hint),
                                 );
-                                if back.clicked() {
-                                    self.request_back();
-                                }
-                                controls::at(
-                                    ui,
-                                    rect(origin, 82.0, 5.0, 284.0, 22.0),
-                                    "terrain-mode-tabs",
-                                    |ui| {
-                                        let rows = [
-                                            controls::selection_button(
-                                                ui,
-                                                rect(origin, 82.0, 5.0, 99.0, 22.0),
-                                                "terrain-select-level",
-                                                "Select landscape",
-                                                true,
-                                                self.terrain_panel.frontend.browser,
-                                            ),
-                                            controls::selection_button(
-                                                ui,
-                                                rect(origin, 187.0, 5.0, 82.0, 22.0),
-                                                "terrain-preview-tab",
-                                                &terrain_caption(&self.menu_panel, 701, "Preview"),
-                                                true,
-                                                !self.terrain_panel.frontend.drawing
-                                                    && !self.terrain_panel.frontend.browser,
-                                            ),
-                                            controls::selection_button(
-                                                ui,
-                                                rect(origin, 275.0, 5.0, 91.0, 22.0),
-                                                "terrain-drawing-tab",
-                                                &terrain_caption(
-                                                    &self.menu_panel,
-                                                    700,
-                                                    "Edit drawing",
-                                                ),
-                                                true,
-                                                self.terrain_panel.frontend.drawing
-                                                    && !self.terrain_panel.frontend.browser,
-                                            ),
-                                        ];
-                                        //422f39 binds353 to Select Level,286 to the
-                                        //landscape page and352 to Edit Landscape.
-                                        for (response, hint) in rows.iter().zip([353, 286, 352]) {
-                                            controls::resource_hint(
-                                                ui,
-                                                response,
-                                                self.menu_panel.original_string(hint),
-                                            );
-                                        }
-                                        let clicked = rows.iter().position(ui::Response::clicked);
-                                        let chosen =
-                                            controls::tab_navigation(ui, &rows).or(clicked);
-                                        if let Some(index) = chosen {
-                                            if index == 0
-                                                && (!self.terrain_panel.frontend.browser
-                                                    || clicked == Some(0))
-                                            {
-                                                self.terrain_panel.frontend.browser_requested =
-                                                    false;
-                                            }
-                                            self.terrain_panel.frontend.browser = index == 0;
-                                            if index != 0 {
-                                                self.terrain_panel.frontend.drawing = index == 2;
-                                            }
-                                        }
-                                        let selected = if self.terrain_panel.frontend.browser {
-                                            0
-                                        } else if self.terrain_panel.frontend.drawing {
-                                            2
-                                        } else {
-                                            1
-                                        };
-                                        controls::tab_semantics(
-                                            ui,
-                                            "Landscape pages",
-                                            &rows,
-                                            selected,
-                                        );
-                                    },
-                                );
-                                let import_caption = self
-                                    .terrain_panel
-                                    .frontend
-                                    .drawing
-                                    .then(|| self.menu_panel.original_string(447))
-                                    .flatten();
-                                let tools = controls::button(
-                                    ui,
-                                    if page_id == 145 {
-                                        layout.control(1058, [86, 71, 58, 14])
-                                    } else {
-                                        rect(origin, 372.0, 5.0, 119.0, 22.0)
-                                    },
-                                    "terrain-files",
-                                    import_caption.unwrap_or("Files and tools"),
-                                    true,
-                                    self.terrain_panel.frontend.restore_more,
-                                );
-                                if page_id == 145 {
-                                    layout.track(1058, &tools);
-                                }
-                                tools.widget_info(|| {
-                                    ui::WidgetInfo::labeled(
-                                        ui::WidgetType::Button,
-                                        tools.enabled(),
-                                        import_caption.unwrap_or("Terrain files and tools"),
-                                    )
-                                });
-                                if tools.clicked() {
-                                    self.terrain_panel.frontend.more = true;
-                                }
-                                self.terrain_panel.frontend.restore_more = false;
-                                let apply =
-                                    if self.shell.view() == View::Editor(EditorKind::Terrain) {
-                                        "Use landscape"
-                                    } else {
-                                        "Keep landscape"
-                                    };
-                                let apply_button = controls::button(
-                                    ui,
-                                    if page_id == 145 {
-                                        layout.control(1053, [240, 87, 76, 14])
-                                    } else {
-                                        rect(origin, 497.0, 5.0, 130.0, 22.0)
-                                    },
-                                    "terrain-apply",
-                                    apply,
-                                    !self.worker.busy()
-                                        && self.terrain_panel.editor.document().is_some(),
-                                    false,
-                                );
-                                if page_id == 145 {
-                                    layout.track(1053, &apply_button);
-                                }
-                                if apply_button.clicked() {
-                                    self.terrain_action(
-                                        if self.shell.view() == View::Editor(EditorKind::Terrain) {
-                                            AfterGeneration::Apply
-                                        } else {
-                                            AfterGeneration::KeepLibrary
-                                        },
-                                        ui.ctx(),
-                                    );
-                                }
-                                controls::bevel(
-                                    ui.painter(),
-                                    rect(origin, 8.0, 37.0, 620.0, 326.0),
-                                    false,
-                                    Some(controls::GRAY),
-                                );
-                                // Page changes take effect with their own template next frame.
-                                if page_id == 288 {
-                                    self.original_terrain_browser(ui, origin);
-                                } else if page_id == 145 {
-                                    self.original_terrain_drawing(ui, origin, &layout);
-                                } else {
-                                    self.original_terrain_preview(ui, &layout);
-                                }
-                                if page_id != 288 {
-                                    layout.finish(ui);
-                                }
-                                if self.worker.busy()
-                                    && self.terrain_panel.pending.is_some()
-                                    && !self.terrain_write_pending()
-                                    && controls::button(
-                                        ui,
-                                        rect(
-                                            origin,
-                                            15.0,
-                                            if page_id == 145 { 410.0 } else { 366.0 },
-                                            163.0,
-                                            22.0,
-                                        ),
-                                        "terrain-cancel-job",
-                                        "Cancel terrain operation",
-                                        true,
-                                        false,
-                                    )
-                                    .clicked()
+                            }
+                            let clicked = rows.iter().position(ui::Response::clicked);
+                            let chosen = controls::tab_navigation(ui, &rows).or(clicked);
+                            if let Some(index) = chosen {
+                                if index == 0
+                                    && (!this.terrain_panel.frontend.browser || clicked == Some(0))
                                 {
-                                    self.worker.cancel();
-                                    self.terrain_panel.pending = None;
-                                    self.terrain_panel.editor.cancel_job();
-                                    self.terrain_panel.opening_controller = false;
-                                    self.terrain_panel.message =
-                                        "Terrain operation cancelled. Previous terrain retained."
-                                            .to_owned();
+                                    this.terrain_panel.frontend.browser_requested = false;
                                 }
-                                controls::at(
-                                    ui,
-                                    rect(
-                                        origin,
-                                        119.0,
-                                        if page_id == 145 { 513.0 } else { 389.0 },
-                                        490.0,
-                                        33.0,
-                                    ),
-                                    "terrain-original-status",
-                                    |ui| {
-                                        controls::hint_status(ui, &self.terrain_panel.message);
-                                    },
-                                );
-                            },
-                        );
+                                this.terrain_panel.frontend.browser = index == 0;
+                                if index != 0 {
+                                    this.terrain_panel.frontend.drawing = index == 2;
+                                }
+                            }
+                            let selected = if this.terrain_panel.frontend.browser {
+                                0
+                            } else if this.terrain_panel.frontend.drawing {
+                                2
+                            } else {
+                                1
+                            };
+                            controls::tab_semantics(ui, "Landscape pages", &rows, selected);
+                        },
+                    );
+                    let import_caption = this
+                        .terrain_panel
+                        .frontend
+                        .drawing
+                        .then(|| this.menu_panel.original_string(447))
+                        .flatten();
+                    let tools = controls::button(
+                        ui,
+                        if page_id == 145 {
+                            layout.control(1058, [86, 71, 58, 14])
+                        } else {
+                            rect(origin, 372.0, 5.0, 119.0, 22.0)
+                        },
+                        "terrain-files",
+                        import_caption.unwrap_or("Files and tools"),
+                        true,
+                        this.terrain_panel.frontend.restore_more,
+                    );
+                    if page_id == 145 {
+                        layout.track(1058, &tools);
+                    }
+                    tools.widget_info(|| {
+                        ui::WidgetInfo::labeled(
+                            ui::WidgetType::Button,
+                            tools.enabled(),
+                            import_caption.unwrap_or("Terrain files and tools"),
+                        )
                     });
-            });
+                    if tools.clicked() {
+                        this.terrain_panel.frontend.more = true;
+                    }
+                    this.terrain_panel.frontend.restore_more = false;
+                    let apply = if this.shell.view() == View::Editor(EditorKind::Terrain) {
+                        "Use landscape"
+                    } else {
+                        "Keep landscape"
+                    };
+                    let apply_button = controls::button(
+                        ui,
+                        if page_id == 145 {
+                            layout.control(1053, [240, 87, 76, 14])
+                        } else {
+                            rect(origin, 497.0, 5.0, 130.0, 22.0)
+                        },
+                        "terrain-apply",
+                        apply,
+                        !this.worker.busy() && this.terrain_panel.editor.document().is_some(),
+                        false,
+                    );
+                    if page_id == 145 {
+                        layout.track(1053, &apply_button);
+                    }
+                    if apply_button.clicked() {
+                        this.terrain_action(
+                            if this.shell.view() == View::Editor(EditorKind::Terrain) {
+                                AfterGeneration::Apply
+                            } else {
+                                AfterGeneration::KeepLibrary
+                            },
+                            ui.ctx(),
+                        );
+                    }
+                    controls::bevel(
+                        ui.painter(),
+                        rect(origin, 8.0, 37.0, 620.0, 326.0),
+                        false,
+                        Some(controls::GRAY),
+                    );
+                    // Page changes take effect with their own template next frame.
+                    if page_id == 288 {
+                        this.original_terrain_browser(ui, origin);
+                    } else if page_id == 145 {
+                        this.original_terrain_drawing(ui, origin, &layout);
+                    } else {
+                        this.original_terrain_preview(ui, &layout);
+                    }
+                    if page_id != 288 {
+                        layout.finish(ui);
+                    }
+                    if this.worker.busy()
+                        && this.terrain_panel.pending.is_some()
+                        && !this.terrain_write_pending()
+                        && controls::button(
+                            ui,
+                            rect(
+                                origin,
+                                15.0,
+                                if page_id == 145 { 410.0 } else { 366.0 },
+                                163.0,
+                                22.0,
+                            ),
+                            "terrain-cancel-job",
+                            "Cancel terrain operation",
+                            true,
+                            false,
+                        )
+                        .clicked()
+                    {
+                        this.worker.cancel();
+                        this.terrain_panel.pending = None;
+                        this.terrain_panel.editor.cancel_job();
+                        this.terrain_panel.opening_controller = false;
+                        this.terrain_panel.message =
+                            "Terrain operation cancelled. Previous terrain retained.".to_owned();
+                    }
+                    controls::at(
+                        ui,
+                        rect(
+                            origin,
+                            119.0,
+                            if page_id == 145 { 513.0 } else { 389.0 },
+                            490.0,
+                            33.0,
+                        ),
+                        "terrain-original-status",
+                        |ui| {
+                            controls::hint_status(ui, &this.terrain_panel.message);
+                        },
+                    );
+                },
+            );
+        });
         if !was_busy && self.worker.busy() {
             self.terrain_panel.pending_focus = ui.ctx().memory(|memory| memory.focused());
             self.terrain_panel.frontend.pending_from_more = false;

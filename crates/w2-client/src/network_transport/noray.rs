@@ -346,10 +346,6 @@ impl NorayHost {
     pub fn start(config: NorayConfig, limits: Limits) -> Result<Self, TransportError> {
         NorayRegistration::register(config)?.host(limits)
     }
-    #[cfg(test)]
-    pub fn oid(&self) -> &str {
-        &self.oid
-    }
     /// The address to advertise in a lobby listing.
     pub fn join_address(&self) -> String {
         let server = match self.client.config.server.contains(':') {

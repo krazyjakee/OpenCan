@@ -11,7 +11,9 @@
 //! host's ordering, and no account credential exists. The reconnect token only
 //! binds an interrupted joiner to its old identity; an on-path observer could
 //! read it. See docs/NETWORK_TRANSPORT.md.
-use super::{Channel, DisconnectReason, HOST_PEER, PeerEvent, SessionTransport, TransportError};
+use super::{
+    Channel, DisconnectReason, HOST_PEER, PeerEvent, SessionTransport, TransportError, check_size,
+};
 use rusty_enet as enet;
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -382,17 +384,6 @@ impl EnetTransport {
             .map_err(|e| failed("cannot open a UDP socket", e))?;
         Self::connect_on(socket, host, None, limits)
     }
-    /// Reclaim an interrupted identity while the original host remains active.
-    #[cfg(test)]
-    pub fn reconnect(
-        host: SocketAddr,
-        ticket: ReconnectTicket,
-        limits: Limits,
-    ) -> Result<Self, TransportError> {
-        let socket = UdpSocket::bind(unspecified(host))
-            .map_err(|e| failed("cannot open a UDP socket", e))?;
-        Self::connect_on(socket, host, Some(ticket), limits)
-    }
     /// Join from an already bound socket, such as one registered with Noray.
     pub fn connect_on(
         socket: UdpSocket,
@@ -440,18 +431,6 @@ impl EnetTransport {
     pub(super) fn requeue(&mut self, events: Vec<PeerEvent>) {
         for event in events.into_iter().rev() {
             self.events.push_front(event);
-        }
-    }
-    /// Admitted joiner's private ticket for a later reconnection.
-    #[cfg(test)]
-    pub fn ticket(&self) -> Option<ReconnectTicket> {
-        match &self.role {
-            Role::Joiner {
-                ticket,
-                admitted: true,
-                ..
-            } => ticket.clone(),
-            _ => None,
         }
     }
     /// Send a few raw datagrams to open this socket's NAT mapping toward a
@@ -846,12 +825,6 @@ fn unspecified(host: SocketAddr) -> SocketAddr {
         SocketAddr::V4(_) => SocketAddr::from(([0, 0, 0, 0], 0)),
         SocketAddr::V6(_) => SocketAddr::from(([0u16; 8], 0)),
     }
-}
-fn check_size(bytes: &[u8]) -> Result<(), TransportError> {
-    if bytes.len() > MAX_FRAME_BYTES {
-        return Err(TransportError::MessageTooLarge { bytes: bytes.len() });
-    }
-    Ok(())
 }
 
 impl SessionTransport for EnetTransport {

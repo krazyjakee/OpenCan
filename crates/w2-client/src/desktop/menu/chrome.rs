@@ -284,7 +284,6 @@ impl DesktopShell {
             );
             x += width + 1.2 * rem;
         }
-        // Breadcrumbs.
         let stack = self.menu.stack.clone();
         let crumbs: Vec<&str> = stack
             .iter()
@@ -319,7 +318,6 @@ impl DesktopShell {
                 x += 1.4 * rem;
             }
         }
-        // Profile chip: nation flag and player name.
         let (name, nation) = self.multiplayer.identity();
         let name = if name.is_empty() {
             "Player".to_owned()

@@ -16,24 +16,17 @@ const RECORD: TextRecord = TextRecord {
     noun: "record",
 };
 
-#[derive(Debug, Clone)]
-pub(super) struct DataRootStore {
-    file: TextFile,
+pub(super) fn open(directory: PathBuf) -> Result<TextFile, String> {
+    TextFile::new(directory, &RECORD)
 }
 
-impl DataRootStore {
-    pub(super) fn new(directory: PathBuf) -> Result<Self, String> {
-        TextFile::new(directory, &RECORD).map(|file| Self { file })
-    }
+/// Missing storage is `None`; a malformed record is refused intact.
+pub(super) fn load(file: &TextFile) -> Result<Option<PathBuf>, String> {
+    file.load_with(decode)
+}
 
-    /// Missing storage is `None`; a malformed record is refused intact.
-    pub(super) fn load(&self) -> Result<Option<PathBuf>, String> {
-        self.file.load()?.map(|bytes| decode(&bytes)).transpose()
-    }
-
-    pub(super) fn save(&self, root: &Path) -> Result<(), String> {
-        self.file.save(&encode(root)?)
-    }
+pub(super) fn save(file: &TextFile, root: &Path) -> Result<(), String> {
+    file.save(&encode(root)?)
 }
 
 fn encode(root: &Path) -> Result<Vec<u8>, String> {
@@ -95,11 +88,11 @@ mod tests {
             std::thread::current().id()
         ));
         let _ = std::fs::remove_dir_all(&directory);
-        let store = DataRootStore::new(directory.clone()).unwrap();
-        assert_eq!(store.load().unwrap(), None);
+        let store = open(directory.clone()).unwrap();
+        assert_eq!(load(&store).unwrap(), None);
         let root = std::env::temp_dir().join("Worms 2");
-        store.save(&root).unwrap();
-        assert_eq!(store.load().unwrap(), Some(root));
+        save(&store, &root).unwrap();
+        assert_eq!(load(&store).unwrap(), Some(root));
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

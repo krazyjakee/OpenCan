@@ -7,7 +7,7 @@ pub(super) enum ControllerInput {
     CancelCapture,
 }
 
-pub(super) fn window_available(input: &ui::RawInput) -> bool {
+pub(in crate::desktop) fn window_available(input: &ui::RawInput) -> bool {
     input.focused
         && !input
             .events

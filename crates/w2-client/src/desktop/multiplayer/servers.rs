@@ -91,7 +91,7 @@ impl ServersStore {
 
     /// Missing storage is `None`; a malformed record is refused intact.
     pub(in crate::desktop) fn load(&self) -> Result<Option<Servers>, String> {
-        self.file.load()?.map(|bytes| decode(&bytes)).transpose()
+        self.file.load_with(decode)
     }
 
     pub(in crate::desktop) fn save(&self, servers: &Servers) -> Result<(), String> {

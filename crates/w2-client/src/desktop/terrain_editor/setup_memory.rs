@@ -58,48 +58,16 @@ impl DesktopShell {
             }
         }
         settings.use_drawing = false;
-        settings.border_scalar = u32::from(settings.kind == TerrainKind::Cavern);
-        settings.validate()?;
-        let text = settings.canonical_code();
-        let code = TerrainCodeProvenance::parse_canonical(&text)?;
-        let math = crate::terrain_generation::accepted_math_profile()?;
         let previous = self.applied_terrain().cloned();
-        self.terrain_panel.editor.reopen(previous.clone());
-        let ticket = self
-            .terrain_panel
-            .editor
-            .begin_resolved_code_generation(code)?;
-        let request = GenerationJobRequest {
-            owner_revision: ticket.serial,
-            generation: settings.request(Mode::Generate, math),
-            selection: ThemeSelection {
-                theme_path: settings.theme.clone(),
-                water_path: settings.water.clone(),
-            },
-            drawing: None,
-        };
-        if let Err(error) = self.worker.generate_terrain(Arc::clone(&source), request) {
-            self.terrain_panel.editor.reopen(previous);
-            return Err(error);
-        }
-        self.terrain_panel.settings = settings.clone();
-        self.terrain_panel.code = text;
-        self.terrain_panel.code_profile = TerrainCodeProfile::Canonical;
-        self.terrain_panel.decoration = settings.decoration_seed.to_string();
-        self.terrain_panel.setup_regeneration = true;
-        self.terrain_panel.setup_browser = None;
-        self.terrain_panel.setup_preview = None;
-        self.terrain_panel.pending = Some(Operation::Generate {
+        self.submit_setup_terrain_generation(regeneration::SetupGenerationSubmission {
             source,
-            root: self.selected_root.clone(),
-            ticket,
+            previous,
             settings,
-            after: AfterGeneration::RegenerateSetup,
             frontend_random: None,
             preference,
-        });
-        self.worker.bind_owner(self.job_owner_stamp());
-        self.data_message = "Preparing your last landscape…".to_owned();
-        Ok(())
+            update_panel_fields: true,
+            clear_setup_browser: true,
+            message: "Preparing your last landscape…",
+        })
     }
 }

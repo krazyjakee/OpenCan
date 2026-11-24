@@ -54,7 +54,7 @@ impl DialogFontProfile {
     }
 }
 
-fn bounded_diagnostic(mut text: String) -> String {
+pub(in crate::desktop) fn bounded_diagnostic(mut text: String) -> String {
     if text.len() > MAX_DIAGNOSTIC_BYTES {
         let mut end = MAX_DIAGNOSTIC_BYTES - 3;
         while !text.is_char_boundary(end) {

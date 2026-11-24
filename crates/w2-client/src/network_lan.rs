@@ -93,8 +93,8 @@ impl LanListing {
 }
 
 /// Fresh random bytes from the standard library's randomly keyed hasher;
-/// they only tell games and queries apart.
-fn random_bytes<const N: usize>() -> [u8; N] {
+/// they only tell games, queries, and per-connection salts apart.
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     use std::hash::{BuildHasher, Hasher};
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

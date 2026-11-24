@@ -102,7 +102,7 @@ impl DesktopShell {
         let source = self.modern_terrain_idle()?;
         let previous = self.modern_retained_terrain().cloned();
         let mut random = self.terrain_panel.frontend_random;
-        let (mut settings, preference, reshaped) = match (&previous, &change) {
+        let (settings, preference, reshaped) = match (&previous, &change) {
             (Some(document), SetupTerrainChange::Theme(theme)) => {
                 let mut settings = document.settings().clone();
                 settings.theme = theme.clone();
@@ -158,59 +158,15 @@ impl DesktopShell {
                 )
             }
         };
-        settings.border_scalar = u32::from(settings.kind == TerrainKind::Cavern);
-        settings.validate()?;
-        let text = settings.canonical_code();
-        let code = TerrainCodeProvenance::parse_canonical(&text)?;
-        let math = crate::terrain_generation::accepted_math_profile()?;
-        let drawing = match (&previous, settings.use_drawing) {
-            (Some(document), true) => Some(Arc::new(document.drawing_image())),
-            _ => None,
-        };
-        self.terrain_panel.editor.reopen(previous.clone());
-        let ticket = self
-            .terrain_panel
-            .editor
-            .begin_resolved_code_generation(code)?;
-        let request = GenerationJobRequest {
-            owner_revision: ticket.serial,
-            generation: settings.request(
-                if drawing.is_some() {
-                    Mode::Grafitti
-                } else {
-                    Mode::Generate
-                },
-                math,
-            ),
-            selection: ThemeSelection {
-                theme_path: settings.theme.clone(),
-                water_path: settings.water.clone(),
-            },
-            drawing,
-        };
-        if let Err(error) = self.worker.generate_terrain(Arc::clone(&source), request) {
-            self.terrain_panel.editor.reopen(previous);
-            return Err(error);
-        }
-        self.terrain_panel.settings = settings.clone();
-        self.terrain_panel.code = text;
-        self.terrain_panel.code_profile = TerrainCodeProfile::Canonical;
-        self.terrain_panel.decoration = settings.decoration_seed.to_string();
-        self.terrain_panel.setup_regeneration = true;
-        self.terrain_panel.setup_browser = None;
-        self.terrain_panel.setup_preview = None;
-        self.terrain_panel.pending = Some(Operation::Generate {
+        self.submit_setup_terrain_generation(regeneration::SetupGenerationSubmission {
             source,
-            root: self.selected_root.clone(),
-            ticket,
+            previous,
             settings,
-            after: AfterGeneration::RegenerateSetup,
             frontend_random: reshaped.then_some(random),
             preference,
-        });
-        self.worker.bind_owner(self.job_owner_stamp());
-        self.data_message =
-            "Preparing terrain… Previous landscape retained until it is ready.".to_owned();
-        Ok(())
+            update_panel_fields: true,
+            clear_setup_browser: true,
+            message: "Preparing terrain… Previous landscape retained until it is ready.",
+        })
     }
 }

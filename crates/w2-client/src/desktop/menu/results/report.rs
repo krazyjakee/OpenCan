@@ -4,7 +4,7 @@
 //! changes match or series data.
 
 use super::*;
-use crate::desktop::menu::workshop::controls::{self, Scroll};
+use crate::desktop::menu::workshop::controls::Scroll;
 use crate::round_series::stockpiling::{self, RoundSupplies};
 use w2_app::TeamId;
 use w2_app::round_series::results::{RoundReport, Statistics, StatisticsRanking, format_time};
@@ -617,7 +617,7 @@ impl DesktopShell {
         let row_height = 2.3 * rem;
         let group_height = 2.0 * rem;
         let mut reveal = None;
-        let content = controls::clipped(kit, view, |kit| {
+        let content = kit.clipped(view, |kit| {
             let painter = kit.painter();
             let mut y = view.top() - offset;
             for (index, line) in table.lines.iter().enumerate() {

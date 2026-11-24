@@ -74,14 +74,6 @@ impl Viewport {
         })
     }
 
-    pub fn width_points(self) -> f64 {
-        self.width_points
-    }
-
-    pub fn height_points(self) -> f64 {
-        self.height_points
-    }
-
     pub fn pixels_per_point(self) -> f64 {
         self.pixels_per_point
     }
@@ -201,36 +193,6 @@ impl ViewerCamera {
         if self.world_bounds.is_some() {
             self.clamp_pan();
         }
-    }
-
-    /// Requested magnification relative to fit. Classic rounding can reduce actual scale.
-    #[cfg(test)]
-    pub fn zoom(&self) -> f64 {
-        if self.pixel_scale.is_some() {
-            (self.physical_scale() / self.fit_physical_scale()).min(f64::MAX)
-        } else {
-            self.zoom
-        }
-    }
-
-    /// Zoom about the viewport center. Invalid factors leave the camera unchanged.
-    #[cfg(test)]
-    pub fn zoom_by(&mut self, factor: f64) {
-        if !factor.is_finite() || factor <= 0.0 {
-            return;
-        }
-        if self.pixel_scale.is_some() {
-            self.set_pixel_scale(
-                (self.physical_scale() * factor).clamp(MIN_PIXEL_SCALE, self.max_physical_scale()),
-            );
-            return;
-        }
-        let old_scale = self.scale_points_per_pixel();
-        self.zoom = (self.zoom * factor).clamp(1.0, MAX_ZOOM);
-        let ratio = self.scale_points_per_pixel() / old_scale;
-        self.pan.x *= ratio;
-        self.pan.y *= ratio;
-        self.clamp_pan();
     }
 
     /// Move the image by a logical-point delta while retaining coverage of the viewport.
@@ -527,19 +489,19 @@ pub mod presentation {
             if fit.clicked() {
                 camera.fit();
             }
-            scroll_focus(&fit);
+            scroll_focused(&fit);
             let pixel = ui.button("1× pixels");
             if pixel.clicked() {
                 camera.set_pixel_scale(1.0);
             }
-            scroll_focus(&pixel);
+            scroll_focused(&pixel);
             let mut mode = camera.mode();
             for (value, label) in [ScalingMode::Classic, ScalingMode::Adaptive]
                 .into_iter()
                 .zip(mode_labels)
             {
                 let response = ui.selectable_value(&mut mode, value, label);
-                scroll_focus(&response);
+                scroll_focused(&response);
             }
             camera.set_mode(mode);
         });
@@ -552,7 +514,7 @@ pub mod presentation {
                 .logarithmic(true)).labelled_by(label.id)
                 .on_hover_text("Physical pixels per world/image pixel. Fit can show the whole image below this range.");
             if slider.changed() { camera.set_pixel_scale(scale); }
-            scroll_focus(&slider);
+            scroll_focused(&slider);
         });
         let native = ui.ctx().native_pixels_per_point().unwrap_or(1.0);
         ui.add(
@@ -675,7 +637,7 @@ pub mod presentation {
                 ui.visuals().selection.stroke,
                 ui::StrokeKind::Inside,
             );
-            scroll_focus(&response);
+            scroll_focused(&response);
         }
         CameraCanvas {
             response,
@@ -741,7 +703,7 @@ pub mod presentation {
         }
     }
 
-    fn scroll_focus(response: &Response) {
+    pub(crate) fn scroll_focused(response: &Response) {
         if response.gained_focus()
             || (response.has_focus() && !response.interact_rect.contains_rect(response.rect))
         {

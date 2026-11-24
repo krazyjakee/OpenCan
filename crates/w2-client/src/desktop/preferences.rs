@@ -90,7 +90,7 @@ impl DesktopShell {
         // Key has a finite set of variants. Track held/released keys in event
         // order so host repeats cannot become a fresh capture before release.
         let mut held = ctx.input(|state| state.keys_down.clone());
-        // eframe calls this before egui classifies focus navigation. Consume the
+        // The host runs this before w2-ui classifies focus navigation. Consume the
         // whole keyboard frame, including paired text and rejected shortcuts.
         input.events.retain(|event| {
             if let ui::Event::Key {
@@ -114,7 +114,7 @@ impl DesktopShell {
                     held.remove(key);
                 }
             }
-            // Releases still clear egui's held-key state; they cannot navigate
+            // Releases still clear w2-ui's held-key state; they cannot navigate
             // or issue walking commands. Presses and paired text belong here.
             !matches!(
                 event,
@@ -127,7 +127,7 @@ impl DesktopShell {
             )
         });
         // Keep physical hold/release history even though presses are consumed.
-        // Otherwise egui could classify a subsequent host repeat as a fresh press.
+        // Otherwise w2-ui could classify a subsequent host repeat as a fresh press.
         ctx.input_mut(|state| state.keys_down = held);
         if !window_focused
             || self.shell.view() != View::Settings
@@ -609,8 +609,7 @@ pub(super) fn audio_channel_label(channel: AudioChannel) -> &'static str {
     }
 }
 
-pub(super) fn native_preview_preferences_store() -> Result<Option<PreviewPreferencesStore>, String>
-{
+pub(in crate::desktop) fn native_user_data_directory() -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
     let directory = preview_preferences_directory(
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
@@ -628,6 +627,12 @@ pub(super) fn native_preview_preferences_store() -> Result<Option<PreviewPrefere
         .filter(|path| path.is_absolute())
         .ok_or_else(|| "No absolute user home directory is available".to_owned())?
         .join("Library/Application Support/worms2");
+    Ok(directory)
+}
+
+pub(super) fn native_preview_preferences_store() -> Result<Option<PreviewPreferencesStore>, String>
+{
+    let directory = native_user_data_directory()?;
     PreviewPreferencesStore::new(directory)
         .map(Some)
         .string_err()

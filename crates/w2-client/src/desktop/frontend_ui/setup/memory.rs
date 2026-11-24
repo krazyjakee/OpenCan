@@ -61,34 +61,10 @@ impl PlaySetup {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(in crate::desktop) struct PlaySetupStore {
-    file: TextFile,
-}
-
-impl PlaySetupStore {
-    pub fn new(directory: PathBuf) -> Result<Self, String> {
-        TextFile::new(directory, &RECORD).map(|file| Self { file })
-    }
-
-    pub fn directory(&self) -> &Path {
-        self.file.directory()
-    }
-
-    /// Missing storage is `None`; a malformed record is refused intact.
-    pub fn load(&self) -> Result<Option<PlaySetup>, String> {
-        self.file.load()?.map(|bytes| decode(&bytes)).transpose()
-    }
-
-    pub fn save(&self, setup: &PlaySetup) -> Result<(), String> {
-        self.file.save(&encode(setup)?)
-    }
-}
-
 /// What Setup remembers between launches, and its progress this run.
 #[derive(Default)]
 pub(in crate::desktop) struct PlayMemory {
-    store: Option<PlaySetupStore>,
+    store: Option<TextFile>,
     /// Loaded at launch; applied once Setup's first team choice settles.
     pending: Option<PlaySetup>,
     /// Restoring is over (or there was nothing to restore): changes save.
@@ -118,9 +94,9 @@ impl DesktopShell {
             let Some(directory) = directory else {
                 return Ok(None);
             };
-            let store = PlaySetupStore::new(directory)?;
+            let store = TextFile::new(directory, &RECORD)?;
             self.user_storage_allowed(store.directory())?;
-            let loaded = store.load();
+            let loaded = store.load_with(decode);
             self.menu_panel.setup.memory.store = Some(store);
             loaded
         });
@@ -209,7 +185,7 @@ impl DesktopShell {
             .as_ref()
             .ok_or("user storage is unavailable")?;
         self.user_storage_allowed(store.directory())?;
-        store.save(setup)
+        store.save(&encode(setup)?)
     }
 
     /// Setup as it stands, in the record's terms.

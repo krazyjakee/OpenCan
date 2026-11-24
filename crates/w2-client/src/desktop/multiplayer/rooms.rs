@@ -136,7 +136,7 @@ impl DesktopShell {
             name,
             password,
         } = room;
-        let (transport, public) = self.multiplayer.transports.host(port, relay).string_err()?;
+        let (transport, public) = host_transport(port, relay).string_err()?;
         let mut host = LobbyHost::new(
             transport,
             &self.multiplayer.name,
@@ -176,11 +176,7 @@ impl DesktopShell {
         if self.multiplayer.room.is_some() {
             return Err("Leave this room before entering another.".into());
         }
-        let transport = self
-            .multiplayer
-            .transports
-            .connect(address.trim())
-            .string_err()?;
+        let transport = connect_transport(address.trim()).string_err()?;
         let mut guest = LobbyGuest::new(
             transport,
             &self.multiplayer.name,

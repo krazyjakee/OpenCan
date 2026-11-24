@@ -1,31 +1,9 @@
-//! Editor-modal controls built on the menu kit: clipped scrolling regions,
+//! Editor-modal controls built on the menu kit: scrolling regions,
 //! dropdown pickers, ranged sliders, list rows and confirmations.
 
 use super::*;
 use theme::{Fill, TextStyle};
 use widgets::ButtonStyle;
-
-/// Draw with a child Ui clipped to `clip`: items outside it are neither
-/// painted nor clickable, but still take part in directional focus.
-pub(in crate::desktop::menu) fn clipped<R>(
-    kit: &mut Kit,
-    clip: Rect,
-    add: impl FnOnce(&mut Kit) -> R,
-) -> R {
-    let clip = clip.intersect(kit.ui.clip_rect());
-    let mut child = kit.ui.new_child(ui::UiBuilder::new().max_rect(clip));
-    child.set_clip_rect(clip);
-    let mut inner = Kit {
-        ui: &mut child,
-        nav: &mut *kit.nav,
-        art: kit.art,
-        anim: &mut *kit.anim,
-        cues: &mut *kit.cues,
-        rem: kit.rem,
-        toast: &mut *kit.toast,
-    };
-    add(&mut inner)
-}
 
 /// A vertically scrolling region's offset, kept between frames.
 #[derive(Default, Clone, Copy)]
@@ -375,28 +353,7 @@ pub(super) fn toggle_row(
     if next.is_some() {
         kit.cue(Cue::Toggle);
     }
-    let shown = next.unwrap_or(value);
-    let rem = kit.rem;
-    let on = kit
-        .anim
-        .toward(id.with("on"), if shown { 1.0 } else { 0.0 }, 6.0);
-    let switch = Rect::from_min_size(
-        pos2(control.right() - 2.8 * rem, control.center().y - 0.72 * rem),
-        vec2(2.8 * rem, 1.44 * rem),
-    );
-    let painter = kit.painter();
-    let colour = theme::lerp_colour(theme::ink(0.3), theme::CRIMSON, on);
-    theme::rounded(
-        &painter,
-        switch,
-        0.72 * rem,
-        Fill::Solid(theme::with_alpha(colour, if enabled { 1.0 } else { 0.45 })),
-    );
-    let knob = pos2(
-        switch.left() + 0.72 * rem + 1.36 * rem * theme::ease_pop(on),
-        switch.center().y,
-    );
-    painter.circle_filled(knob, 0.55 * rem, Color32::WHITE);
+    kit.toggle_control(id, control, next.unwrap_or(value), enabled, true);
     (state, next)
 }
 
@@ -700,7 +657,7 @@ pub(super) fn dropdown(
             scroll.content = entries.len() as f32 * row;
         }
         let offset = scroll.begin(kit, view);
-        let chosen = clipped(kit, view, |kit| {
+        let chosen = kit.clipped(view, |kit| {
             let mut chosen = None;
             for (index, entry) in entries.iter().enumerate() {
                 let rect = Rect::from_min_size(
@@ -840,144 +797,47 @@ pub(in crate::desktop::menu) fn confirm(
     result
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::desktop::menu::art::MenuArt;
-
-    const VIEW: Rect = Rect {
-        min: pos2(100.0, 100.0),
-        max: pos2(400.0, 300.0),
+/// A single clipped status line at the bottom of an editor modal.
+pub(super) fn status_line(kit: &Kit, rect: Rect, message: &str, busy: bool) {
+    let text = if busy && message.is_empty() {
+        "Working…"
+    } else {
+        message
     };
-
-    /// Everything one frame of the test region keeps between frames.
-    #[derive(Default)]
-    struct Region {
-        ctx: ui::Context,
-        nav: Nav,
-        anim: Anim,
-        scroll: Scroll,
-    }
-
-    impl Region {
-        /// One frame of `events` over a region of `content` points holding a
-        /// stepper row near its top. Returns the stepper's step.
-        fn frame(&mut self, content: f32, events: Vec<ui::Event>) -> i32 {
-            let art = MenuArt::default();
-            let raw = ui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
-                events,
-                ..ui::RawInput::default()
-            };
-            let (nav, anim, scroll) = (&mut self.nav, &mut self.anim, &mut self.scroll);
-            let mut step = 0;
-            let _ = self.ctx.run_ui(raw, |ui| {
-                nav.begin(ui.ctx());
-                let mut cues = Vec::new();
-                let mut toast = None;
-                let mut kit = Kit {
-                    ui,
-                    nav: &mut *nav,
-                    art: &art,
-                    anim: &mut *anim,
-                    cues: &mut cues,
-                    rem: 10.0,
-                    toast: &mut toast,
-                };
-                let offset = scroll.begin(&mut kit, VIEW);
-                let row = Rect::from_min_size(
-                    pos2(VIEW.left(), VIEW.top() + 20.0 - offset),
-                    vec2(VIEW.width(), 30.0),
-                );
-                step = kit.stepper(Id::new("test-stepper"), row, "Value", "5", true);
-                scroll.end(&kit, VIEW, content);
-            });
-            step
-        }
-    }
-
-    fn moved(pos: Pos2) -> ui::Event {
-        ui::Event::PointerMoved(pos)
-    }
-
-    fn button(pos: Pos2, pressed: bool) -> ui::Event {
-        ui::Event::PointerButton {
-            pos,
-            button: ui::PointerButton::Primary,
-            pressed,
-            modifiers: ui::Modifiers::NONE,
-        }
-    }
-
-    fn wheel(delta_y: f32) -> ui::Event {
-        ui::Event::MouseWheel {
-            unit: ui::MouseWheelUnit::Point,
-            delta: vec2(0.0, delta_y),
-            modifiers: ui::Modifiers::NONE,
-            phase: ui::TouchPhase::Move,
-        }
-    }
-
-    #[test]
-    fn the_wheel_scrolls_past_a_stepper_without_changing_it() {
-        let over = pos2(200.0, 135.0);
-        // A long region: the wheel scrolls it.
-        let mut region = Region::default();
-        region.frame(1000.0, vec![moved(over)]);
-        for delta in [-40.0, 40.0, -40.0] {
-            assert_eq!(region.frame(1000.0, vec![moved(over), wheel(delta)]), 0);
-        }
-        assert_eq!(region.scroll.offset, 40.0);
-        // A region that fits: nothing scrolls, and the stepper still ignores it.
-        let mut region = Region::default();
-        region.frame(150.0, vec![moved(over)]);
-        for delta in [-40.0, 40.0] {
-            assert_eq!(region.frame(150.0, vec![moved(over), wheel(delta)]), 0);
-        }
-        assert_eq!(region.scroll.offset, 0.0);
-    }
-
-    #[test]
-    fn the_bar_can_be_held_and_dragged() {
-        // 1000 points in a 200-point view: a 40-point thumb over 160 points
-        // of travel for 800 points of offset.
-        let mut region = Region::default();
-        region.frame(1000.0, Vec::new());
-        let thumb = pos2(VIEW.right() + 4.0, VIEW.top() + 5.0);
-        region.frame(1000.0, vec![moved(thumb), button(thumb, true)]);
-        assert_eq!(region.scroll.offset, 0.0);
-        let held = thumb + vec2(-30.0, 80.0);
-        region.frame(1000.0, vec![moved(held)]);
-        assert_eq!(region.scroll.offset, 400.0);
-        region.frame(1000.0, vec![button(held, false)]);
-        region.frame(1000.0, vec![moved(held + vec2(0.0, 60.0))]);
-        assert_eq!(region.scroll.offset, 400.0, "released");
-        // Pressing the track below the thumb brings the thumb's middle there.
-        let track = pos2(VIEW.right() + 4.0, VIEW.bottom() - 50.0);
-        region.frame(1000.0, vec![moved(track), button(track, true)]);
-        assert_eq!(region.scroll.offset, 650.0);
-        region.frame(1000.0, vec![button(track, false)]);
-    }
-
-    #[test]
-    fn steps_stay_on_a_round_grid() {
-        assert_eq!(range_step(0, 10), 1);
-        assert_eq!(range_step(10, 200), 1);
-        assert_eq!(range_step(0, 2000), 20);
-        assert_eq!(range_step(0, 2500), 25);
-        assert_eq!(range_step(0, 8000), 100);
-        assert_eq!(stepped(5, 1, 0, 10), 6);
-        assert_eq!(stepped(0, -1, 0, 10), 0);
-        assert_eq!(stepped(7, 1, 0, 2000), 20);
-        assert_eq!(stepped(27, -1, 0, 2000), 20);
-        assert_eq!(stepped(20, -1, 0, 2000), 0);
-        assert_eq!(stepped(7990, 1, 0, 8000), 8000);
-    }
-
-    #[test]
-    fn imported_values_outside_the_range_step_back_inside() {
-        assert_eq!(stepped(-1, 1, 0, 10), 0);
-        assert_eq!(stepped(99, -1, 0, 10), 10);
-        assert_eq!(stepped(99, 1, 0, 10), 10);
-    }
+    let painter = kit.painter();
+    let galley = painter.layout(
+        text.to_owned(),
+        theme::body(0.75 * kit.rem),
+        theme::INK_SOFT,
+        rect.width(),
+    );
+    painter
+        .with_clip_rect(rect)
+        .galley(rect.min, galley, theme::INK_SOFT);
 }
+
+/// Confirmation prompt for deleting a user-saved item (bank or scheme).
+/// Returns `Some(true)` to delete, `Some(false)` to keep, or `None` while open.
+pub(super) fn confirm_delete(
+    kit: &mut Kit,
+    id: Id,
+    noun: &str,
+    plural: &str,
+    name: &str,
+) -> Option<bool> {
+    confirm(
+        kit,
+        id,
+        &format!("Delete {noun}?"),
+        &format!("Delete the saved {noun} {name}? The game's own {plural} are not affected."),
+        &[
+            ("Delete", ButtonStyle::Primary),
+            ("Keep it", ButtonStyle::Ghost),
+        ],
+        1,
+    )
+    .map(|answer| answer == 0)
+}
+
+#[cfg(test)]
+mod tests;

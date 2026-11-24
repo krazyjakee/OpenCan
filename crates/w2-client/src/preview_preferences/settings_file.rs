@@ -158,6 +158,7 @@ pub(crate) struct TextRecord {
 pub(crate) struct TextFile {
     directory: PathBuf,
     record: &'static TextRecord,
+    version: u32,
 }
 
 impl TextFile {
@@ -168,7 +169,16 @@ impl TextFile {
                 record.label
             ));
         }
-        Ok(Self { directory, record })
+        Ok(Self {
+            directory,
+            record,
+            version: 1,
+        })
+    }
+
+    pub(crate) fn with_version(mut self, version: u32) -> Self {
+        self.version = version;
+        self
     }
 
     pub(crate) fn directory(&self) -> &Path {
@@ -177,6 +187,13 @@ impl TextFile {
 
     pub(crate) fn path(&self) -> PathBuf {
         self.directory.join(self.record.file_name)
+    }
+
+    pub(crate) fn load_with<T>(
+        &self,
+        decode: impl FnOnce(&[u8]) -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        self.load()?.map(|bytes| decode(&bytes)).transpose()
     }
 
     /// The bounded record bytes; decoding and its length check stay with the caller.
@@ -233,7 +250,7 @@ impl TextFile {
         let destination = self.path();
         let check = || {
             self.destination_exists(&destination)?;
-            match super::newer_text_version(&destination, self.record.magic, 1) {
+            match super::newer_text_version(&destination, self.record.magic, self.version) {
                 Some(_) => Err(format!(
                     "{} {} were saved by a newer version and have been kept unchanged.",
                     self.record.label, self.record.noun

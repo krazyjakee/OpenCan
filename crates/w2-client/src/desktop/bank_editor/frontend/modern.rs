@@ -78,32 +78,18 @@ impl DesktopShell {
                 source: BankSource::User(bank.id()),
             })
             .collect();
-        let mut supplied = std::collections::BTreeSet::new();
-        if let Some(source) = &self.source {
-            for info in source.files() {
-                let parts: Vec<_> = info.path.split('/').collect();
-                if parts.len() >= 4
-                    && parts[0].eq_ignore_ascii_case("Data")
-                    && parts[1].eq_ignore_ascii_case("Wav")
-                    && parts[2].eq_ignore_ascii_case("Speech")
-                    && info.path.to_ascii_lowercase().ends_with(".wav")
-                {
-                    if parts.len() == 4 {
-                        supplied.insert(String::new());
-                    } else if parts.len() == 5 && validate_bank_name(parts[3]).is_ok() {
-                        supplied.insert(parts[3].to_owned());
-                    }
-                }
-            }
-        }
-        choices.extend(supplied.into_iter().map(|folder| BankChoice {
-            label: if folder.is_empty() {
-                "Default".to_owned()
-            } else {
-                folder.clone()
-            },
-            source: BankSource::Original(folder),
-        }));
+        choices.extend(
+            supplied_speech_bank_folders(self.source.as_deref())
+                .into_iter()
+                .map(|folder| BankChoice {
+                    label: if folder.is_empty() {
+                        "Default".to_owned()
+                    } else {
+                        folder.clone()
+                    },
+                    source: BankSource::Original(folder),
+                }),
+        );
         choices
     }
 

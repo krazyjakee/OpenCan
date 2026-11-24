@@ -16,6 +16,51 @@ pub(in crate::desktop) use frontend::modern as modern_banks;
 
 pub(super) use picker::draw_picker;
 
+pub(super) const SUPPORTED_GAMEPLAY_EFFECTS: [&str; 15] = [
+    "Twang1.wav",
+    "Twang2.wav",
+    "Twang3.wav",
+    "Twang4.wav",
+    "Twang5.wav",
+    "Twang6.wav",
+    "WormPop.wav",
+    "WormSpring.wav",
+    "Splash.wav",
+    "Splish.wav",
+    "WormDiePart1.wav",
+    "WormDiePart2.wav",
+    "WormDiePart3.wav",
+    "WormDiePart4.wav",
+    "WormDiePart5.wav",
+];
+
+/// Supplied `Data/Wav/Speech` folders containing at least one `.wav` file.
+/// The root `Data/Wav/Speech/*.wav` folder is represented by `""` (Default).
+pub(super) fn supplied_speech_bank_folders(
+    source: Option<&NativeDirectory>,
+) -> std::collections::BTreeSet<String> {
+    let mut folders = std::collections::BTreeSet::new();
+    let Some(source) = source else {
+        return folders;
+    };
+    for info in source.files() {
+        let parts: Vec<_> = info.path.split('/').collect();
+        if parts.len() >= 4
+            && parts[0].eq_ignore_ascii_case("Data")
+            && parts[1].eq_ignore_ascii_case("Wav")
+            && parts[2].eq_ignore_ascii_case("Speech")
+            && info.path.to_ascii_lowercase().ends_with(".wav")
+        {
+            if parts.len() == 4 {
+                folders.insert(String::new());
+            } else if parts.len() == 5 && validate_bank_name(parts[3]).is_ok() {
+                folders.insert(parts[3].to_owned());
+            }
+        }
+    }
+    folders
+}
+
 pub(super) struct BankPanel {
     frontend: frontend::OriginalBank,
     editor: BankEditor,
@@ -479,23 +524,7 @@ impl DesktopShell {
             let response = ui::ComboBox::from_id_salt("native-bank-add-effect")
                 .selected_text("Add supported gameplay effect")
                 .show_ui(ui, |ui| {
-                    for name in [
-                        "Twang1.wav",
-                        "Twang2.wav",
-                        "Twang3.wav",
-                        "Twang4.wav",
-                        "Twang5.wav",
-                        "Twang6.wav",
-                        "WormPop.wav",
-                        "WormSpring.wav",
-                        "Splash.wav",
-                        "Splish.wav",
-                        "WormDiePart1.wav",
-                        "WormDiePart2.wav",
-                        "WormDiePart3.wav",
-                        "WormDiePart4.wav",
-                        "WormDiePart5.wav",
-                    ] {
+                    for name in SUPPORTED_GAMEPLAY_EFFECTS {
                         if ui.selectable_label(false, name).clicked() {
                             effect = Some(name);
                         }

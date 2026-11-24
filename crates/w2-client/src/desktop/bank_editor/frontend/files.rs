@@ -137,23 +137,7 @@ impl DesktopShell {
                             let response = ui::ComboBox::from_id_salt("original-bank-effect")
                                 .selected_text("Add supported gameplay effect")
                                 .show_ui(ui, |ui| {
-                                    for name in [
-                                        "Twang1.wav",
-                                        "Twang2.wav",
-                                        "Twang3.wav",
-                                        "Twang4.wav",
-                                        "Twang5.wav",
-                                        "Twang6.wav",
-                                        "WormPop.wav",
-                                        "WormSpring.wav",
-                                        "Splash.wav",
-                                        "Splish.wav",
-                                        "WormDiePart1.wav",
-                                        "WormDiePart2.wav",
-                                        "WormDiePart3.wav",
-                                        "WormDiePart4.wav",
-                                        "WormDiePart5.wav",
-                                    ] {
+                                    for name in SUPPORTED_GAMEPLAY_EFFECTS {
                                         if ui.selectable_label(false, name).clicked() {
                                             effect = Some(name);
                                         }

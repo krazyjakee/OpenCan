@@ -143,7 +143,6 @@ impl DesktopShell {
             }
         }
 
-        // Footer: Quit, Credits and What's new.
         let footer = base + 1.6 * rem;
         let door = Rect::from_min_size(pos2(area.left(), footer), vec2(8.0 * rem, 4.0 * rem));
         let quit = self.hub_door(kit, door);
@@ -275,7 +274,6 @@ impl DesktopShell {
                 Color32::WHITE,
             );
         }
-        // Text block at the bottom.
         let inner = r.shrink2(vec2(1.1 * rem, 1.2 * rem));
         let title_size = theme::fit_size(
             painter.ctx(),

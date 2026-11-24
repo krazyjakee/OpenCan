@@ -15,6 +15,13 @@ use w2_net::{MAX_FRAME_BYTES, PeerId};
 /// The hosting peer's identity on every transport.
 pub const HOST_PEER: PeerId = PeerId(1);
 
+fn check_size(bytes: &[u8]) -> Result<(), TransportError> {
+    if bytes.len() > MAX_FRAME_BYTES {
+        return Err(TransportError::MessageTooLarge { bytes: bytes.len() });
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     /// Ordered and retransmitted: lobby, setup, lockstep frames and control.

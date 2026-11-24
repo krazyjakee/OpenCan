@@ -130,7 +130,7 @@ impl DesktopShell {
                 [header.left_bottom(), header.right_bottom()],
                 ui::Stroke::new(2.0, theme::DIVIDER),
             );
-            parts::clipped(kit, body, |kit| {
+            kit.clipped(body, |kit| {
                 if rows.is_empty() {
                     let painter = kit.painter();
                     theme::text_in(

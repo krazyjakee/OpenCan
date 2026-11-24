@@ -50,9 +50,7 @@ pub(super) struct OriginalSettings {
     video_restore_focus: bool,
 }
 
-fn rect(origin: ui::Pos2, x: f32, y: f32, w: f32, h: f32) -> ui::Rect {
-    ui::Rect::from_min_size(origin + ui::vec2(x, y), ui::vec2(w, h))
-}
+use controls::rect;
 
 impl DesktopShell {
     /// Control1122: filter incoming multiplayer chat.
@@ -82,33 +80,20 @@ impl DesktopShell {
         self.menu_panel.settings.last_frame = Some(frame);
         self.menu_panel.settings.video_restore_focus |=
             self.menu_panel.settings.tab == Tab::Video && (entering || activated);
-        ui::CentralPanel::default()
-            .frame(ui::Frame::NONE.fill(ui::Color32::BLACK))
-            .show(ui, |ui| {
-                let viewport = ui.available_size();
-                ui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let extent = viewport.max(MENU_SIZE + ui::vec2(0.0, 22.0));
-                        let (space, _) = ui.allocate_exact_size(extent, ui::Sense::hover());
-                        // The extension row does not participate in centring.
-                        let offset = ((viewport - MENU_SIZE).max(ui::Vec2::ZERO) / 2.0).floor();
-                        let origin = space.min + offset;
-                        self.menu_panel.paint_background(ui.painter(), 227, origin);
-                        controls::at(
-                            ui,
-                            ui::Rect::from_min_size(origin, MENU_SIZE),
-                            "original-settings",
-                            |ui| self.original_settings_canvas(ui, origin),
-                        );
-                        controls::at(
-                            ui,
-                            rect(origin, 0.0, MENU_SIZE.y, MENU_SIZE.x, 22.0),
-                            "original-settings-extensions",
-                            |ui| self.original_settings_extensions(ui, origin),
-                        );
-                    });
-            });
+        self.show_original_canvas(ui, MENU_SIZE, 22.0, |this, ui, origin| {
+            controls::at(
+                ui,
+                ui::Rect::from_min_size(origin, MENU_SIZE),
+                "original-settings",
+                |ui| this.original_settings_canvas(ui, origin),
+            );
+            controls::at(
+                ui,
+                rect(origin, 0.0, MENU_SIZE.y, MENU_SIZE.x, 22.0),
+                "original-settings-extensions",
+                |ui| this.original_settings_extensions(ui, origin),
+            );
+        });
         self.maintain_original_samples();
         true
     }

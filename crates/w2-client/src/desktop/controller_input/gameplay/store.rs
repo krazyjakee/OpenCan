@@ -1,14 +1,19 @@
 use super::Bindings;
-use crate::StringErr;
-use crate::preview_preferences::settings_file::{exists, read_bounded, replace_file};
-use std::fs::{self, File};
-use std::io::Write;
+use crate::preview_preferences::settings_file::{TextFile, TextRecord};
 use std::path::Path;
 use w2_platform::controller::GameButton;
 use w2_ui::{Key, PointerButton};
 
 const LIMIT: usize = 4096;
 const NAME: &str = "gameplay-controls.conf";
+const VERSION: u32 = 5;
+const RECORD: TextRecord = TextRecord {
+    file_name: NAME,
+    magic: "w2-gameplay-controls",
+    max_bytes: LIMIT,
+    label: "Control",
+    noun: "settings",
+};
 
 pub(super) fn encode(bindings: &Bindings) -> Vec<u8> {
     let play = bindings.mouse_play;
@@ -217,55 +222,17 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Bindings, String> {
     Ok(bindings)
 }
 
-fn regular(path: &Path, directory: bool) -> Result<bool, String> {
-    exists(path, directory).map_err(|error| match error {
-        None => "Control storage refuses symbolic links and non-regular paths.".to_owned(),
-        Some(error) => error.to_string(),
-    })
+fn file(directory: &Path) -> Result<TextFile, String> {
+    TextFile::new(directory.to_path_buf(), &RECORD).map(|file| file.with_version(VERSION))
 }
 
 /// Caller verifies this trusted user directory against original data roots.
 pub(super) fn load(directory: &Path) -> Result<Option<Bindings>, String> {
-    if !regular(directory, true)? || !regular(&directory.join(NAME), false)? {
-        return Ok(None);
-    }
-    let file = File::open(directory.join(NAME)).string_err()?;
-    let bytes = read_bounded(file, LIMIT).string_err()?;
-    decode(&bytes).map(Some)
-}
-
-/// Saved controls from a newer build are kept unchanged rather than replaced.
-fn keep_newer_record(path: &Path) -> Result<(), String> {
-    match crate::preview_preferences::newer_text_version(path, "w2-gameplay-controls", 5) {
-        Some(_) => Err(
-            "Saved controls were written by a newer version and have been kept unchanged."
-                .to_owned(),
-        ),
-        None => Ok(()),
-    }
+    file(directory)?.load_with(decode)
 }
 
 pub(super) fn save(directory: &Path, bindings: &Bindings) -> Result<(), String> {
+    let file = file(directory)?;
     bindings.validate().map_err(str::to_owned)?;
-    if !regular(directory, true)? {
-        fs::create_dir_all(directory).string_err()?;
-    }
-    regular(directory, true)?;
-    let destination = directory.join(NAME);
-    let check = || {
-        regular(&destination, false)?;
-        keep_newer_record(&destination)
-    };
-    check()?;
-    replace_file(
-        &destination,
-        |file| file.write_all(&encode(bindings)),
-        check,
-        |from, to| fs::rename(from, to),
-    )
-    .map_err(|error| {
-        error.into_message(
-            "Control storage has no free temporary slot; previous saved controls retained.",
-        )
-    })
+    file.save(&encode(bindings))
 }

@@ -1,13 +1,6 @@
 //! The deterministic in-memory test network.
 use super::*;
 
-fn check_size(bytes: &[u8]) -> Result<(), TransportError> {
-    if bytes.len() > MAX_FRAME_BYTES {
-        return Err(TransportError::MessageTooLarge { bytes: bytes.len() });
-    }
-    Ok(())
-}
-
 #[derive(Default)]
 struct Endpoint {
     open: bool,
@@ -22,8 +15,6 @@ struct Network {
     /// Index `i` is joiner `PeerId(i + 2)`; identities are never reused.
     joiners: Vec<Endpoint>,
     next_token: u64,
-    /// Remaining joins to refuse, for connection-failure tests.
-    refuse: Option<String>,
 }
 
 impl Network {
@@ -62,11 +53,6 @@ impl LoopbackNetwork {
     /// Connect a new joiner, which receives the next unused identity.
     pub fn join(&self) -> Result<LoopbackTransport, TransportError> {
         let mut network = self.0.borrow_mut();
-        if let Some(reason) = network.refuse.take() {
-            return Err(TransportError::Failed(format!(
-                "the connection was refused: {reason}"
-            )));
-        }
         if !network.host_open {
             return Err(TransportError::NotConnected);
         }
@@ -92,74 +78,6 @@ impl LoopbackNetwork {
             peer: Some(peer),
             token,
         })
-    }
-
-    /// Rebind a disconnected joiner's identity, as its private token allows.
-    pub fn reconnect(
-        &self,
-        previous: &LoopbackTransport,
-    ) -> Result<LoopbackTransport, TransportError> {
-        let peer = previous.peer.ok_or(TransportError::NotConnected)?;
-        let mut network = self.0.borrow_mut();
-        if !network.host_open {
-            return Err(TransportError::NotConnected);
-        }
-        let joiner = network
-            .joiner(peer)
-            .ok_or(TransportError::UnknownPeer(peer))?;
-        if joiner.open || joiner.token != previous.token {
-            return Err(TransportError::Failed(
-                "the reconnection token does not match an interrupted connection".into(),
-            ));
-        }
-        joiner.open = true;
-        joiner.inbox.clear();
-        joiner.inbox.push_back(PeerEvent::Connected {
-            peer: HOST_PEER,
-            reconnect: true,
-        });
-        network.host_inbox.push_back(PeerEvent::Connected {
-            peer,
-            reconnect: true,
-        });
-        Ok(LoopbackTransport {
-            network: self.clone(),
-            peer: Some(peer),
-            token: previous.token,
-        })
-    }
-
-    /// Simulate a lost connection: both sides observe a timeout.
-    pub fn sever(&self, peer: PeerId) {
-        let mut network = self.0.borrow_mut();
-        if peer == HOST_PEER {
-            network.host_open = false;
-            for joiner in network.joiners.iter_mut().filter(|joiner| joiner.open) {
-                joiner.open = false;
-                joiner.inbox.push_back(PeerEvent::Disconnected {
-                    peer: HOST_PEER,
-                    reason: DisconnectReason::TimedOut,
-                });
-            }
-            return;
-        }
-        let Some(joiner) = network.joiner(peer).filter(|joiner| joiner.open) else {
-            return;
-        };
-        joiner.open = false;
-        joiner.inbox.push_back(PeerEvent::Disconnected {
-            peer: HOST_PEER,
-            reason: DisconnectReason::TimedOut,
-        });
-        network.host_inbox.push_back(PeerEvent::Disconnected {
-            peer,
-            reason: DisconnectReason::TimedOut,
-        });
-    }
-
-    /// Refuse the next join with a readable reason.
-    pub fn refuse_next_join(&self, reason: impl Into<String>) {
-        self.0.borrow_mut().refuse = Some(reason.into());
     }
 }
 

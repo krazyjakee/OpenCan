@@ -9,7 +9,7 @@ use std::sync::{Arc, mpsc};
 use w2_assets::{AssetInfo, AssetSource, DirectoryLimits, NativeDirectory};
 
 use crate::bank_catalogue::BankCatalogue;
-use crate::data_detection::{self, Discovery, Gate, Outcome};
+use crate::data_detection::{self, Outcome};
 use crate::legacy_inspection::{LegacyFileKind, LegacyInspection};
 use crate::match_scene::{SceneAnchor, WorldScene};
 use crate::preview::{ResourcePreview, decode_preview};
@@ -416,14 +416,14 @@ pub(crate) enum DiscoveryStart {
 pub(crate) enum DiscoveryPoll {
     Pending,
     Discarded,
-    Finished(Result<Outcome<ValidatedRoot>, String>),
+    Finished(Result<Outcome, String>),
 }
 
 enum ActiveJob {
     Inspection(mpsc::Receiver<Result<Inspection, String>>),
     Discovery {
         revision: u64,
-        receiver: mpsc::Receiver<Result<Discovery<ValidatedRoot, u64>, String>>,
+        receiver: mpsc::Receiver<Result<Outcome, String>>,
     },
 }
 
@@ -526,10 +526,11 @@ impl SourceWorker {
     pub(crate) fn discover_roots(
         &mut self,
         roots: Vec<PathBuf>,
-        initial: &Gate<'_, u64>,
+        revision: u64,
+        suppressed: bool,
         profile: DiscoveryProfile,
     ) -> Result<DiscoveryStart, String> {
-        if initial.explicit_selection || initial.cancelled {
+        if suppressed {
             return Ok(DiscoveryStart::Suppressed);
         }
         if self.busy() {
@@ -537,7 +538,6 @@ impl SourceWorker {
                 "The previous data operation is still finishing. Wait before retrying.".to_owned(),
             );
         }
-        let revision = *initial.revision;
         if roots.len() > 64 {
             return Err("Data discovery exceeds the 64-root limit.".to_owned());
         }
@@ -545,12 +545,7 @@ impl SourceWorker {
         self.cancellation_owner = self.context.owner();
         let context = self.context.clone();
         let receiver = spawn_source_job(move || {
-            let gate = Gate {
-                revision: &revision,
-                explicit_selection: false,
-                cancelled: false,
-            };
-            Ok(data_detection::discover(&roots, &gate, |root| {
+            Ok(data_detection::discover(&roots, |root| {
                 context.checkpoint()?;
                 if !root.is_dir() {
                     return Err(data_detection::ABSENT_ROOT.to_owned());
@@ -571,7 +566,7 @@ impl SourceWorker {
                 };
                 context.checkpoint()?;
                 let health = crate::data_health::check(source.as_ref());
-                Ok::<_, String>(ValidatedRoot {
+                Ok(ValidatedRoot {
                     source,
                     files,
                     report,
@@ -585,7 +580,11 @@ impl SourceWorker {
         Ok(DiscoveryStart::Started)
     }
 
-    pub(crate) fn poll_discovery(&mut self, current: &Gate<'_, u64>) -> DiscoveryPoll {
+    pub(crate) fn poll_discovery(
+        &mut self,
+        current_revision: u64,
+        suppressed: bool,
+    ) -> DiscoveryPoll {
         let Some(ActiveJob::Discovery { revision, receiver }) = self.active.as_ref() else {
             return DiscoveryPoll::Pending;
         };
@@ -599,20 +598,10 @@ impl SourceWorker {
         };
         self.active = None;
         let cancelled = std::mem::take(&mut self.cancelled);
-        if cancelled
-            || current.cancelled
-            || current.explicit_selection
-            || revision != *current.revision
-        {
+        if cancelled || suppressed || revision != current_revision {
             return DiscoveryPoll::Discarded;
         }
-        match result {
-            Ok(discovery) => match discovery.installable(current) {
-                Some(outcome) => DiscoveryPoll::Finished(Ok(outcome)),
-                None => DiscoveryPoll::Discarded,
-            },
-            Err(error) => DiscoveryPoll::Finished(Err(error)),
-        }
+        DiscoveryPoll::Finished(result)
     }
 
     pub fn index(&mut self, root: PathBuf) -> Result<(), String> {

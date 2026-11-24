@@ -48,18 +48,6 @@ impl DesktopShell {
         self.menu_panel.settings.cd.status()
     }
 
-    /// The music file that stands in for CD `track`.
-    pub(in crate::desktop) fn menu_music_file(
-        &self,
-        track: u8,
-    ) -> Result<w2_assets::AssetPath, String> {
-        self.menu_panel
-            .settings
-            .cd
-            .music
-            .path(track, self.source.as_deref())
-    }
-
     /// Make one change and save the order. A failed save keeps the edit on
     /// screen with the reason; the saved order is unchanged.
     pub(in crate::desktop) fn menu_music_edit(&mut self, edit: MusicEdit) -> Result<(), String> {

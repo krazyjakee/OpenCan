@@ -40,7 +40,7 @@ impl fmt::Display for PreferenceFormatError {
 
 /// Complete, immutable pair of logical key names, never enum discriminants.
 ///
-/// Names contain 1 through 32 ASCII letters/digits, matching canonical egui key
+/// Names contain 1 through 32 ASCII letters/digits, matching canonical w2-ui key
 /// names. Membership and reserved-key checks belong to the input adapter; an
 /// unknown name must not be activated merely because this record parses.
 #[derive(Debug, Clone, PartialEq, Eq)]

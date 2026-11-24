@@ -12,15 +12,15 @@
 use super::*;
 use crate::desktop::team_editor::menu_access::MenuTeamLibrary;
 use crate::team_library::{TeamFields, TeamRankingColumn, display_narrow};
-use std::io::Cursor;
 use theme::{Fill, TextStyle};
-use w2_assets::AssetSource;
-use w2_platform::audio::{AudioFormat, AudioInput};
-use w2_platform::audio_settings::AudioChannel;
 use widgets::ButtonStyle;
 
+mod editor;
 mod parts;
+mod play_link;
 mod stats;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Modal {
@@ -45,10 +45,8 @@ pub(in crate::desktop) struct TeamsState {
     entered: Option<f64>,
     /// Entry setup waits for the library to load.
     setup: bool,
-    /// A team another screen asked to open.
-    open_team: Option<u64>,
     /// Entered from Play: its teams, kept in step with the library.
-    play: Option<PlayLink>,
+    play: Option<play_link::PlayLink>,
     modal: Option<Modal>,
     modal_opened: f64,
     sort: TeamRankingColumn,
@@ -64,73 +62,8 @@ pub(in crate::desktop) struct TeamsState {
     line: usize,
 }
 
-/// Setup's team pool as Teams sees it while editing for Play. Pool entries
-/// are physical records; the library knows teams by ID. Records pair with
-/// library teams by exact bytes (the original Setup's own reconciliation),
-/// which holds because every save here rebuilds the pool from the library.
-struct PlayLink {
-    records: Vec<Vec<u8>>,
-    /// Each record's library team, once the library has loaded; `None` for a
-    /// record the library never held.
-    ids: Vec<Option<u64>>,
-    /// Setup's selection: pool entries in slot order, with worm counts.
-    selected: Vec<(usize, u8)>,
-    /// What to open once the library is ready: a pool entry, or a new team.
-    open: Option<Option<usize>>,
-    /// A record the library lacked, opened as an unsaved team.
-    adopted: Option<(usize, u64)>,
-    /// A new team asked for by Play's picker; it joins Play once saved.
-    created: Option<u64>,
-}
-
-/// Each pool record's library team by exact bytes. A library team answers
-/// for one record at most, so identical records stay distinct.
-fn pool_ids(records: &[Vec<u8>], library: &[(u64, &[u8])]) -> Vec<Option<u64>> {
-    let mut taken = Vec::new();
-    records
-        .iter()
-        .map(|record| {
-            let id = library
-                .iter()
-                .find(|(id, bytes)| *bytes == record.as_slice() && !taken.contains(id))
-                .map(|(id, _)| *id);
-            taken.extend(id);
-            id
-        })
-        .collect()
-}
-
-/// Setup's pool rebuilt over the library: the library's teams in order, then
-/// the records it never held (`links` of `None`). Returns those records'
-/// entries and the selection's new pool indices; deleted teams drop out.
-fn rebuild_pool(
-    library: &[u64],
-    links: &[Option<u64>],
-    selected: &[(usize, u8)],
-) -> (Vec<usize>, Vec<(usize, u8)>) {
-    let extras: Vec<usize> = links
-        .iter()
-        .enumerate()
-        .filter(|(_, id)| id.is_none())
-        .map(|(at, _)| at)
-        .collect();
-    let selection = selected
-        .iter()
-        .filter_map(|(entry, worms)| {
-            let index = match links.get(*entry)? {
-                Some(id) => library.iter().position(|team| team == id)?,
-                None => library.len() + extras.iter().position(|at| at == entry)?,
-            };
-            Some((index, *worms))
-        })
-        .collect();
-    (extras, selection)
-}
-
 /// Lines a voice says when chosen (the prototype's picks).
 const PREVIEW_LINES: [&str; 4] = ["Hello.wav", "Laugh.wav", "Watchthis.wav", "victory.wav"];
-/// CPU skill presets, as the original editor's extension.
-const PRESETS: [(&str, i32); 3] = [("Easy", 1), ("Good", 50), ("Hard", 100)];
 
 /// The roster line under a team's name.
 fn team_meta(cpu: i32, bank: &str) -> String {
@@ -144,29 +77,6 @@ fn team_meta(cpu: i32, bank: &str) -> String {
     } else {
         format!("{who} · {bank}")
     }
-}
-
-/// One step of CPU skill, kept within 1–100.
-fn step_skill(cpu: i32, step: i32) -> i32 {
-    cpu.saturating_add(step).clamp(1, 100)
-}
-
-/// The voice `step` places from `current` (case-insensitive), wrapping. An
-/// unknown current voice steps onto the first or last choice.
-fn step_voice<'a>(choices: &'a [String], current: &str, step: i32) -> Option<&'a str> {
-    if choices.is_empty() {
-        return None;
-    }
-    let count = choices.len() as i32;
-    let next = match choices
-        .iter()
-        .position(|choice| choice.eq_ignore_ascii_case(current))
-    {
-        Some(at) => (at as i32 + step).rem_euclid(count),
-        None if step > 0 => 0,
-        None => count - 1,
-    };
-    Some(&choices[next as usize])
 }
 
 /// The scroll that shows `[top, bottom]` in a viewport `height` tall.
@@ -187,45 +97,6 @@ fn roster_id(team: u64) -> Id {
 const NAME_ID: &str = "menu-teams-name";
 
 impl DesktopShell {
-    /// Open Teams with `team` (a team-library ID) selected. For other
-    /// screens (Play's team rows).
-    #[allow(dead_code)]
-    pub(in crate::desktop) fn menu_open_team(&mut self, team: u64) {
-        self.menu.teams.open_team = Some(team);
-        self.menu.request(Request::Go(Screen::Teams));
-    }
-
-    /// Open Teams over Play on pool entry `index`'s team, or on a new team
-    /// (None) that joins Play's selection once saved.
-    pub(in crate::desktop) fn menu_edit_setup_team(&mut self, index: Option<usize>) {
-        let records = self
-            .shell
-            .imported_teams()
-            .map(|pool| {
-                pool.pool()
-                    .records()
-                    .map(|record| record.raw_bytes().to_vec())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let selected = self
-            .shell
-            .team_selectors()
-            .into_iter()
-            .filter_map(|selector| usize::try_from(selector).ok())
-            .zip(self.hotseat_options.worms_per_team)
-            .collect();
-        self.menu.teams.play = Some(PlayLink {
-            records,
-            ids: Vec::new(),
-            selected,
-            open: Some(index),
-            adopted: None,
-            created: None,
-        });
-        self.menu.request(Request::Go(Screen::Teams));
-    }
-
     pub(super) fn menu_teams(&mut self, kit: &mut Kit, area: Rect) {
         let rem = kit.rem;
         if self.menu.teams.entered != Some(self.menu.entered.0) {
@@ -293,13 +164,7 @@ impl DesktopShell {
         }
         if self.menu.teams.setup && !self.menu_team_saving() {
             self.menu.teams.setup = false;
-            let target = self
-                .menu
-                .teams
-                .open_team
-                .take()
-                .or(self.menu_team_selected());
-            self.menu_team_revert(target);
+            self.menu_team_revert(self.menu_team_selected());
             self.teams_open_for_play(kit);
             if self.menu_team_selected().is_none() {
                 let _ = self.menu_team_create();
@@ -335,7 +200,6 @@ impl DesktopShell {
             }
         }
 
-        // Modals over the screen.
         match self.menu.teams.modal {
             Some(Modal::Statistics) => {
                 if self.teams_statistics(kit, screen) {
@@ -412,134 +276,6 @@ impl DesktopShell {
         if std::mem::take(&mut self.menu.teams.leave_after_save) {
             self.menu_team_revert(self.menu_team_selected());
             self.menu.request(Request::Back);
-        }
-    }
-
-    /// Play's request, once the library is ready: pair Setup's pool with
-    /// library teams, then open the chosen one (adopting a record the library
-    /// lacks) or start a new team.
-    fn teams_open_for_play(&mut self, kit: &mut Kit) {
-        let Some(link) = self.menu.teams.play.as_ref() else {
-            return;
-        };
-        let Some(target) = link.open else {
-            return;
-        };
-        let ids = {
-            let library: Vec<(u64, &[u8])> = self
-                .menu_team_library()
-                .teams()
-                .iter()
-                .map(|team| (team.id(), team.record().raw_bytes()))
-                .collect();
-            pool_ids(&link.records, &library)
-        };
-        let record = target.and_then(|entry| link.records.get(entry).cloned());
-        let found = target.and_then(|entry| ids.get(entry).copied().flatten());
-        if let Some(link) = self.menu.teams.play.as_mut() {
-            link.ids = ids;
-            link.open = None;
-        }
-        match (target, found, record) {
-            (Some(_), Some(id), _) => self.menu_team_revert(Some(id)),
-            (Some(entry), None, Some(record)) => match self.menu_team_adopt(&record) {
-                Ok(id) => {
-                    if let Some(link) = self.menu.teams.play.as_mut() {
-                        link.adopted = Some((entry, id));
-                    }
-                }
-                Err(error) => {
-                    kit.cue(Cue::Denied);
-                    kit.toast("Can't open this team", &error);
-                }
-            },
-            (Some(_), None, None) => {}
-            (None, _, _) => {
-                self.teams_apply(kit, Intent::New);
-                let created = self
-                    .menu_team_selected()
-                    .filter(|id| self.menu_team_controller_editable(*id));
-                if let Some(link) = self.menu.teams.play.as_mut() {
-                    link.created = created;
-                }
-            }
-        }
-    }
-
-    /// After a save, rebuild Setup's pool from the library so Play shows the
-    /// edits, keeps its selection and gains the team its picker asked for.
-    fn teams_refresh_play(&mut self, kit: &mut Kit) {
-        if self.shell.view() != View::Setup {
-            return;
-        }
-        let Some(link) = self
-            .menu
-            .teams
-            .play
-            .as_ref()
-            .filter(|link| link.open.is_none())
-        else {
-            return;
-        };
-        let library = self.menu_team_library();
-        let teams: Vec<u64> = library.teams().iter().map(|team| team.id()).collect();
-        // An adopted record stands for its library team only once saved.
-        let links: Vec<Option<u64>> = link
-            .ids
-            .iter()
-            .enumerate()
-            .map(|(entry, id)| match link.adopted {
-                Some((adopted, team)) if adopted == entry && teams.contains(&team) => Some(team),
-                _ => *id,
-            })
-            .collect();
-        let (extras, mut selection) = rebuild_pool(&teams, &links, &link.selected);
-        if let Some(index) = link
-            .created
-            .and_then(|id| teams.iter().position(|team| *team == id))
-            && selection.len() < 6
-            && !selection.iter().any(|(at, _)| *at == index)
-        {
-            // As adding a team in Setup: the current count, within the limit.
-            let maximum = [8, 6, 4, 3, 3][(selection.len() + 1).clamp(2, 6) - 2];
-            let worms = self.hotseat_options.worms_per_team[0].clamp(1, maximum);
-            selection.push((index, worms));
-        }
-        let mut records: Vec<Vec<u8>> = library
-            .teams()
-            .iter()
-            .map(|team| team.record().raw_bytes().to_vec())
-            .collect();
-        records.extend(extras.iter().map(|entry| link.records[*entry].clone()));
-        let ids = teams
-            .iter()
-            .map(|id| Some(*id))
-            .chain(extras.iter().map(|_| None))
-            .collect();
-        let mut selectors = [-1; 6];
-        for (slot, (index, _)) in selection.iter().enumerate() {
-            selectors[slot] = *index as i32;
-        }
-        let result = crate::team_import::TeamImport::from_bytes(&records.concat())
-            .and_then(|import| self.shell.import_teams(import, selectors));
-        match result {
-            Ok(()) => {
-                self.team_choices = selectors;
-                self.hotseat_options.worms_per_team =
-                    std::array::from_fn(|slot| selection.get(slot).map_or(0, |(_, worms)| *worms));
-                self.menu.teams.play = Some(PlayLink {
-                    records,
-                    ids,
-                    selected: selection,
-                    open: None,
-                    adopted: None,
-                    created: None,
-                });
-            }
-            Err(error) => {
-                kit.cue(Cue::Denied);
-                kit.toast("Play's teams weren't updated", &error);
-            }
         }
     }
 
@@ -624,7 +360,7 @@ impl DesktopShell {
             pos2(rect.left() - 1.5 * rem, rect.top() - 0.4 * rem),
             pos2(rect.right() + 2.0 * rem, rect.bottom()),
         );
-        parts::clipped(kit, clip, |kit| {
+        kit.clipped(clip, |kit| {
             let mut intent = None;
             let mut y = rect.top() + pad - scroll;
             let width = rect.width() - 2.0 * pad;
@@ -674,310 +410,6 @@ impl DesktopShell {
             }
             intent
         })
-    }
-
-    fn teams_editor(
-        &mut self,
-        kit: &mut Kit,
-        rect: Rect,
-        id: u64,
-        fields: &mut TeamFields,
-        busy: bool,
-    ) -> Option<Intent> {
-        let rem = kit.rem;
-        let inner = kit.panel(rect, None, 7);
-        let editable = self.menu_team_controller_editable(id);
-        let mut intent = None;
-
-        // Name, controller, dice.
-        let head = Rect::from_min_size(inner.min, vec2(inner.width(), 3.8 * rem));
-        let dice = Rect::from_min_max(
-            pos2(head.right() - parts::dice_width(kit), head.top()),
-            head.max,
-        );
-        let kind = if fields.cpu == 0 { "Human" } else { "Computer" };
-        let pill_width = theme::measure(
-            kit.ui.ctx(),
-            kind,
-            1.0 * rem,
-            TextStyle::DisplayPlain(theme::INK),
-        )
-        .x + 1.8 * rem;
-        let pill = Rect::from_center_size(
-            pos2(dice.left() - 1.0 * rem - pill_width / 2.0, head.center().y),
-            vec2(pill_width, 2.2 * rem),
-        );
-        let name = Rect::from_min_max(
-            pos2(head.left(), head.center().y - 1.6 * rem),
-            pos2(pill.left() - 1.0 * rem, head.center().y + 1.6 * rem),
-        );
-        let limit = fields.name.chars().count().max(16);
-        parts::input(
-            kit,
-            Id::new(NAME_ID),
-            name,
-            "Team name",
-            &mut fields.name,
-            limit,
-            2.0 * rem,
-            theme::CRIMSON,
-            !busy,
-        );
-        let pill_state = parts::controller_pill(
-            kit,
-            Id::new("menu-teams-controller"),
-            pill,
-            kind,
-            fields.cpu != 0,
-            editable && !busy,
-        );
-        if pill_state.activated {
-            if fields.cpu == 0 {
-                fields.cpu = self.menu_team_cpu_memory().clamp(1, 100);
-            } else {
-                self.menu_team_remember_cpu(fields.cpu);
-                fields.cpu = 0;
-            }
-        } else if !editable
-            && (pill_state.click_at.is_some() || (pill_state.focused && kit.nav.actions.activate))
-        {
-            if pill_state.click_at.is_some() {
-                kit.cue(Cue::Denied);
-            }
-            kit.toast(
-                "Controller is fixed",
-                "Choose Human or Computer when creating a team.",
-            );
-        }
-        if parts::dice(kit, Id::new("menu-teams-dice"), dice, !busy).activated {
-            self.teams_roll(kit, fields, None);
-        }
-
-        // Eight worms in two columns.
-        let grid_top = head.bottom() + 1.0 * rem;
-        let column_gap = 0.9 * rem;
-        let column = (inner.width() - column_gap) / 2.0;
-        for worm in 0..8 {
-            let (col, row) = (worm % 2, worm / 2);
-            let row_rect = Rect::from_min_size(
-                pos2(
-                    inner.left() + col as f32 * (column + column_gap),
-                    grid_top + row as f32 * 2.6 * rem,
-                ),
-                vec2(column, 2.1 * rem),
-            );
-            parts::badge(
-                kit,
-                pos2(row_rect.left() + 0.8 * rem, row_rect.center().y),
-                worm + 1,
-            );
-            let field = Rect::from_min_max(
-                pos2(row_rect.left() + 2.1 * rem, row_rect.top()),
-                pos2(row_rect.right() - 2.3 * rem, row_rect.bottom()),
-            );
-            let limit = fields.worms[worm].chars().count().max(16);
-            parts::input(
-                kit,
-                Id::new(("menu-teams-worm", worm)),
-                field,
-                &format!("Worm {} name", worm + 1),
-                &mut fields.worms[worm],
-                limit,
-                1.05 * rem,
-                theme::INK,
-                !busy,
-            );
-            if parts::random_button(
-                kit,
-                Id::new(("menu-teams-worm-random", worm)),
-                pos2(row_rect.right() - 0.85 * rem, row_rect.center().y),
-                &format!("Random name for worm {}", worm + 1),
-                !busy,
-            )
-            .activated
-            {
-                self.teams_roll(kit, fields, Some(worm));
-            }
-        }
-
-        // Voice and CPU skill above the actions.
-        let actions = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 2.6 * rem), inner.max);
-        let row_bottom = actions.top() - 0.9 * rem;
-        let field_height = 2.9 * rem;
-        let preset_height = 1.9 * rem;
-        let half = (inner.width() - 1.0 * rem) / 2.0;
-        let field_top = if fields.cpu != 0 {
-            row_bottom - preset_height - 0.4 * rem - field_height
-        } else {
-            row_bottom - field_height
-        };
-        let voice = Rect::from_min_size(pos2(inner.left(), field_top), vec2(half, field_height));
-        let shown = if fields.bank.is_empty() {
-            "None".to_owned()
-        } else {
-            fields.bank.clone()
-        };
-        let step = kit.stepper(Id::new("menu-teams-voice"), voice, "Voice", &shown, !busy);
-        if step != 0 {
-            match step_voice(&self.menu.teams.voices, &fields.bank, step).map(str::to_owned) {
-                Some(next) => {
-                    fields.bank = next;
-                    let line = PREVIEW_LINES[self.menu.teams.line % PREVIEW_LINES.len()];
-                    self.menu.teams.line += 1;
-                    self.teams_preview_voice(&fields.bank, line);
-                }
-                None => kit.cue(Cue::Denied),
-            }
-        }
-        if fields.cpu != 0 {
-            let skill = Rect::from_min_size(
-                pos2(voice.right() + 1.0 * rem, field_top),
-                vec2(half, field_height),
-            );
-            let step = kit.stepper(
-                Id::new("menu-teams-skill"),
-                skill,
-                "CPU skill",
-                &fields.cpu.to_string(),
-                !busy,
-            );
-            if step != 0 {
-                let next = step_skill(fields.cpu, step);
-                if next == fields.cpu {
-                    kit.cue(Cue::Denied);
-                }
-                fields.cpu = next;
-            }
-            let mut x = skill.right();
-            for (label, value) in PRESETS.iter().rev() {
-                let width = theme::measure(
-                    kit.ui.ctx(),
-                    label,
-                    0.95 * rem,
-                    TextStyle::DisplayPlain(theme::INK),
-                )
-                .x + 1.6 * rem;
-                let chip = Rect::from_min_size(
-                    pos2(x - width, row_bottom - preset_height),
-                    vec2(width, preset_height),
-                );
-                x -= width + 0.4 * rem;
-                if parts::chip(
-                    kit,
-                    Id::new(("menu-teams-preset", *value)),
-                    chip,
-                    label,
-                    fields.cpu == *value,
-                    !busy,
-                )
-                .activated
-                {
-                    fields.cpu = *value;
-                }
-            }
-        }
-
-        // Delete, Cancel, Save.
-        let delete = Rect::from_min_size(
-            pos2(actions.left() + 0.2 * rem, actions.top()),
-            vec2(8.0 * rem, actions.height()),
-        );
-        if parts::danger_link(
-            kit,
-            Id::new("menu-teams-delete"),
-            delete,
-            "Delete team",
-            !busy,
-        )
-        .activated
-        {
-            intent = Some(Intent::Delete(id));
-        }
-        let save = Rect::from_min_max(
-            pos2(actions.right() - 7.0 * rem, actions.top()),
-            actions.max,
-        );
-        let cancel = Rect::from_min_size(
-            pos2(save.left() - 0.8 * rem - 7.0 * rem, actions.top()),
-            vec2(7.0 * rem, actions.height()),
-        );
-        if kit
-            .button(
-                Id::new("menu-teams-cancel"),
-                cancel,
-                "Cancel",
-                ButtonStyle::Ghost,
-                !busy,
-            )
-            .activated
-        {
-            intent = Some(Intent::Cancel);
-        }
-        if kit
-            .button(
-                Id::new("menu-teams-save"),
-                save,
-                "Save",
-                ButtonStyle::Primary,
-                !busy,
-            )
-            .activated
-        {
-            intent = Some(Intent::Save);
-        }
-        intent
-    }
-
-    /// Randomise from X anywhere on the screen.
-    fn teams_randomise(&mut self, kit: &mut Kit) {
-        let Some(mut fields) = self.menu_team_fields() else {
-            return;
-        };
-        self.teams_roll(kit, &mut fields, None);
-        self.menu_team_set_fields(fields);
-    }
-
-    /// Draw names from the original random list.
-    fn teams_roll(&mut self, kit: &mut Kit, fields: &mut TeamFields, worm: Option<usize>) {
-        match self.roll_original_team_names(fields, worm) {
-            Ok(()) => {
-                kit.cue(Cue::Pop);
-                if worm.is_none() {
-                    self.menu.audio.say(&mut self.audio, audio::Line::Laugh);
-                }
-            }
-            Err(error) => {
-                kit.cue(Cue::Denied);
-                kit.toast("No random names", &error);
-            }
-        }
-    }
-
-    /// Say `line` in `bank`'s voice, resolved as a match resolves team
-    /// speech: a saved bank's own sound, else the original bank folder, else
-    /// the default speech.
-    fn teams_preview_voice(&mut self, bank: &str, line: &str) {
-        let Some(source) = self.source.clone() else {
-            return;
-        };
-        if !bank.is_empty()
-            && let Some(resolver) = self.bank_panel.audio_resolver()
-            && let Ok(Some(resolved)) = resolver.resolve(&source, AudioChannel::Speech, bank, line)
-        {
-            let _ = self.audio.replace(AudioChannel::Speech, resolved.input);
-            return;
-        }
-        let read = |path: String| source.read(&path).ok().map(|data| data.bytes);
-        let bytes = (!bank.is_empty() && !bank.contains(['/', '\\']))
-            .then(|| read(format!("Data/Wav/Speech/{bank}/{line}")))
-            .flatten()
-            .or_else(|| read(format!("Data/Wav/Speech/{line}")));
-        if let Some(bytes) = bytes {
-            let length = bytes.len() as u64;
-            if let Ok(input) = AudioInput::new(Cursor::new(bytes), length, AudioFormat::Wav) {
-                let _ = self.audio.replace(AudioChannel::Speech, input);
-            }
-        }
     }
 
     fn teams_apply(&mut self, kit: &mut Kit, intent: Intent) {
@@ -1112,63 +544,5 @@ impl DesktopShell {
                 kit.nav.set_focus(roster_id(id));
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn meta_names_controller_skill_and_voice() {
-        assert_eq!(team_meta(0, "French"), "Human · French");
-        assert_eq!(team_meta(50, "Stifflip"), "Computer · skill 50 · Stifflip");
-        assert_eq!(team_meta(0, ""), "Human");
-    }
-
-    #[test]
-    fn skill_stays_in_range() {
-        assert_eq!(step_skill(50, 1), 51);
-        assert_eq!(step_skill(1, -1), 1);
-        assert_eq!(step_skill(100, 1), 100);
-        // Imported words outside 1–100 come back into range on a step.
-        assert_eq!(step_skill(250, -1), 100);
-        assert_eq!(step_skill(i32::MAX, 1), 100);
-    }
-
-    #[test]
-    fn voices_wrap_and_match_case_insensitively() {
-        let voices: Vec<String> = ["Australian", "Default", "French"]
-            .iter()
-            .map(|v| v.to_string())
-            .collect();
-        assert_eq!(step_voice(&voices, "default", 1), Some("French"));
-        assert_eq!(step_voice(&voices, "French", 1), Some("Australian"));
-        assert_eq!(step_voice(&voices, "Australian", -1), Some("French"));
-        assert_eq!(step_voice(&voices, "Missing", 1), Some("Australian"));
-        assert_eq!(step_voice(&voices, "Missing", -1), Some("French"));
-        assert_eq!(step_voice(&[], "French", 1), None);
-    }
-
-    #[test]
-    fn play_pool_follows_the_library_by_identity() {
-        let (a, b, stale) = (vec![1u8; 4], vec![2u8; 4], vec![9u8; 4]);
-        let library = [(7, a.as_slice()), (8, b.as_slice()), (9, a.as_slice())];
-        // Identical records pair with distinct library teams.
-        let pool = [b.clone(), a.clone(), stale, a.clone(), a.clone()];
-        let ids = pool_ids(&pool, &library);
-        assert_eq!(ids, [Some(8), Some(7), None, Some(9), None]);
-        // Team 8 was renamed and 7 deleted; 10 was added. Selected: 8, the
-        // unknown record, then 7.
-        let (extras, selection) = rebuild_pool(&[8, 9, 10], &ids, &[(0, 4), (2, 3), (1, 2)]);
-        assert_eq!(extras, [2, 4]);
-        assert_eq!(selection, [(0, 4), (3, 3)]);
-    }
-
-    #[test]
-    fn reveal_scrolls_just_enough() {
-        assert_eq!(reveal(0.0, 10.0, 20.0, 100.0), 0.0);
-        assert_eq!(reveal(50.0, 10.0, 20.0, 100.0), 10.0);
-        assert_eq!(reveal(0.0, 90.0, 130.0, 100.0), 30.0);
     }
 }

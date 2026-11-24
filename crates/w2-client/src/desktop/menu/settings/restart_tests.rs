@@ -32,7 +32,6 @@ fn settings_survive_a_restart() {
         );
     first.menu.settings.audio_unsaved = true;
     first.leave_settings_page();
-    // Display.
     first.menu.settings.prefs.size = 125;
     first.menu.settings.prefs.live_background = false;
     first.menu.settings.prefs.fullscreen = true;
@@ -43,7 +42,6 @@ fn settings_survive_a_restart() {
     // Censoring, changed on the original Video page, follows into the record.
     first.set_censor_chat(false);
     first.sync_menu_preferences(&ctx);
-    // Accessibility.
     first
         .apply_comfort(Comfort {
             reduced_motion: true,
@@ -53,11 +51,9 @@ fn settings_survive_a_restart() {
             ..first.comfort
         })
         .unwrap();
-    // Controls: the other preset.
     let classic = first.game_input.applied != controller_input::gameplay::Bindings::classic();
     first.game_input.choose_preset(classic);
     first.commit_game_controls().unwrap();
-    // Online identity (the profile chip).
     first.set_player_identity("Tester", 7);
     // Classic menus last: it leaves the modern menu.
     first.set_classic_menus(true);

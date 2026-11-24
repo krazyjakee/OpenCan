@@ -5,70 +5,23 @@ use crate::cue_audio::{
     ActorAudioIdentity,
     producer::{ActorBankBinding, MovementAudioProjection},
 };
-use crate::desktop::hotseat::{HotseatFactory, HotseatLaunch, PreparedHotseat};
+use crate::desktop::hotseat::{HotseatLaunch, PreparedHotseat};
 use std::sync::Arc;
 
 #[derive(Default)]
 pub struct NormalHotseatFactory;
 
-struct LandscapeHotseatFactory {
-    landscape: Arc<[u8]>,
-    selected_path: String,
-}
-
-impl HotseatFactory for LandscapeHotseatFactory {
-    fn prepare_background(
-        &mut self,
-        launch: HotseatLaunch<'_>,
-        cache: &super::MatchPreparationCache,
-    ) -> Option<Result<super::PreparationJob, String>> {
-        let landscape = (self.selected_path == launch.resources.landscape_path)
-            .then(|| Arc::clone(&self.landscape));
-        Some(cache.spawn(launch, landscape))
-    }
-    fn uses_retained_landscape(&self) -> bool {
-        true
-    }
-    fn prepare(&mut self, launch: HotseatLaunch<'_>) -> Result<PreparedHotseat, String> {
-        let runtime = if self.selected_path == launch.resources.landscape_path {
-            NormalHotseatFactory::prepare_runtime_with_landscape(launch, &self.landscape)?
-        } else {
-            //Choosing a different original path must not silently reuse the
-            //previous generated selection retained for rematches.
-            NormalHotseatFactory::prepare_runtime(launch)?
-        };
-        Ok(PreparedHotseat {
-            acceptance: runtime.core.acceptance,
-            runtime: Box::new(crate::action_replay::ActionReplayRuntime::new(runtime)),
-        })
-    }
-}
-
-impl HotseatFactory for NormalHotseatFactory {
-    fn prepare_background(
-        &mut self,
-        launch: HotseatLaunch<'_>,
-        cache: &super::MatchPreparationCache,
-    ) -> Option<Result<super::PreparationJob, String>> {
-        Some(cache.spawn(launch, None))
-    }
-    fn prepare(&mut self, launch: HotseatLaunch<'_>) -> Result<PreparedHotseat, String> {
-        let runtime = Self::prepare_runtime(launch)?;
-        Ok(PreparedHotseat {
-            acceptance: runtime.core.acceptance,
-            runtime: Box::new(crate::action_replay::ActionReplayRuntime::new(runtime)),
-        })
-    }
-}
-
 impl NormalHotseatFactory {
-    /// Bind the in-memory selection to the normal Setup path identity. A later
-    /// original-path selection returns to ordinary indexed resource loading.
-    pub fn with_selected_landscape(path: String, landscape: Arc<[u8]>) -> impl HotseatFactory {
-        LandscapeHotseatFactory {
-            landscape,
-            selected_path: path,
-        }
+    /// Prepare a match using an optional pre-matched user landscape.
+    pub fn prepare(
+        launch: HotseatLaunch<'_>,
+        landscape: Option<&[u8]>,
+    ) -> Result<PreparedHotseat, String> {
+        let runtime = Self::prepare_runtime_inner(launch, landscape, None)?;
+        Ok(PreparedHotseat {
+            acceptance: runtime.core.acceptance,
+            runtime: Box::new(crate::action_replay::ActionReplayRuntime::new(runtime)),
+        })
     }
 
     /// Typed preparation is also the deterministic acceptance consumer. The

@@ -5,91 +5,61 @@ use crate::desktop::frontend_ui::controls::portable_button as file_button;
 
 impl DesktopShell {
     pub(super) fn original_team_library_root(&mut self, ui: &mut ui::Ui) {
-        ui::CentralPanel::default()
-            .frame(ui::Frame::NONE.fill(ui::Color32::BLACK))
-            .show(ui, |ui| {
-                let viewport = ui.available_size();
-                let baseline = ui::vec2(636.0, 431.0);
-                ui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let (space, _) =
-                            ui.allocate_exact_size(viewport.max(baseline), ui::Sense::hover());
-                        let origin = ui::pos2(
-                            (space.center().x - baseline.x / 2.0).floor(),
-                            (space.center().y - baseline.y / 2.0).floor(),
+        let baseline = ui::vec2(636.0, 431.0);
+        self.show_original_canvas(ui, baseline, 0.0, |this, ui, origin| {
+            controls::at(
+                ui,
+                ui::Rect::from_min_size(origin, baseline),
+                "original-team-library-root",
+                |ui| {
+                    if this.team_panel.frontend_delete.is_some() || this.team_panel.frontend_reload
+                    {
+                        ui.disable();
+                    }
+                    if let Some(texture) = this.menu_panel.original_texture(227) {
+                        ui.painter().image(
+                            texture.id(),
+                            controls::rect(origin, 0.0, -23.0, 638.0, 454.0),
+                            ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
+                            ui::Color32::WHITE,
                         );
-                        self.menu_panel.paint_background(ui.painter(), 227, origin);
-                        controls::at(
-                            ui,
-                            ui::Rect::from_min_size(origin, baseline),
-                            "original-team-library-root",
-                            |ui| {
-                                if self.team_panel.frontend_delete.is_some()
-                                    || self.team_panel.frontend_reload
-                                {
-                                    ui.disable();
-                                }
-                                if let Some(texture) = self.menu_panel.original_texture(227) {
-                                    ui.painter().image(
-                                        texture.id(),
-                                        ui::Rect::from_min_size(
-                                            origin + ui::vec2(0.0, -23.0),
-                                            ui::vec2(638.0, 454.0),
-                                        ),
-                                        ui::Rect::from_min_max(ui::Pos2::ZERO, ui::pos2(1.0, 1.0)),
-                                        ui::Color32::WHITE,
-                                    );
-                                }
-                                if controls::button(
-                                    ui,
-                                    ui::Rect::from_min_size(
-                                        origin + ui::vec2(8.0, 5.0),
-                                        ui::vec2(66.0, 22.0),
-                                    ),
-                                    "team-library-back",
-                                    "Back",
-                                    true,
-                                    false,
-                                )
-                                .clicked()
-                                {
-                                    self.request_back();
-                                }
-                                controls::label(
-                                    ui,
-                                    ui::Rect::from_min_size(
-                                        origin + ui::vec2(88.0, 7.0),
-                                        ui::vec2(300.0, 20.0),
-                                    ),
-                                    "Team library",
-                                );
-                                let panel = ui::Rect::from_min_size(
-                                    origin + ui::vec2(12.0, 38.0),
-                                    ui::vec2(612.0, 321.0),
-                                );
-                                controls::bevel(ui.painter(), panel, false, Some(controls::GRAY));
-                                controls::at(
-                                    ui,
-                                    panel.shrink(8.0),
-                                    "original-team-library-scroll",
-                                    |ui| {
-                                        ui::ScrollArea::vertical()
-                                            .max_height(panel.height() - 16.0)
-                                            .show(ui, |ui| self.original_team_library_files(ui));
-                                    },
-                                );
-                                ui.put(
-                                    ui::Rect::from_min_size(
-                                        origin + ui::vec2(119.0, 377.0),
-                                        ui::vec2(487.0, 44.0),
-                                    ),
-                                    ui::Label::new(&self.team_panel.message).wrap(),
-                                );
-                            },
-                        );
-                    });
-            });
+                    }
+                    if controls::button(
+                        ui,
+                        controls::rect(origin, 8.0, 5.0, 66.0, 22.0),
+                        "team-library-back",
+                        "Back",
+                        true,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        this.request_back();
+                    }
+                    controls::label(
+                        ui,
+                        controls::rect(origin, 88.0, 7.0, 300.0, 20.0),
+                        "Team library",
+                    );
+                    let panel = controls::rect(origin, 12.0, 38.0, 612.0, 321.0);
+                    controls::bevel(ui.painter(), panel, false, Some(controls::GRAY));
+                    controls::at(
+                        ui,
+                        panel.shrink(8.0),
+                        "original-team-library-scroll",
+                        |ui| {
+                            ui::ScrollArea::vertical()
+                                .max_height(panel.height() - 16.0)
+                                .show(ui, |ui| this.original_team_library_files(ui));
+                        },
+                    );
+                    ui.put(
+                        controls::rect(origin, 119.0, 377.0, 487.0, 44.0),
+                        ui::Label::new(&this.team_panel.message).wrap(),
+                    );
+                },
+            );
+        });
         self.original_team_file_choices(ui.ctx());
     }
 

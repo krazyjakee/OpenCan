@@ -95,9 +95,6 @@ impl RetainedOptionProjection {
     pub fn default_friction_byte(&self) -> u8 {
         self.default_friction_byte
     }
-    pub fn friction_source(&self) -> FrictionSource {
-        self.friction_source
-    }
     pub fn projection(&self) -> &OptionProjection {
         &self.projection
     }
