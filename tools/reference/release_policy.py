@@ -26,7 +26,7 @@ MAX_TOTAL_BYTES = 128 * 1024 * 1024
 HASH_CHUNK_BYTES = 1024 * 1024
 PLATFORMS = ("linux", "windows", "macos")
 CLIENT_NAMES = {"w2-client", "w2-client.exe"}
-LAYOUTS = ("flat", "macos-app")
+LAYOUTS = ("flat", "macos-app", "macos-app-signed")
 MAX_PLIST_BYTES = 16 * 1024
 MACOS_TARGETS = {
     "x86_64-apple-darwin": ("x86_64", 0x01000007),
@@ -41,6 +41,21 @@ MACOS_DIRECTORIES = (
     MACOS_BUNDLE, f"{MACOS_BUNDLE}/Contents",
     f"{MACOS_BUNDLE}/Contents/MacOS", f"{MACOS_BUNDLE}/Contents/Resources",
 )
+MACOS_SIGNATURE_DIRECTORY = f"{MACOS_BUNDLE}/Contents/_CodeSignature"
+MACOS_SIGNATURE_FILES = {
+    f"{MACOS_SIGNATURE_DIRECTORY}/CodeResources": 64 * 1024,
+    f"{MACOS_BUNDLE}/Contents/CodeResources": 64 * 1024,
+}
+
+
+def macos_members(signed):
+    directories = MACOS_DIRECTORIES
+    files = {MACOS_CLIENT: MAX_CLIENT_BYTES, MACOS_README: MAX_README_BYTES,
+             MACOS_PLIST: MAX_PLIST_BYTES, MACOS_NOTICES: MAX_NOTICES_BYTES}
+    if signed:
+        directories += (MACOS_SIGNATURE_DIRECTORY,)
+        files.update(MACOS_SIGNATURE_FILES)
+    return directories, files
 
 
 def macos_plist(target):
@@ -111,10 +126,14 @@ def _open_regular(path, expected):
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     with os.fdopen(os.open(path, flags), "rb") as handle:
         actual = os.fstat(handle.fileno())
+        # Windows lstat infers execute bits from the file extension. fstat has
+        # only the handle and reports the file's attributes without those bits.
+        mode_mask = ~0o111 if os.name == "nt" else ~0
         if (not stat.S_ISREG(actual.st_mode)
                 or (actual.st_dev, actual.st_ino, actual.st_size)
                 != (expected.st_dev, expected.st_ino, expected.st_size)
-                or actual.st_mode != expected.st_mode or actual.st_nlink != expected.st_nlink):
+                or (actual.st_mode & mode_mask) != (expected.st_mode & mode_mask)
+                or actual.st_nlink != expected.st_nlink):
             raise ValueError(f"Release file changed before checking: {path.name}")
         yield handle
 
@@ -207,10 +226,8 @@ def _executable_format(handle, size, platform):
     return "mach-o"
 
 
-def _check_macos_app(directory, root, target):
-    directories = set(MACOS_DIRECTORIES)
-    files = {MACOS_CLIENT: MAX_CLIENT_BYTES, MACOS_README: MAX_README_BYTES,
-             MACOS_PLIST: MAX_PLIST_BYTES, MACOS_NOTICES: MAX_NOTICES_BYTES}
+def _check_macos_app(directory, root, target, layout):
+    directories, files = macos_members(layout == "macos-app-signed")
     entries = {}
     found_directories = set()
     pending = [(directory, "")]
@@ -238,7 +255,7 @@ def _check_macos_app(directory, root, target):
                     entries[relative] = (path, metadata)
                 else:
                     raise ValueError(f"Unexpected macOS app entry: {relative}")
-    if found_directories != directories or entries.keys() != files.keys():
+    if found_directories != set(directories) or entries.keys() != files.keys():
         raise ValueError("macOS app is missing required files or directories")
     total = sum(metadata.st_size for _, metadata in entries.values())
     if total > MAX_TOTAL_BYTES:
@@ -268,10 +285,19 @@ def _check_macos_app(directory, root, target):
         client_hash = _digest(client, client_stat.st_size, MAX_CLIENT_BYTES)
     if client_hash in ORIGINAL_BINARY_HASHES:
         raise ValueError("Release client matches a pinned original executable hash")
+    signature = []
+    if layout == "macos-app-signed":
+        for name, limit in MACOS_SIGNATURE_FILES.items():
+            path, metadata = entries[name]
+            if metadata.st_size == 0:
+                raise ValueError(f"Empty macOS signature file: {name}")
+            with _open_regular(path, metadata) as handle:
+                signature.append({"path": name, "bytes": metadata.st_size,
+                                  "sha256": _digest(handle, metadata.st_size, limit)})
     return {
-        "schema_version": 1, "platform": "macos", "layout": "macos-app",
+        "schema_version": 1, "platform": "macos", "layout": layout,
         "target": declared_target, "architecture": MACOS_TARGETS[declared_target][0],
-        "total_bytes": total, "directories": list(MACOS_DIRECTORIES),
+        "total_bytes": total, "directories": list(directories),
         "files": [
             {"path": MACOS_CLIENT, "bytes": client_stat.st_size,
              "sha256": client_hash, "format": executable_format},
@@ -280,6 +306,7 @@ def _check_macos_app(directory, root, target):
             {"path": MACOS_PLIST, "bytes": plist_stat.st_size,
              "sha256": hashlib.sha256(plist_bytes).hexdigest()},
             {"path": MACOS_NOTICES, "bytes": notices_stat.st_size, "sha256": notices_hash},
+            *signature,
         ],
     }
 
@@ -292,7 +319,7 @@ def check(directory, platform, root=REPO, layout="flat", target=None):
     """
     if platform not in PLATFORMS:
         raise ValueError(f"Unsupported release platform: {platform}")
-    if layout not in LAYOUTS or (layout == "macos-app" and platform != "macos"):
+    if layout not in LAYOUTS or (layout != "flat" and platform != "macos"):
         raise ValueError(f"Unsupported release layout for {platform}: {layout}")
     if target is not None and (platform != "macos" or target not in MACOS_TARGETS):
         raise ValueError(f"Unsupported macOS target: {target}")
@@ -301,8 +328,8 @@ def check(directory, platform, root=REPO, layout="flat", target=None):
         raise ValueError("Release directory cannot contain parent traversal")
     if not stat.S_ISDIR(directory.lstat().st_mode):
         raise ValueError("Release directory must be a directory, not a symlink")
-    if layout == "macos-app":
-        return _check_macos_app(directory, root, target)
+    if layout != "flat":
+        return _check_macos_app(directory, root, target, layout)
     if target is not None:
         raise ValueError("An explicit target requires the macos-app layout")
     client_name = "w2-client.exe" if platform == "windows" else "w2-client"

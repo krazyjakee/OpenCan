@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import package_macos
+import release_inspect
 import release_policy
 from test_release_policy import mach_o
 
@@ -105,6 +106,29 @@ class MacosPackageTests(unittest.TestCase):
                     self.assertEqual(archive.read(release_policy.MACOS_README), self.readme)
                     self.assertEqual(archive.read(release_policy.MACOS_PLIST), release_policy.macos_plist(target))
                     self.assertEqual(archive.read(release_policy.MACOS_NOTICES), self.notices)
+
+    def test_signed_archive_requires_only_the_resource_seal_and_ticket(self):
+        stage = self.base / "signed-stage"
+        package_macos.stage_app(self.stage, stage, self.target, root=self.root)
+        signature = stage / release_policy.MACOS_SIGNATURE_DIRECTORY
+        signature.mkdir()
+        signature.chmod(0o755)
+        for name in release_policy.MACOS_SIGNATURE_FILES:
+            path = stage / name
+            path.write_bytes(b"synthetic signature metadata")
+            path.chmod(0o644)
+        checked = release_policy.check(stage, "macos", root=self.root, layout="macos-app-signed")
+        package_macos.archive_app(stage, self.output, checked)
+        profile = "client-macos-app-signed"
+        archived = release_inspect.inspect(self.output, profile, root=self.root)
+        staged = release_inspect.inspect(stage, profile, root=self.root)
+        self.assertEqual(archived["tree_sha256"], staged["tree_sha256"])
+        with self.assertRaisesRegex(ValueError, "owned bundle layout"):
+            release_inspect.inspect(self.output, "client-macos-app", root=self.root)
+        ticket = stage / f"{release_policy.MACOS_BUNDLE}/Contents/CodeResources"
+        ticket.unlink()
+        with self.assertRaisesRegex(ValueError, "missing required files"):
+            release_inspect.inspect(stage, profile, root=self.root)
 
     def test_invalid_flat_inputs_targets_and_source_identity_create_no_delivery(self):
         for target in ["unknown", "aarch64-apple-darwin"]:

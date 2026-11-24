@@ -247,9 +247,10 @@ to `## <version> — <date>` and copy the file into the What's new notes in
 installed and started in Ubuntu 22.04 and Fedora containers. Pushing a tag `v<workspace version>` (optionally with a
 pre-release suffix, published as a prerelease) publishes every archive,
 installer, `.sha256` and provenance file as a GitHub release. A manual run
-builds `<version>-dev.g<commit>` artifacts without publishing.
-Every job runs on the project's self-hosted Linux runners (label `wormies`),
-whose containers persist between jobs. The scripts in
+builds `<version>-dev.g<commit>` artifacts without publishing. Select **Sign
+and verify Windows and macOS packages** to test release signing on a manual run.
+Cross-builds run on the project's self-hosted Linux runners (label `wormies`).
+The scripts in
 [`tools/ci`](../tools/ci) skip packages that are already installed and keep
 each job's Cargo target, the Linux sysroot and the macOS SDK beside the
 checkout, so later runs reuse compiled dependencies and downloads.
@@ -258,15 +259,14 @@ checkout, so later runs reuse compiled dependencies and downloads.
   from a pinned, checksummed URL; the SDK never enters an artifact. Apple
   Silicon clients carry the linker's ad-hoc signature. C in dependencies
   (`ring`) needs `CC_<target>` set to the same clang with `--target` and
-  `-isysroot`, and `AR_<target>=llvm-ar`, as `release.yml` does. The DMG is an ISO 9660
-  image (`genisoimage`) that macOS opens as a disk image. A Mac client cannot
-  start on Linux, so verification checks its Mach-O header and that every
-  signed page matches its code signature instead.
-- The MSI is built with msitools' `wixl` (0.103 or newer) in
+  `-isysroot`, and `AR_<target>=llvm-ar`, as `release.yml` does. The unsigned
+  preview path checks Mach-O headers and signature pages on Linux and uses
+  `genisoimage` to build the DMG.
+- The unsigned MSI preview is built with msitools' `wixl` (0.103 or newer) in
   [`tools/ci/msi.Dockerfile`](../tools/ci/msi.Dockerfile). Off
   Windows, verification extracts it with `msiextract` and checks its files
-  and Start menu shortcut instead of installing it; the client is not
-  started.
+  and Start menu shortcut. The signed release uses WiX 3 on Windows and
+  verifies installation, startup and uninstall.
 
 CI runners are exempt from the `CARGO_BUILD_JOBS=1` slot rule.
 
@@ -289,8 +289,15 @@ in the user folder (`$XDG_CONFIG_HOME/worms2` or `~/.config/worms2` on Linux,
 and are never migrated or removed by packaging. Keep `THIRD_PARTY_NOTICES.md`
 beside the client.
 
-**Signing macOS builds.** Packaging never signs or notarises. A signed release
-must sign the app with a Developer ID identity, secure timestamp and hardened
-runtime, notarise it with `xcrun notarytool`, staple the ticket, and then
-rebuild the zip. The release policy needs a reviewed profile for the signature
-files before such a bundle passes.
+**Release signing.** Tagged releases require the Windows and macOS signing
+jobs to pass. Windows uses Daccord's Certum SimplySign credentials
+(`SIMPLYSIGN_USER` and `SIMPLYSIGN_TOTP_SECRET`) to timestamp and sign both the
+portable executable and the MSI. The timestamp URL defaults to Certum's
+`http://time.certum.pl` and can be set with the `WINDOWS_TIMESTAMP_URL`
+repository variable. macOS uses Daccord's Developer ID certificate
+(`DEVELOPER_ID_CERT_P12`, `CERT_P12_PASSWORD`, `APPLE_TEAM_ID`) and App Store
+Connect notary credentials (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`).
+The app uses hardened runtime and carries a stapled ticket in both the ZIP
+and DMG. The DMG has its own signature and ticket. The native jobs regenerate
+checksums and archive provenance after signing and record the final installer
+hashes. The `client` provenance entry records the reproducible build input.

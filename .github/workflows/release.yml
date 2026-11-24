@@ -5,21 +5,19 @@
 # workflow artifacts only. Tag a main commit whose CI passed: the release does
 # not rerun the test suite.
 #
-# Every job runs on the self-hosted runners (myoung34 Ubuntu 22.04 images
-# labelled `wormies`, using the host's Docker daemon). Each build keeps its
-# Cargo target, the Linux sysroot and the macOS SDK beside the checkout, so
-# repeat releases reuse compiled dependencies and downloads.
-# - Windows is cross-built with MinGW; its MSI is built with msitools' wixl in
-#   tools/ci/msi.Dockerfile and checked by extracting it (not installed).
-# - macOS is cross-built with clang and lld against a pinned macOS SDK. The
-#   DMG is an ISO 9660 image macOS opens as a disk image. A Mac client cannot
-#   start here, so its Mach-O header and ad-hoc signature are checked instead.
+# Reproducible builds run on the self-hosted Linux runners. Tagged Windows
+# and macOS packages are signed and verified on native GitHub-hosted runners.
 name: Release
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and verify Windows and macOS packages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -126,14 +124,14 @@ jobs:
             --platform '${{ matrix.platform }}' --release-version "$VERSION" --repeat \
             ${{ matrix.target_option }} ${SYSROOT_OPTION:-}
       - name: Package native installers
-        if: matrix.formats
+        if: matrix.formats && (matrix.platform == 'linux' || !(github.ref_type == 'tag' || inputs.sign))
         run: python3 tools/reference/package_installers.py "$RUNNER_TEMP"/release/out/*.provenance.json --formats '${{ matrix.formats }}'
       # wixl needs msitools 0.103; the runner image is Ubuntu 22.04, so the MSI
       # is built and checked in tools/ci/msi.Dockerfile (Ubuntu 24.04). Files
       # are copied in and out because the host's Docker daemon cannot see this
       # runner's paths.
       - name: Package and check the MSI
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows' && !(github.ref_type == 'tag' || inputs.sign)
         run: |
           docker build -q -t opencan-msi -f tools/ci/msi.Dockerfile tools/ci
           out="$RUNNER_TEMP/release/out"
@@ -150,7 +148,7 @@ jobs:
           docker rm -f "$id" >/dev/null
           exit "$status"
       - name: Verify packages, installation and startup
-        if: matrix.platform != 'windows'
+        if: matrix.platform == 'linux' || (matrix.platform == 'macos' && !(github.ref_type == 'tag' || inputs.sign))
         run: |
           python3 tools/reference/verify_installation.py "$RUNNER_TEMP/release/out" \
             --platform '${{ matrix.platform }}' --system-install --logs "$RUNNER_TEMP/release/logs"
@@ -186,14 +184,135 @@ jobs:
           path: ${{ runner.temp }}/release/logs
           if-no-files-found: ignore
       - name: Upload packages
+        if: matrix.platform == 'linux' || !(github.ref_type == 'tag' || inputs.sign)
         uses: actions/upload-artifact@v4
         with:
           name: opencan-${{ matrix.platform }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/release/out/*
           if-no-files-found: error
+      - name: Upload signing inputs
+        if: matrix.platform != 'linux' && (github.ref_type == 'tag' || inputs.sign)
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release/out/*
+          if-no-files-found: error
+          retention-days: 3
+
+  sign-windows:
+    name: Sign Windows x86_64
+    needs: build
+    if: github.ref_type == 'tag' || inputs.sign
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://time.certum.pl' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Daccord signing helpers
+        uses: actions/checkout@v4
+        with:
+          repository: DaccordProject/daccord
+          ref: e1839132b978eb794f501707aa0d5d8428f7b9ce
+          path: daccord-signing
+          sparse-checkout: dist
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-windows-x86_64
+          path: ${{ runner.temp }}/release/unsigned
+      - name: Stage the checked build
+        run: python tools/reference/release_signing.py stage-windows "$env:RUNNER_TEMP/release"
+      - name: Open SimplySign session
+        env:
+          SIMPLYSIGN_USER: ${{ secrets.SIMPLYSIGN_USER }}
+          SIMPLYSIGN_TOTP_SECRET: ${{ secrets.SIMPLYSIGN_TOTP_SECRET }}
+        run: ./daccord-signing/dist/simplysign-login.ps1 -Required
+      - name: Sign executable and build portable ZIP and MSI
+        run: |
+          $release = "$env:RUNNER_TEMP/release"
+          ./daccord-signing/dist/sign-windows.ps1 -Required "$release/stage/w2-client.exe"
+          python tools/reference/release_signing.py package-windows $release
+      - name: Sign MSI and record final artifact hashes
+        run: |
+          $release = "$env:RUNNER_TEMP/release"
+          $msi = Get-ChildItem -LiteralPath "$release/out" -Filter '*.msi'
+          if (@($msi).Count -ne 1) { throw 'Expected one Windows installer' }
+          ./daccord-signing/dist/sign-windows.ps1 -Required $msi.FullName
+          python tools/reference/release_signing.py finish-windows $release
+      - name: Verify signatures, install, start and uninstall
+        run: >-
+          python tools/reference/verify_installation.py "$env:RUNNER_TEMP/release/out"
+          --platform windows --require-signing --logs "$env:RUNNER_TEMP/release/logs"
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-signed-windows-x86_64
+          path: ${{ runner.temp }}/release/logs
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencan-windows-x86_64
+          path: ${{ runner.temp }}/release/out/*
+          if-no-files-found: error
+
+  sign-macos:
+    name: Sign macOS ${{ matrix.arch }}
+    needs: build
+    if: github.ref_type == 'tag' || inputs.sign
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-15-intel
+          - arch: aarch64
+            runner: macos-15
+    env:
+      APPLE_SIGNING_AVAILABLE: ${{ secrets.DEVELOPER_ID_CERT_P12 != '' && secrets.CERT_P12_PASSWORD != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8_BASE64 != '' && secrets.APPLE_TEAM_ID != '' }}
+    steps:
+      - name: Require signing credentials
+        if: env.APPLE_SIGNING_AVAILABLE != 'true'
+        run: |
+          echo '::error::Developer ID and App Store Connect credentials are required to sign macOS packages'
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release/unsigned
+      - uses: apple-actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
+        with:
+          p12-file-base64: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+          p12-password: ${{ secrets.CERT_P12_PASSWORD }}
+      - name: Sign and notarize the app and disk image
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 tools/reference/release_signing.py macos "$RUNNER_TEMP/release"
+      - name: Verify signatures, notarization and startup
+        run: >-
+          python3 tools/reference/verify_installation.py "$RUNNER_TEMP/release/out"
+          --platform macos --require-signing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencan-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release/out/*
+          if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, sign-windows, sign-macos]
     if: github.ref_type == 'tag'
     runs-on: [self-hosted, wormies]
     permissions:
@@ -231,7 +350,7 @@ jobs:
 
           Supply your own original Worms 2 data. No original binaries, artwork, audio or decoded assets are included. Choose the data folder in Settings, or start the client with `--asset-root "/path/to/Worms 2"`. See the README and the support matrix for what is supported.
 
-          Linux x86_64 on X11 is the supported platform. CI installs and starts the Linux packages; the Windows MSI and the macOS apps are built and checked on Linux without being installed or started. Windows and macOS builds have not been played on real hardware. Windows installers are not signed, and Mac apps are unsigned and not notarized: if macOS blocks the first launch, use System Settings > Privacy & Security > Open Anyway.
+          Linux x86_64 on X11 is the supported gameplay platform. CI verifies and starts the Linux packages, the Authenticode-signed Windows executable and MSI, and the Developer ID-signed, notarized macOS apps in the ZIP and DMG.
 
           Each file has an adjacent `.sha256`. The `.provenance.json` files record the source commit, toolchain, compiler inputs, dependency licences and artifact hashes for each platform.
           EOF

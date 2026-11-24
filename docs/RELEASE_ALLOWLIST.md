@@ -104,8 +104,8 @@ metadata:
 | Installer | Contents |
 | --- | --- |
 | `.deb`, `.rpm` | `/usr/bin/w2-client`, `/usr/share/doc/opencan/README.md` and `THIRD_PARTY_NOTICES.md`, and the generated `/usr/share/applications/opencan.desktop`. Dependencies come from the client's `DT_NEEDED` entries and GLIBC floor; an unreviewed library fails packaging. File times are the commit time. |
-| `.msi` | A per-user install of `w2-client.exe`, `README.md` and `THIRD_PARTY_NOTICES.md` in `%LOCALAPPDATA%\Programs\Worms2` and one Start menu shortcut. Built with msitools' `wixl` (WiX 3 also works); not signed. |
-| `.dmg` | The checked `Worms2.app`, an `/Applications` link, `README.md` and `THIRD_PARTY_NOTICES.md`. Built with `hdiutil` on macOS, or off macOS as an ISO 9660 image that macOS opens as a disk image. Unsigned (Apple Silicon clients carry the linker's ad-hoc signature) and not notarised. |
+| `.msi` | A per-user install of `w2-client.exe`, `README.md` and `THIRD_PARTY_NOTICES.md` in `%LOCALAPPDATA%\Programs\Worms2` and one Start menu shortcut. Signed releases use WiX 3. Linux preview builds use msitools' `wixl`. |
+| `.dmg` | The checked `Worms2.app`, an `/Applications` link, `README.md` and `THIRD_PARTY_NOTICES.md`. Signed releases use `hdiutil`. Linux preview builds use an ISO 9660 image that opens as a disk image on macOS. |
 
 [`verify_installation.py`](../tools/reference/verify_installation.py) checks a
 platform's release directory: the exact file set, every `.sha256`, each
@@ -149,9 +149,11 @@ Worms2.app/
 Directories and the executable have mode 0755, other files 0644. The plist
 declares the Intel or Apple Silicon target, and the thin 64-bit Mach-O CPU must
 match it. No game resources, icons, embedded libraries or movies are accepted.
-Zip entries have a fixed order, timestamps and modes. The app is unsigned and
-not notarised; a signed release needs a reviewed policy profile that allows
-only the generated signature metadata.
+ZIP entries have a fixed order, timestamps and modes. The signed layout
+(`macos-app-signed`, archive profile `client-macos-app-signed`) also requires
+the resource seal at `Contents/_CodeSignature/CodeResources` and the stapled
+ticket at `Contents/CodeResources`. The native verifier checks the Developer
+ID signature, stapled ticket and Gatekeeper assessment of the app and DMG.
 
 [`client_policy.py`](../tools/reference/client_policy.py) also
 keeps the simulation crate free of dependencies, build scripts and host
