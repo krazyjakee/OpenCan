@@ -32,6 +32,8 @@ pub const WORM_ANIMS: &[(&str, &str)] = &[
     ("wulook", "look-up"),
     ("wpeek", "idle-peek"),
     ("wwalk", "walk"),
+    ("wwalku", "walk-up"),
+    ("wwalkd", "walk-down"),
     ("wjump", "jump"),
     ("wflydn", "fly-down"),
     ("wland1", "land"),

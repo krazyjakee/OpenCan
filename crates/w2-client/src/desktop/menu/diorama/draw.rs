@@ -247,7 +247,10 @@ pub(super) fn island_offset(look: (f64, f64)) -> (f64, f64) {
 
 fn draw_worm(batch: &mut Batch, frame: &Frame<'_>, worm: &Worm, ox: f64, oy: f64) {
     let anims = &frame.gfx.anims;
-    let name = if anims.contains_key(worm.anim) {
+    let pose = worm.draw_animation();
+    let name = if anims.contains_key(pose) {
+        pose
+    } else if anims.contains_key(worm.anim) {
         worm.anim
     } else {
         "idle-breathe"

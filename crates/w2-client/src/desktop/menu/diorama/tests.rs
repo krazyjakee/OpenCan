@@ -181,6 +181,133 @@ fn worms_keep_to_the_island_over_time() {
     }
 }
 
+fn paint_slope(scene: &mut Scene, rise: i32, run: i32) {
+    scene.land.pixels.fill(0);
+    let centre = scene.land.width as i32 / 2;
+    for x in 0..scene.land.width {
+        let top =
+            (240 + ((x as i32 - centre) * rise).div_euclid(run)).clamp(0, scene.h as i32) as usize;
+        for y in top..scene.h {
+            let i = (y * scene.land.width + x) * 4;
+            scene.land.pixels[i..i + 4].copy_from_slice(&[90, 60, 30, 255]);
+        }
+    }
+}
+
+fn walking_scene(rise: i32, run: i32, flip: bool) -> Scene {
+    let mut scene = built(7);
+    paint_slope(&mut scene, rise, run);
+    scene.worms.truncate(1);
+    let x = scene.land_x + (scene.land.width / 2) as f64;
+    let y = scene.surface(x, 0.0) - 1.0;
+    let worm = &mut scene.worms[0];
+    worm.x = x;
+    worm.y = y;
+    worm.flip = flip;
+    worm.anim = "walk";
+    worm.start = 0;
+    worm.next = f64::INFINITY;
+    scene.ticks = 7;
+    scene
+}
+
+#[test]
+fn walking_slope_poses_follow_terrain_and_facing_at_the_existing_animation_phase() {
+    let art = theme();
+    for (rise, run, flip, pose) in [
+        (0, 1, false, "walk"),
+        (0, 1, true, "walk"),
+        (1, 2, false, "walk-up"),
+        (1, 2, true, "walk-down"),
+        (-1, 2, false, "walk-down"),
+        (-1, 2, true, "walk-up"),
+        (1, 8, true, "walk"),
+    ] {
+        // Also exercise the fallback for archives without the slope sprites.
+        for variants in [true, false] {
+            let mut gfx = gfx();
+            if !variants {
+                gfx.anims.remove("walk-up");
+                gfx.anims.remove("walk-down");
+            }
+            let mut scene = walking_scene(rise, run, flip);
+            scene.step(&gfx);
+            let worm = &scene.worms[0];
+            assert_eq!(
+                worm.draw_animation(),
+                pose,
+                "rise {rise}/{run}, flip {flip}"
+            );
+            assert_eq!((worm.anim, worm.start), ("walk", 0));
+            let ctx = ui::Context::default();
+            let gfx_tex = GfxTextures::upload(&ctx, &gfx);
+            let theme_tex = ThemeTextures::upload(&ctx, &art);
+            let island = Tex::upload(&ctx, "island", &scene.land, TextureOptions::NEAREST);
+            let mut batch = draw::Batch::new(ui::Pos2::ZERO, 1.0);
+            draw::draw(
+                &mut batch,
+                &draw::Frame {
+                    scene: &scene,
+                    gfx: &gfx,
+                    gfx_tex: &gfx_tex,
+                    theme: &art,
+                    theme_tex: &theme_tex,
+                    island: &island,
+                    look: (0.0, 0.0),
+                },
+            );
+            let drawn = if variants { pose } else { "walk" };
+            let meshes = batch.into_meshes();
+            let mesh = meshes
+                .iter()
+                .find(|m| m.texture_id == gfx_tex.anims[drawn].handle.id())
+                .expect("the selected walking texture is drawn");
+            let sheet = &gfx.anims[drawn];
+            let frame = sheet.frame_at(scene.ticks, true);
+            let (cx, cy) = sheet.cell_origin(frame);
+            let u = if flip { cx + sheet.cell.0 } else { cx };
+            assert_eq!(
+                mesh.vertices[0].uv.x,
+                u as f32 / gfx_tex.anims[drawn].size.0
+            );
+            assert_eq!(
+                mesh.vertices[0].uv.y,
+                cy as f32 / gfx_tex.anims[drawn].size.1
+            );
+        }
+    }
+}
+
+#[test]
+fn walking_slope_pose_holds_on_shallow_ground_clears_on_turns_and_resets_in_air() {
+    let gfx = gfx();
+    let mut scene = walking_scene(1, 2, true);
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk-down");
+    paint_slope(&mut scene, 1, 8);
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk-down");
+    scene.worms[0].flip = false;
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk");
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk");
+    paint_slope(&mut scene, 1, 2);
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk-up");
+    paint_slope(&mut scene, 0, 1);
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk");
+    paint_slope(&mut scene, 1, 2);
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].draw_animation(), "walk-up");
+    scene.worms[0].vy = -2.4;
+    scene.worms[0].anim = "jump";
+    scene.step(&gfx);
+    assert_eq!(scene.worms[0].slope_pose, 0);
+    assert_eq!(scene.worms[0].draw_animation(), "jump");
+}
+
 #[test]
 fn batches_share_meshes_and_snap_to_the_scale() {
     let ctx = ui::Context::default();
