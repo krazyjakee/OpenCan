@@ -371,7 +371,9 @@ play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
 with Escape or **Return to live match**. Replays play the action's sound
 effects and speech, except while fast-forwarding, and never change the match.
 
-Replays are kept in memory only; there is no replay file to save or load.
+Action replays can be saved from the replay bar (**Save replay**) to
+`replays/*.w2replay` in your settings folder and loaded back (**Load replay**)
+in a matching session; incompatible or damaged files are refused cleanly.
 
 ## Audio and music
 

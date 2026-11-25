@@ -111,7 +111,7 @@ your settings and content stay where they are
   game. IPX is shown but disabled. Networking is tested automatically on
   Linux and Windows only.
 - All 45 missions load, start and retry; 42 have verified winning paths.
-- Replays are kept in memory only; there is no replay file.
+- Saved action replays (`*.w2replay`) live in your settings folder under `replays/` and can be loaded back into matching sessions.
 - The original movies are not played, and music plays from
   `music/TrackNN.ogg` (or `music/TrackNN.flac` when present) instead of CD audio.
 
