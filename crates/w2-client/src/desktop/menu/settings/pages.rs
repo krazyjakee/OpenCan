@@ -481,10 +481,21 @@ impl DesktopShell {
             kit,
             id,
             button,
-            "Choose your Worms 2 game's .exe; its folder supplies the game data. It is never opened or run.",
+            "Choose your Worms 2 folder to supply the game data. No original executable is required or run.",
         );
         let message = self.data_message.clone();
         rows.text(kit, &message, 0.85, theme::INK_SOFT);
+        if let Some(health) = self.data_health.clone()
+            && health.has_problems()
+        {
+            for (path, problem) in health.checklist() {
+                let (status, colour) = match problem {
+                    None => ("OK", Color32::from_rgb(0x1f, 0x6f, 0x32)),
+                    Some(problem) => (problem.short_label(), theme::CRIMSON_DEEP),
+                };
+                rows.text(kit, &format!("{path} — {status}"), 0.85, colour);
+            }
+        }
 
         rows.kicker(kit, "Original menu artwork");
         let status = self.artwork_status().to_owned();

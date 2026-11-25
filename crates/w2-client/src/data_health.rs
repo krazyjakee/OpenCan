@@ -11,6 +11,7 @@ use w2_formats::weapon_scheme::OwnedWeaponScheme;
 pub(crate) const GRAPHICS: &str = "Data/Gfx/Gfx.dir";
 pub(crate) const LANDSCAPE: &str = "Data/land.dat";
 pub(crate) const WEAPONS: &str = "Weapons/Worms.wep";
+pub(crate) const REQUIRED_FILES: [&str; 3] = [GRAPHICS, LANDSCAPE, WEAPONS];
 
 /// `Data/Gfx/Gfx.dir` of the English GOG release, the only tested edition.
 /// The landscape and weapon files are rewritten by the original game, so only
@@ -25,6 +26,16 @@ pub enum FileProblem {
     Missing,
     Unreadable(String),
     Damaged(String),
+}
+
+impl FileProblem {
+    pub(crate) fn short_label(&self) -> &'static str {
+        match self {
+            Self::Missing => "Missing",
+            Self::Unreadable(_) => "Unreadable",
+            Self::Damaged(_) => "Damaged",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +85,21 @@ pub(crate) fn check(source: &dyn AssetSource) -> DataHealth {
 }
 
 impl DataHealth {
+    pub(crate) fn has_problems(&self) -> bool {
+        !self.problems.is_empty()
+    }
+
+    pub(crate) fn problem_for(&self, path: &str) -> Option<&FileProblem> {
+        self.problems
+            .iter()
+            .find(|(candidate, _)| *candidate == path)
+            .map(|(_, problem)| problem)
+    }
+
+    pub(crate) fn checklist(&self) -> [(&'static str, Option<&FileProblem>); 3] {
+        REQUIRED_FILES.map(|path| (path, self.problem_for(path)))
+    }
+
     pub(crate) fn summary(&self) -> String {
         if self.problems.is_empty() {
             return if self.recognised_edition {
@@ -96,5 +122,39 @@ impl DataHealth {
             "{}. Replace these files from your original installation.",
             parts.join("; ")
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checklist_maps_required_files_to_ok_or_problem_labels() {
+        let health = DataHealth {
+            problems: vec![
+                (LANDSCAPE, FileProblem::Missing),
+                (WEAPONS, FileProblem::Damaged("truncated".to_owned())),
+            ],
+            recognised_edition: true,
+        };
+        assert!(health.has_problems());
+        let rows: Vec<(&str, &str)> = health
+            .checklist()
+            .into_iter()
+            .map(|(path, problem)| (path, problem.map_or("OK", FileProblem::short_label)))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (GRAPHICS, "OK"),
+                (LANDSCAPE, "Missing"),
+                (WEAPONS, "Damaged"),
+            ]
+        );
+        assert_eq!(
+            FileProblem::Unreadable("io".to_owned()).short_label(),
+            "Unreadable"
+        );
     }
 }

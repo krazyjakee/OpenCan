@@ -391,8 +391,12 @@ impl DesktopShell {
         if !self.menu.enabled {
             return false;
         }
-        // Without game data only Welcome draws; once data loads, Title.
-        if self.source.is_none() {
+        // Without usable game data only Welcome draws; once healthy data loads, Title.
+        let data_problems = self
+            .data_health
+            .as_ref()
+            .is_some_and(crate::data_health::DataHealth::has_problems);
+        if self.source.is_none() || (self.menu.screen() == Screen::Welcome && data_problems) {
             if self.shell.view() != View::Home {
                 return false;
             }

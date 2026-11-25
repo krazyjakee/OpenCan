@@ -68,6 +68,7 @@ mod quick_start;
 mod roster_seed;
 mod strike_setup;
 mod user_data;
+mod window_store;
 
 pub struct DesktopShell {
     shell: Shell,
@@ -76,6 +77,11 @@ pub struct DesktopShell {
     menu: Box<menu::MenuUi>,
     /// Remembers the accepted game-data folder for the next launch.
     data_root_store: Option<crate::preview_preferences::settings_file::TextFile>,
+    /// Remembers the last non-fullscreen window size and maximized state.
+    window_store: Option<window_store::WindowStore>,
+    window_state: window_store::WindowState,
+    window_saved: Option<window_store::WindowState>,
+    window_save_at: Option<std::time::Instant>,
     quick_start: quick_start::QuickStart,
     missions: missions::MissionUi,
     team_panel: team_editor::TeamPanel,
@@ -130,6 +136,7 @@ pub struct DesktopShell {
     source: Option<Arc<NativeDirectory>>,
     selected_root: Option<PathBuf>,
     file_count: usize,
+    data_health: Option<crate::data_health::DataHealth>,
     scene_data_report: Option<SceneDataReport>,
     worker: SourceWorker,
     data_message: String,
@@ -366,9 +373,9 @@ impl DesktopShell {
             {
                 roots.retain(|root| *root != saved);
                 roots.insert(0, saved);
-                // Discovery checks a bounded list; the last usual place gives way.
-                roots.truncate(crate::data_detection::MAX_CANDIDATES);
             }
+            // Discovery checks a bounded list; the last usual place gives way.
+            roots.truncate(crate::data_detection::MAX_CANDIDATES);
             if !roots.is_empty() {
                 result.start_data_discovery(roots);
             }
@@ -400,10 +407,87 @@ impl DesktopShell {
         // The Play screen's last battle setup, restored when Setup opens.
         self.configure_play_setup(directory.clone());
         self.configure_multiplayer(stores(&directory, multiplayer::MultiplayerStore::new));
+        self.configure_window_storage(directory.clone());
         self.data_root_store = directory
             .ok()
             .flatten()
             .and_then(|directory| data_root_store::open(directory).ok());
+    }
+
+    fn configure_window_storage(&mut self, directory: Result<Option<PathBuf>, String>) {
+        let Ok(Some(directory)) = directory else {
+            return;
+        };
+        let Ok(store) = window_store::WindowStore::new(directory) else {
+            return;
+        };
+        if self.user_storage_allowed(store.directory()).is_err() {
+            return;
+        }
+        if let Ok(Some(state)) = store.load() {
+            self.window_state = state;
+            self.window_saved = Some(state);
+        }
+        self.window_store = Some(store);
+    }
+
+    fn sync_window_geometry(&mut self, ctx: &ui::Context, frame: &w2_ui::native::Frame) {
+        let geometry = frame.window_geometry();
+        if !geometry.minimized && !geometry.fullscreen && !self.menu.settings.fullscreen_active() {
+            let mut next = self.window_state;
+            next.maximized = geometry.maximized;
+            let mut valid = true;
+            if !geometry.maximized {
+                let candidate = window_store::WindowState {
+                    width: geometry.inner_size[0],
+                    height: geometry.inner_size[1],
+                    maximized: false,
+                };
+                if candidate.valid() {
+                    next.width = candidate.width;
+                    next.height = candidate.height;
+                } else {
+                    valid = false;
+                }
+            }
+            if valid && next != self.window_state {
+                let maximized_changed = next.maximized != self.window_state.maximized;
+                self.window_state = next;
+                if maximized_changed {
+                    self.flush_window_state();
+                } else {
+                    let delay = Duration::from_millis(250);
+                    self.window_save_at = Some(std::time::Instant::now() + delay);
+                    ctx.request_repaint_after(delay);
+                }
+            }
+        }
+        if let Some(deadline) = self.window_save_at {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                self.flush_window_state();
+            } else {
+                ctx.request_repaint_after(deadline.saturating_duration_since(now));
+            }
+        }
+    }
+
+    fn flush_window_state(&mut self) {
+        self.window_save_at = None;
+        let state = self.window_state;
+        if self.window_saved == Some(state) {
+            return;
+        }
+        let Some(store) = &self.window_store else {
+            return;
+        };
+        if self
+            .user_storage_allowed(store.directory())
+            .and_then(|()| store.save(state))
+            .is_ok()
+        {
+            self.window_saved = Some(state);
+        }
     }
 
     fn with_preferences(
@@ -422,6 +506,10 @@ impl DesktopShell {
             menu_panel: frontend_ui::MenuPanel::default(),
             menu: Box::default(),
             data_root_store: None,
+            window_store: None,
+            window_state: window_store::WindowState::default(),
+            window_saved: Some(window_store::WindowState::default()),
+            window_save_at: None,
             quick_start: quick_start::QuickStart::default(),
             missions: missions::MissionUi::default(),
             team_panel: team_editor::TeamPanel::default(),
@@ -475,9 +563,10 @@ impl DesktopShell {
             source: None,
             selected_root: None,
             file_count: 0,
+            data_health: None,
             scene_data_report: None,
             worker: SourceWorker::default(),
-            data_message: "Locate your game to choose its data folder.".to_owned(),
+            data_message: "Choose your Worms 2 folder to begin.".to_owned(),
             focus_home: Some(Destination::Play),
             focus_hotseat: false,
             focus_editor: None,
@@ -564,8 +653,64 @@ struct SceneSpriteLayer<'a> {
     batch: &'a crate::scene_batch::SceneBatch,
 }
 
+impl Drop for DesktopShell {
+    fn drop(&mut self) {
+        if self.window_save_at.is_some() {
+            self.flush_window_state();
+        }
+    }
+}
+
+fn is_fullscreen_shortcut(key: ui::Key, modifiers: ui::Modifiers) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        key == ui::Key::F
+            && modifiers.mac_cmd
+            && modifiers.ctrl
+            && !modifiers.alt
+            && !modifiers.shift
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        key == ui::Key::Enter
+            && modifiers.alt
+            && !modifiers.ctrl
+            && !modifiers.shift
+            && !modifiers.command
+            && !modifiers.mac_cmd
+    }
+}
+
+fn consume_fullscreen_shortcut_events(events: &mut Vec<ui::Event>) -> bool {
+    let mut toggled = false;
+    events.retain(|event| {
+        if let ui::Event::Key {
+            key,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } = event
+            && is_fullscreen_shortcut(*key, *modifiers)
+        {
+            if !*repeat {
+                toggled = true;
+            }
+            return false;
+        }
+        true
+    });
+    toggled
+}
+
 impl w2_ui::native::App for DesktopShell {
     fn raw_input_hook(&mut self, ctx: &ui::Context, input: &mut ui::RawInput) {
+        if consume_fullscreen_shortcut_events(&mut input.events) {
+            self.toggle_fullscreen(ctx);
+        }
+        if !input.focused && self.window_save_at.is_some() {
+            self.flush_window_state();
+        }
         let attract_input = self.frontend_attract_input_pending(input);
         self.begin_game_input(ctx, input);
         if self.capture_frontend_attract_input(ctx, input, attract_input) {
@@ -577,7 +722,8 @@ impl w2_ui::native::App for DesktopShell {
         self.capture_walk_key(ctx, input);
     }
 
-    fn logic(&mut self, ctx: &ui::Context, _frame: &mut w2_ui::native::Frame) {
+    fn logic(&mut self, ctx: &ui::Context, frame: &mut w2_ui::native::Frame) {
+        self.sync_window_geometry(ctx, frame);
         self.hotseat_logic(ctx);
         self.multiplayer_logic();
     }
@@ -590,6 +736,12 @@ impl w2_ui::native::App for DesktopShell {
 
 impl DesktopShell {
     fn show_root_ui(&mut self, ui: &mut ui::Ui) {
+        if ui
+            .ctx()
+            .input_mut(|input| consume_fullscreen_shortcut_events(&mut input.events))
+        {
+            self.toggle_fullscreen(ui.ctx());
+        }
         self.poll_game_pick(ui.ctx());
         self.sync_menu_preferences(ui.ctx());
         self.sync_menu_updates(ui.ctx());
@@ -918,20 +1070,33 @@ fn weapon_setting_label(field: w2_formats::weapon_scheme::WeaponControlField) ->
     }
 }
 
+/// Location of the bounded crash report written on startup failure or panic.
+pub fn crash_log_path() -> Option<PathBuf> {
+    preferences::native_user_data_directory()
+        .ok()
+        .map(|directory| directory.join("crash-last.log"))
+}
+
 /// Open exactly one native root viewport; assets are supplied externally.
 pub fn run(asset_root: Option<String>) -> w2_ui::native::Result {
+    let saved_window = preferences::native_user_data_directory()
+        .ok()
+        .and_then(|directory| window_store::WindowStore::new(directory).ok())
+        .and_then(|store| store.load().ok().flatten())
+        .unwrap_or_default();
     let options = w2_ui::native::NativeOptions {
         viewport: ui::ViewportBuilder::default()
             .with_title("OpenCan")
             // The modern menu is laid out for a large window; below about
             // 1000 points wide its text stops scaling down and crowds. The
             // minimum keeps the classic 640×480 pages whole.
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([640.0, 480.0]),
+            .with_inner_size([saved_window.width as f32, saved_window.height as f32])
+            .with_min_inner_size([640.0, 480.0])
+            .with_maximized(saved_window.maximized),
         renderer: w2_ui::native::Renderer::Wgpu,
     };
     w2_ui::native::run_native(
-        "worms2-reconstruction",
+        "opencan",
         options,
         Box::new(move |context| {
             let shell = DesktopShell::new_with_normal_match(asset_root);
@@ -953,3 +1118,64 @@ pub fn run(asset_root: Option<String>) -> w2_ui::native::Result {
 
 #[cfg(test)]
 mod integrated_shell_acceptance;
+
+#[cfg(test)]
+mod fullscreen_shortcut_tests {
+    use super::*;
+
+    fn shortcut_event(repeat: bool) -> ui::Event {
+        #[cfg(target_os = "macos")]
+        let (key, modifiers) = (
+            ui::Key::F,
+            ui::Modifiers {
+                ctrl: true,
+                mac_cmd: true,
+                command: true,
+                ..ui::Modifiers::NONE
+            },
+        );
+        #[cfg(not(target_os = "macos"))]
+        let (key, modifiers) = (
+            ui::Key::Enter,
+            ui::Modifiers {
+                alt: true,
+                ..ui::Modifiers::NONE
+            },
+        );
+        ui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn consumes_fullscreen_shortcut_without_leaking_key_or_toggling_on_repeat() {
+        let mut events = vec![
+            shortcut_event(false),
+            ui::Event::Key {
+                key: ui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: ui::Modifiers::NONE,
+            },
+        ];
+        assert!(consume_fullscreen_shortcut_events(&mut events));
+        assert_eq!(events.len(), 1);
+        assert!(matches!(
+            events[0],
+            ui::Event::Key {
+                key: ui::Key::Enter,
+                modifiers: ui::Modifiers::NONE,
+                ..
+            }
+        ));
+
+        let mut repeated = vec![shortcut_event(true)];
+        assert!(!consume_fullscreen_shortcut_events(&mut repeated));
+        assert!(repeated.is_empty());
+    }
+}

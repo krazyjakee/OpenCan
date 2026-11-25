@@ -7,15 +7,40 @@ use theme::TextStyle;
 use widgets::ButtonStyle;
 
 const LOCATE: &str = "menu-welcome-locate";
+const CHECKLIST_OK: Color32 = Color32::from_rgb(0x1f, 0x6f, 0x32);
+
+fn welcome_checklist_rows(
+    busy: bool,
+    health: Option<&crate::data_health::DataHealth>,
+) -> [(&'static str, &'static str, Color32); 3] {
+    crate::data_health::REQUIRED_FILES.map(|path| {
+        if busy {
+            (path, "Checking…", theme::INK_SOFT)
+        } else if let Some(health) = health {
+            match health.problem_for(path) {
+                None => (path, "OK", CHECKLIST_OK),
+                Some(problem) => (path, problem.short_label(), theme::CRIMSON_DEEP),
+            }
+        } else {
+            (path, "Required", theme::INK_SOFT)
+        }
+    })
+}
 
 impl DesktopShell {
     pub(super) fn menu_welcome(&mut self, kit: &mut Kit, screen: Rect) {
         let rem = kit.rem;
         let busy = self.worker.busy();
         let idle = !busy && !self.game_pick_pending;
+        let show_checklist = busy
+            || self
+                .data_health
+                .as_ref()
+                .is_some_and(crate::data_health::DataHealth::has_problems);
+        let target_height = if show_checklist { 32.5 } else { 27.0 };
         let size = vec2(
             (40.0 * rem).min(screen.width() * 0.9),
-            (27.0 * rem).min(screen.height() * 0.8),
+            (target_height * rem).min(screen.height() * 0.88),
         );
         let entrance = theme::ease_pop(self.menu.entrance(0.6));
         let panel = Rect::from_center_size(
@@ -48,8 +73,8 @@ impl DesktopShell {
             TextStyle::Title,
         );
         y += title_size * 1.25 + 0.4 * rem;
-        let intro = "OpenCan plays using your own copy of Worms 2. Locate the game's .exe \
-                     and its folder supplies the data. The game is never opened or run.";
+        let intro = "OpenCan plays using your own copy of Worms 2. Choose your Worms 2 folder \
+                     to supply the game data. No original executable is required or run.";
         let intro_height = painter
             .layout(
                 intro.to_owned(),
@@ -123,6 +148,27 @@ impl DesktopShell {
         }
         y += 2.6 * rem + 0.9 * rem;
 
+        if show_checklist {
+            kit.kicker(
+                pos2(inner.left(), y),
+                "Required game files",
+                theme::INK_SOFT,
+            );
+            y += 1.15 * rem;
+            let row_height = 1.25 * rem;
+            for (path, status, colour) in welcome_checklist_rows(busy, self.data_health.as_ref()) {
+                let path_galley =
+                    painter.layout_no_wrap(path.to_owned(), theme::body(0.85 * rem), theme::INK);
+                let status_galley =
+                    painter.layout_no_wrap(status.to_owned(), theme::body(0.85 * rem), colour);
+                let status_x = (inner.right() - status_galley.size().x).max(inner.left());
+                painter.galley(pos2(inner.left(), y), path_galley, theme::INK);
+                painter.galley(pos2(status_x, y), status_galley, colour);
+                y += row_height;
+            }
+            y += 0.5 * rem;
+        }
+
         // Progress, with Cancel while the folder is read.
         let footer = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 2.6 * rem), inner.max);
         let status = Rect::from_min_max(pos2(inner.left(), y), pos2(inner.right(), footer.top()));
@@ -168,5 +214,41 @@ impl DesktopShell {
             kit.nav.actions.back = false;
             self.menu.request(Request::Open(Dialog::Quit));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data_health::{DataHealth, FileProblem, GRAPHICS, LANDSCAPE, WEAPONS};
+
+    #[test]
+    fn checklist_rows_reflect_busy_and_problem_states() {
+        let busy_rows = welcome_checklist_rows(true, None);
+        assert_eq!(
+            busy_rows.map(|(path, status, _)| (path, status)),
+            [
+                (GRAPHICS, "Checking…"),
+                (LANDSCAPE, "Checking…"),
+                (WEAPONS, "Checking…"),
+            ]
+        );
+
+        let health = DataHealth {
+            problems: vec![
+                (LANDSCAPE, FileProblem::Missing),
+                (WEAPONS, FileProblem::Unreadable("denied".to_owned())),
+            ],
+            recognised_edition: true,
+        };
+        let rows = welcome_checklist_rows(false, Some(&health));
+        assert_eq!(
+            rows.map(|(path, status, _)| (path, status)),
+            [
+                (GRAPHICS, "OK"),
+                (LANDSCAPE, "Missing"),
+                (WEAPONS, "Unreadable"),
+            ]
+        );
     }
 }
