@@ -25,6 +25,7 @@ import zipfile
 import zoneinfo
 
 import export_source
+import icon_gen
 import package_installers
 import package_preview
 import release_inspect
@@ -180,8 +181,66 @@ def _run(command, cwd, env, log):
 
 # The mingw linker stamps the COFF header time and keeps a symbol table naming
 # rustc's random temporary objects; both would differ between clean rebuilds.
-PLATFORM_RUSTFLAGS = {"linux": "", "windows": " -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols",
+# Stripping symbols on Linux also trims release binary size.
+PLATFORM_RUSTFLAGS = {"linux": " -C strip=symbols",
+                      "windows": " -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols",
                       "macos": " -C link-arg=-Wl,-no_uuid -C strip=symbols"}
+WINDRES = "x86_64-w64-mingw32-windres"
+
+
+def windows_rc_source(version):
+    """Windows resource script for OpenCan.ico and VS_VERSION_INFO."""
+    base = version.partition("-")[0]
+    major, minor, patch = (int(part) for part in base.split(".")[:3])
+    return (
+        '1 ICON "OpenCan.ico"\n\n'
+        "1 VERSIONINFO\n"
+        f"FILEVERSION {major},{minor},{patch},0\n"
+        f"PRODUCTVERSION {major},{minor},{patch},0\n"
+        "FILEOS 0x40004\n"
+        "FILETYPE 0x1\n"
+        "BEGIN\n"
+        '  BLOCK "StringFileInfo"\n'
+        "  BEGIN\n"
+        '    BLOCK "040904B0"\n'
+        "    BEGIN\n"
+        '      VALUE "FileDescription", "OpenCan"\n'
+        f'      VALUE "FileVersion", "{version}"\n'
+        '      VALUE "InternalName", "w2-client"\n'
+        '      VALUE "OriginalFilename", "w2-client.exe"\n'
+        '      VALUE "ProductName", "OpenCan"\n'
+        f'      VALUE "ProductVersion", "{version}"\n'
+        "    END\n"
+        "  END\n"
+        '  BLOCK "VarFileInfo"\n'
+        "  BEGIN\n"
+        '    VALUE "Translation", 0x0409, 1200\n'
+        "  END\n"
+        "END\n"
+    )
+
+
+def compile_windows_resources(source, build_dir, log):
+    """Compile OpenCan.ico and version info to a deterministic COFF .o if windres is on PATH."""
+    windres = shutil.which(WINDRES)
+    if not windres:
+        return None
+    manifest = tomllib.loads((pathlib.Path(source) / "Cargo.toml").read_text())
+    version = manifest.get("workspace", {}).get("package", {}).get("version", release_policy.APP_VERSION)
+    res_dir = pathlib.Path(build_dir) / "windows-res"
+    res_dir.mkdir(parents=True, exist_ok=True)
+    (res_dir / "OpenCan.ico").write_bytes(icon_gen.ico_bytes())
+    rc = res_dir / "opencan.rc"
+    rc.write_text(windows_rc_source(version), encoding="utf-8", newline="\n")
+    obj = res_dir / "opencan.res.o"
+    _run([windres, "-O", "coff", "-i", rc.name, "-o", obj.name], res_dir, dict(os.environ), log)
+    data = bytearray(obj.read_bytes())
+    if len(data) < 20:
+        raise ValueError("Windows resource object is truncated")
+    # Zero the 4-byte COFF TimeDateStamp (offset 4..8) so --repeat stays bit-identical.
+    data[4:8] = b"\x00\x00\x00\x00"
+    obj.write_bytes(data)
+    return obj.resolve()
 
 
 def _cargo_env(source, target_dir, platform="linux"):
@@ -336,6 +395,12 @@ def build_once(repo, commit, build, platform, originals, logs, verify, target=No
         if not sdk or not pathlib.Path(sdk).is_dir():
             raise ValueError("A macOS host or a licensed SDK is required for a Darwin build; no SDK is downloaded")
     env = _cargo_env(source, target_dir, platform)
+    build_env = dict(env)
+    windows_res = None
+    if platform == "windows":
+        windows_res = compile_windows_resources(source, build, logs / "windres-windows.log")
+        if windows_res is not None:
+            build_env["RUSTFLAGS"] += f" -C link-arg={windows_res}"
     metadata = subprocess.run(["cargo", "metadata", "--offline", "--locked", "--format-version", "1",
                                "--filter-platform",
                                target or "x86_64-unknown-linux-gnu"],
@@ -344,7 +409,7 @@ def build_once(repo, commit, build, platform, originals, logs, verify, target=No
     if force:
         clean = ["cargo", "clean", "--release", "-p", "w2-client"]
         if target: clean += ["--target", target]
-        _run(clean, source, env, logs / f"clean-{platform}.log")
+        _run(clean, source, build_env, logs / f"clean-{platform}.log")
     baseline = None
     if linux_sysroot is not None:
         if platform != "linux":
@@ -357,7 +422,7 @@ def build_once(repo, commit, build, platform, originals, logs, verify, target=No
         # Extra rustc arguments apply only to the binary, preserving the warm
         # dependency/library artifacts. Symbol versions are selected at link.
         command += ["--bin", "w2-client", "--", "-C", f"linker={baseline['linker']}"]
-    _run(command, source, env, logs / f"build-{platform}.log")
+    _run(command, source, build_env, logs / f"build-{platform}.log")
     if baseline and baseline_tool.verify(linux_sysroot) != baseline:
         raise ValueError("Linux sysroot inputs changed during the final link")
     after = source_manifest(source, commit, originals, allow_head_move=True)
@@ -374,7 +439,8 @@ def build_once(repo, commit, build, platform, originals, logs, verify, target=No
             "build_command": command, "target": target,
             "linux_sysroot": baseline,
             "rustflags": "--remap-path-prefix=<checkout>=/w2 --remap-path-prefix=<CARGO_HOME>=/cargo"
-                         + PLATFORM_RUSTFLAGS[platform]}
+                         + PLATFORM_RUSTFLAGS[platform]
+                         + (" -C link-arg=<windows-res.o>" if windows_res is not None else "")}
 
 
 def check_release_version(version, root):

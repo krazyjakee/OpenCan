@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import icon_gen
 import package_installers
 import package_preview
 import release_inspect
@@ -91,8 +92,13 @@ class ArchiveTests(unittest.TestCase):
         payload = package_installers.linux_payload(stage)
         self.assertEqual(sorted(payload), ["usr/bin/w2-client", "usr/share/applications/opencan.desktop",
                                            "usr/share/doc/opencan/README.md",
-                                           f"usr/share/doc/opencan/{release_policy.NOTICES_NAME}"])
-        self.assertIn(b"Exec=w2-client\n", payload["usr/share/applications/opencan.desktop"])
+                                           f"usr/share/doc/opencan/{release_policy.NOTICES_NAME}",
+                                           "usr/share/icons/hicolor/scalable/apps/opencan.svg"])
+        desktop = payload["usr/share/applications/opencan.desktop"]
+        self.assertIn(b"Exec=w2-client\n", desktop)
+        self.assertIn(b"Icon=opencan\n", desktop)
+        self.assertIn(b"StartupWMClass=opencan\n", desktop)
+        self.assertEqual(payload["usr/share/icons/hicolor/scalable/apps/opencan.svg"], icon_gen.svg_bytes())
 
     def test_load_refuses_a_replaced_archive_or_missing_release_version(self):
         self.archive.write_bytes(self.archive.read_bytes() + b"\0")
@@ -137,10 +143,20 @@ class WindowsInstallerTests(unittest.TestCase):
         product = root.find("w:Product", ns)
         self.assertEqual(product.get("Version"), "0.1.0")
         self.assertEqual(root.find(".//w:Package", ns).get("InstallScope"), "perUser")
+        self.assertEqual(package_installers.WINDOWS_KEY, "Software\\OpenCan")
+        install_dir = root.find(".//w:Directory[@Id='INSTALLDIR']", ns)
+        self.assertEqual(install_dir.get("Name"), "OpenCan")
+        icon = root.find("w:Product/w:Icon", ns)
+        self.assertIsNotNone(icon)
+        self.assertEqual(icon.get("Id"), package_installers.WINDOWS_ICON_ID)
+        arp_icon = root.find("w:Product/w:Property[@Id='ARPPRODUCTICON']", ns)
+        self.assertIsNotNone(arp_icon)
+        self.assertEqual(arp_icon.get("Value"), package_installers.WINDOWS_ICON_ID)
         files = [element.get("Name") for element in root.iterfind(".//w:File", ns)]
         self.assertEqual(files, list(package_installers.WINDOWS_FILES))
         shortcut = root.find(".//w:Shortcut", ns)
         self.assertEqual(shortcut.get("Target"), "[INSTALLDIR]w2-client.exe")
+        self.assertEqual(shortcut.get("Icon"), package_installers.WINDOWS_ICON_ID)
         referenced = {element.get("Id") for element in root.iterfind(".//w:ComponentRef", ns)}
         self.assertEqual(referenced, {element.get("Id") for element in root.iterfind(".//w:Component", ns)})
         # Major upgrades find earlier installs by this code; it must never change.

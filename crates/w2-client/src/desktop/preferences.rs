@@ -585,6 +585,19 @@ impl DesktopShell {
     }
 }
 
+/// Prefer `<base>/opencan`, falling back to legacy `<base>/worms2` when
+/// `<base>/opencan` does not exist yet and `<base>/worms2` already exists
+/// as a directory so existing players keep their settings and progress.
+fn user_data_directory(base: &Path) -> PathBuf {
+    let current = base.join("opencan");
+    let legacy = base.join("worms2");
+    if !current.exists() && legacy.is_dir() {
+        legacy
+    } else {
+        current
+    }
+}
+
 /// Select a Linux configuration directory without relying on the working directory.
 #[cfg(target_os = "linux")]
 pub(super) fn preview_preferences_directory(
@@ -598,7 +611,7 @@ pub(super) fn preview_preferences_directory(
                 .map(|path| path.join(".config"))
         })
         .ok_or_else(|| "No absolute user configuration directory is available".to_owned())?;
-    Ok(base.join("worms2"))
+    Ok(user_data_directory(&base))
 }
 
 pub(super) fn audio_channel_label(channel: AudioChannel) -> &'static str {
@@ -616,17 +629,20 @@ pub(in crate::desktop) fn native_user_data_directory() -> Result<PathBuf, String
         std::env::var_os("HOME").map(PathBuf::from),
     )?;
     #[cfg(target_os = "windows")]
-    let directory = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| "No absolute user application-data directory is available".to_owned())?
-        .join("worms2");
+    let directory = user_data_directory(
+        &std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| "No absolute user application-data directory is available".to_owned())?,
+    );
     #[cfg(target_os = "macos")]
-    let directory = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| "No absolute user home directory is available".to_owned())?
-        .join("Library/Application Support/worms2");
+    let directory = user_data_directory(
+        &std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| "No absolute user home directory is available".to_owned())?
+            .join("Library/Application Support"),
+    );
     Ok(directory)
 }
 
@@ -666,5 +682,49 @@ pub(super) fn canonical_user_location(path: &Path) -> Result<PathBuf, String> {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_data_directory_prefers_opencan_and_falls_back_to_legacy_worms2() {
+        let base = crate::test_support::TestDirectory::new("w2-user-data-dir");
+        // Fresh install uses opencan.
+        assert_eq!(user_data_directory(&base), base.join("opencan"));
+
+        // A stray non-directory file named worms2 does not trigger fallback.
+        std::fs::write(base.join("worms2"), b"not a dir").unwrap();
+        assert_eq!(user_data_directory(&base), base.join("opencan"));
+        std::fs::remove_file(base.join("worms2")).unwrap();
+
+        // An existing legacy worms2 directory is preserved transparently.
+        std::fs::create_dir(base.join("worms2")).unwrap();
+        assert_eq!(user_data_directory(&base), base.join("worms2"));
+
+        // Once opencan exists, opencan takes precedence.
+        std::fs::create_dir(base.join("opencan")).unwrap();
+        assert_eq!(user_data_directory(&base), base.join("opencan"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_preferences_directory_supports_new_and_legacy_layouts() {
+        let root = crate::test_support::TestDirectory::new("w2-linux-prefs-dir");
+        let config = root.join("config");
+        std::fs::create_dir(&config).unwrap();
+        assert_eq!(
+            preview_preferences_directory(Some(config.clone()), None).unwrap(),
+            config.join("opencan")
+        );
+
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join(".config/worms2")).unwrap();
+        assert_eq!(
+            preview_preferences_directory(None, Some(home.clone())).unwrap(),
+            home.join(".config/worms2")
+        );
     }
 }

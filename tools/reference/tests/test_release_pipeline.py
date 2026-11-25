@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import icon_gen
 import release_inspect
 import release_pipeline
 from test_release_policy import pe
@@ -298,11 +299,45 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(env["RUST_TEST_THREADS"], "4")
         self.assertIn("--remap-path-prefix=/src=/w2", env["RUSTFLAGS"])
         self.assertIn("=/cargo", env["RUSTFLAGS"])
+        self.assertIn("strip=symbols", env["RUSTFLAGS"])
         self.assertNotIn("no-insert-timestamp", env["RUSTFLAGS"])
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "1"}):
             windows = release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"), "windows")
         self.assertIn("-Wl,--no-insert-timestamp", windows["RUSTFLAGS"])
         self.assertIn("strip=symbols", windows["RUSTFLAGS"])
+
+    def test_windows_resources_embed_icon_version_and_zero_coff_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / "source"
+            build = root / "build"
+            source.mkdir()
+            (source / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.1"\n')
+            with mock.patch.object(release_pipeline.shutil, "which", return_value=None):
+                self.assertIsNone(release_pipeline.compile_windows_resources(source, build, root / "w.log"))
+                self.assertFalse(build.exists())
+
+            def fake_run(command, cwd, env, log):
+                self.assertEqual(command[:4], ["/usr/bin/x86_64-w64-mingw32-windres", "-O", "coff", "-i"])
+                self.assertEqual((cwd / "OpenCan.ico").read_bytes(), icon_gen.ico_bytes())
+                rc = (cwd / "opencan.rc").read_text()
+                self.assertIn('1 ICON "OpenCan.ico"', rc)
+                self.assertIn('VALUE "ProductName", "OpenCan"', rc)
+                self.assertIn('VALUE "FileDescription", "OpenCan"', rc)
+                self.assertIn('VALUE "FileVersion", "0.2.1"', rc)
+                # Synthetic COFF header with a non-zero TimeDateStamp at bytes 4..8.
+                coff = bytearray(24)
+                coff[0:2] = b"\x64\x86"
+                coff[4:8] = b"\x12\x34\x56\x78"
+                (cwd / command[-1]).write_bytes(coff)
+
+            with mock.patch.object(release_pipeline.shutil, "which", return_value="/usr/bin/x86_64-w64-mingw32-windres"), \
+                    mock.patch.object(release_pipeline, "_run", side_effect=fake_run):
+                obj = release_pipeline.compile_windows_resources(source, build, root / "w.log")
+            self.assertIsNotNone(obj)
+            data = obj.read_bytes()
+            self.assertEqual(data[0:2], b"\x64\x86")
+            self.assertEqual(data[4:8], b"\x00\x00\x00\x00")
 
     def test_actions_runners_may_use_parallel_jobs(self):
         # Hosted and self-hosted runners both run on dedicated CI machines.

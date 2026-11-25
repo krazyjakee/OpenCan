@@ -14,6 +14,7 @@ import shutil
 import tempfile
 import zipfile
 
+import icon_gen
 import release_policy
 
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
@@ -82,6 +83,10 @@ def stage_app(flat_stage, app_stage, target, root=release_policy.REPO):
         with plist.open("xb") as handle:
             handle.write(release_policy.macos_plist(target))
         plist.chmod(0o644)
+        icon = app_stage / release_policy.MACOS_ICON
+        with icon.open("xb") as handle:
+            handle.write(icon_gen.icns_bytes())
+        icon.chmod(0o644)
         result = release_policy.check(app_stage, "macos", root=root, layout="macos-app", target=target)
         # Keep the app's established client/README/plist rows and append notices.
         for index, expected in zip((0, 1, 3), checked["files"]):

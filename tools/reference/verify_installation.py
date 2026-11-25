@@ -213,12 +213,14 @@ def inspect_msi(msi, stage, workspace):
     extracted = workspace / "msi"
     subprocess.run(["msiextract", "-C", str(extracted), str(msi)], check=True, capture_output=True,
                    timeout=300)
-    compare_tree(extracted, {f"Programs/Worms2/{name}": (stage / name).read_bytes()
+    compare_tree(extracted, {f"Programs/OpenCan/{name}": (stage / name).read_bytes()
                              for name in package_installers.WINDOWS_FILES})
     shortcut = subprocess.run(["msiinfo", "export", str(msi), "Shortcut"], check=True, capture_output=True,
                               text=True, timeout=60).stdout
     if "\t[INSTALLDIR]w2-client.exe\t" not in shortcut:
         raise ValueError("MSI Start menu shortcut does not target the installed client")
+    if f"\t{package_installers.WINDOWS_ICON_ID}\t" not in shortcut:
+        raise ValueError("MSI Start menu shortcut does not reference the OpenCan icon")
 
 
 def verify_msi(msi, stage, workspace, logs):

@@ -238,10 +238,17 @@ class MacosAppInspectionTests(unittest.TestCase):
                 second = release_inspect.inspect(archive,"client-macos-app",root=root)
                 self.assertEqual(first["target"],target)
                 self.assertEqual(first["tree_sha256"],second["tree_sha256"])
-                self.assertEqual(len(second["files"]),4)
+                self.assertEqual(len(second["files"]),5)
                 with self.assertRaisesRegex(ValueError,"original file digest"):
                     release_inspect.inspect(archive,"client-macos-app",{checked["files"][0]["sha256"]},root=root)
-                extra = app/"Worms2.app/Contents/Resources/Intro.wmv"
+                tampered = base/"tampered-icon.zip"
+                with zipfile.ZipFile(archive) as src, zipfile.ZipFile(tampered, "w") as dst:
+                    for info in src.infolist():
+                        payload = b"icns\x00\x00\x00\x08" if info.filename == release_policy.MACOS_ICON else src.read(info)
+                        dst.writestr(info, payload)
+                with self.assertRaisesRegex(ValueError,"OpenCan.icns"):
+                    release_inspect.inspect(tampered,"client-macos-app",root=root)
+                extra = app/f"{release_policy.MACOS_BUNDLE}/Contents/Resources/Intro.wmv"
                 extra.write_bytes(b"synthetic forbidden extra")
                 with self.assertRaisesRegex(ValueError,"Unexpected macOS app entry"):
                     release_inspect.inspect(app,"client-macos-app",root=root)
