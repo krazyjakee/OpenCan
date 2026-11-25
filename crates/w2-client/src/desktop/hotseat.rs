@@ -69,6 +69,10 @@ pub(super) struct HotseatUi {
     focus_results: bool,
     results_music: Option<(SessionId, u8, bool)>,
     pub(super) focus_start: bool,
+    pub(super) replay_status_message: String,
+    pub(super) saved_replays: Vec<String>,
+    pub(super) selected_saved_replay: String,
+    pub(super) saved_replays_loaded: bool,
 }
 
 fn validate_hud(hud: &HotseatHud, draft: &MatchDraft) -> Result<(), String> {
@@ -240,6 +244,9 @@ impl DesktopShell {
         let Some(active) = &mut self.hotseat.active else {
             return;
         };
+        if command == crate::action_replay::ReplayCommand::View {
+            self.hotseat.replay_status_message.clear();
+        }
         self.hotseat.message = active
             .runtime
             .action_replay_command(command)
@@ -255,6 +262,128 @@ impl DesktopShell {
             self.hotseat.focus_results = false;
         }
         self.present_hotseat_audio();
+    }
+
+    pub(super) fn action_replay_directory(&self) -> Result<PathBuf, String> {
+        let base = self
+            .walk_preferences
+            .as_ref()
+            .ok_or("User replay storage is unavailable.")?
+            .directory();
+        let replays_dir = base.join("replays");
+        self.user_storage_allowed(&replays_dir)?;
+        Ok(replays_dir)
+    }
+
+    pub(super) fn refresh_saved_action_replays(&mut self) {
+        self.hotseat.saved_replays_loaded = true;
+        match self
+            .action_replay_directory()
+            .and_then(|replays_dir| crate::action_replay::storage::list_replays(&replays_dir))
+        {
+            Ok(files) => {
+                self.hotseat.saved_replays = files;
+                if !self
+                    .hotseat
+                    .saved_replays
+                    .iter()
+                    .any(|name| name == &self.hotseat.selected_saved_replay)
+                {
+                    self.hotseat.selected_saved_replay = self
+                        .hotseat
+                        .saved_replays
+                        .first()
+                        .cloned()
+                        .unwrap_or_default();
+                }
+            }
+            Err(_) => {
+                self.hotseat.saved_replays.clear();
+                self.hotseat.selected_saved_replay.clear();
+            }
+        }
+    }
+
+    pub(super) fn ensure_saved_action_replays_loaded(&mut self) {
+        if !self.hotseat.saved_replays_loaded {
+            self.refresh_saved_action_replays();
+        }
+    }
+
+    pub(super) fn save_action_replay(&mut self) {
+        let Some(active) = &self.hotseat.active else {
+            self.hotseat.replay_status_message = "There is no active match.".to_owned();
+            return;
+        };
+        let bytes = match active.runtime.export_action_replay_bytes() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.hotseat.replay_status_message = format!("Could not save replay: {error}");
+                return;
+            }
+        };
+        let seed = self
+            .shell
+            .app()
+            .session()
+            .map_or(0, |session| session.seed().value);
+        let stem = crate::action_replay::storage::default_replay_stem(seed);
+        let result = self.action_replay_directory().and_then(|replays_dir| {
+            crate::action_replay::storage::save_replay(&replays_dir, &stem, &bytes)
+        });
+        match result {
+            Ok(path) => {
+                let file_name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("{stem}.w2replay"));
+                self.hotseat.selected_saved_replay = file_name.clone();
+                self.refresh_saved_action_replays();
+                self.hotseat.replay_status_message = format!("Saved replay: {file_name}");
+            }
+            Err(error) => {
+                self.hotseat.replay_status_message = format!("Could not save replay: {error}");
+            }
+        }
+    }
+
+    pub(super) fn load_action_replay(&mut self, name: &str) {
+        if self.hotseat.active.is_none() {
+            self.hotseat.replay_status_message = "There is no active match.".to_owned();
+            return;
+        }
+        let bytes = match self.action_replay_directory().and_then(|replays_dir| {
+            crate::action_replay::storage::load_replay_bytes(&replays_dir, name)
+        }) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.hotseat.replay_status_message = format!("Could not load {name}: {error}");
+                self.refresh_saved_action_replays();
+                return;
+            }
+        };
+        let loaded = {
+            let active = self.hotseat.active.as_mut().expect("active match checked");
+            active.runtime.load_action_replay_bytes(bytes)
+        };
+        match loaded {
+            Ok(()) => {
+                self.hotseat.replay_status_message = format!("Loaded replay: {name}");
+                self.hotseat.message.clear();
+                if self
+                    .action_replay_status()
+                    .is_some_and(|status| status.viewing)
+                {
+                    self.cancel_game_controls();
+                    self.hotseat.focus_results = false;
+                }
+                self.present_hotseat_audio();
+            }
+            Err(error) => {
+                self.hotseat.replay_status_message = format!("Could not load {name}: {error}");
+            }
+        }
     }
 
     pub(super) fn draw_action_replay_world(&mut self, ui: &mut ui::Ui) {
@@ -465,6 +594,8 @@ impl DesktopShell {
         self.hotseat.announced_turn = None;
         self.hotseat.turn_notice.clear();
         self.hotseat.message.clear();
+        self.hotseat.replay_status_message.clear();
+        self.hotseat.saved_replays_loaded = false;
         self.hotseat.focus_results = false;
         if self.frontend_attract_active() {
             runtime.set_frontend_demo_limit(600);
@@ -928,6 +1059,8 @@ impl DesktopShell {
         }
         self.hotseat.announced_turn = None;
         self.hotseat.turn_notice.clear();
+        self.hotseat.replay_status_message.clear();
+        self.hotseat.saved_replays_loaded = false;
     }
 
     fn notify_hotseat_removal(&mut self) {

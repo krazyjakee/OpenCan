@@ -24,6 +24,7 @@ impl DesktopShell {
             return false;
         }
         if !status.viewing {
+            self.ensure_saved_action_replays_loaded();
             //Original R requests this armed action, including while it is in
             //flight. It does not open an unrelated older completed turn.
             let request = ui.add_enabled(
@@ -53,8 +54,42 @@ impl DesktopShell {
             if open.clicked() && status.available {
                 self.action_replay_command(ReplayCommand::View);
             }
+            if status.available && ui.button("Save replay").clicked() {
+                self.save_action_replay();
+            }
+            if !self.hotseat.saved_replays.is_empty() {
+                let mut selected = self.hotseat.selected_saved_replay.clone();
+                if !self
+                    .hotseat
+                    .saved_replays
+                    .iter()
+                    .any(|name| name == &selected)
+                {
+                    selected = self.hotseat.saved_replays[0].clone();
+                }
+                let mut load_clicked = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui::ComboBox::from_id_salt("saved-action-replays")
+                        .selected_text(&selected)
+                        .show_ui(ui, |ui| {
+                            for name in &self.hotseat.saved_replays {
+                                ui.selectable_value(&mut selected, name.clone(), name);
+                            }
+                        });
+                    if ui.button("Load replay").clicked() {
+                        load_clicked = true;
+                    }
+                });
+                self.hotseat.selected_saved_replay = selected.clone();
+                if load_clicked {
+                    self.load_action_replay(&selected);
+                }
+            }
             if !status.message.is_empty() {
                 ui.label(&status.message);
+            }
+            if !self.hotseat.replay_status_message.is_empty() {
+                ui.label(&self.hotseat.replay_status_message);
             }
         }
         let Some(_) = self.action_replay_status().filter(|status| status.viewing) else {
@@ -82,10 +117,14 @@ impl DesktopShell {
                 .max_rect(viewport),
         );
         self.draw_action_replay_world(&mut world);
-        if let Some(status) = self.action_replay_status().filter(|status| status.viewing)
-            && let Some(command) = theme::paint(ui, viewport, &status)
-        {
-            self.action_replay_command(command);
+        if let Some(status) = self.action_replay_status().filter(|status| status.viewing) {
+            let save_message = self.hotseat.replay_status_message.clone();
+            if let Some(action) = theme::paint(ui, viewport, &status, &save_message) {
+                match action {
+                    theme::TransportAction::Command(command) => self.action_replay_command(command),
+                    theme::TransportAction::Save => self.save_action_replay(),
+                }
+            }
         }
         true
     }

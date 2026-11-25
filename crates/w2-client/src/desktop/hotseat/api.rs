@@ -340,6 +340,14 @@ pub trait HotseatRuntime {
     ) -> Result<(), String> {
         Err("This runtime does not provide action replay.".into())
     }
+    /// Export the current or last completed action replay as portable `W2REPLAY` bytes.
+    fn export_action_replay_bytes(&self) -> Result<Vec<u8>, String> {
+        Err("This runtime does not support saving action replays.".into())
+    }
+    /// Validate and open portable `W2REPLAY` bytes without mutating the live match.
+    fn load_action_replay_bytes(&mut self, _bytes: Vec<u8>) -> Result<(), String> {
+        Err("This runtime does not support loading action replays.".into())
+    }
     /// Notification before a committed app runtime is removed or replaced.
     /// Return only that runtime's actual outgoing owners for service-side release.
     /// Failed preparation and rematch do not reach this callback.

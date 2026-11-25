@@ -13,13 +13,20 @@ pub(crate) struct Playback {
     report: Option<ReplayReport>,
 }
 impl Playback {
-    #[cfg(test)]
+    pub(crate) fn decode_log(
+        bytes: &[u8],
+        expected_header: w2_replay::Header,
+    ) -> Result<ReplayLog, String> {
+        let log = ReplayLog::decode(bytes, expected_header, Limits::default())
+            .map_err(|error| describe_decode_error(error, bytes, expected_header))?;
+        Self::validate_range(&log)?;
+        Ok(log)
+    }
     pub(crate) fn from_runtime_bytes(
         runtime: NormalHotseatRuntime,
         bytes: &[u8],
     ) -> Result<Self, String> {
-        let log = ReplayLog::decode(bytes, runtime.core().replay_header()?, Limits::default())
-            .string_err()?;
+        let log = Self::decode_log(bytes, runtime.core().replay_header()?)?;
         Self::with_runtime(runtime, log)
     }
     pub(crate) fn from_runtime_log(
@@ -28,8 +35,7 @@ impl Playback {
     ) -> Result<Self, String> {
         Self::with_runtime(runtime, log)
     }
-    fn with_runtime(mut runtime: NormalHotseatRuntime, log: ReplayLog) -> Result<Self, String> {
-        log.validate(Limits::default()).string_err()?;
+    fn validate_range(log: &ReplayLog) -> Result<u64, String> {
         let final_tick = log
             .snapshots()
             .last()
@@ -43,6 +49,11 @@ impl Playback {
         {
             return Err("Replay execution range is invalid or exceeds one million ticks.".into());
         }
+        Ok(final_tick)
+    }
+    fn with_runtime(mut runtime: NormalHotseatRuntime, log: ReplayLog) -> Result<Self, String> {
+        log.validate(Limits::default()).string_err()?;
+        let final_tick = Self::validate_range(&log)?;
         runtime.disable_replay_recording();
         if runtime.core().replay_header()? != log.header() {
             return Err("Replay preparation identity is incompatible.".into());
@@ -189,5 +200,71 @@ impl Playback {
             }
         }
         Ok(())
+    }
+}
+
+fn describe_decode_error(
+    error: w2_replay::ReplayError,
+    bytes: &[u8],
+    expected: w2_replay::Header,
+) -> String {
+    use w2_replay::ReplayError;
+    match error {
+        ReplayError::Magic => "Invalid replay file: missing W2REPLAY header.".into(),
+        ReplayError::Version(found) => format!(
+            "Incompatible replay format version {found} (expected {}).",
+            w2_replay::FORMAT_VERSION
+        ),
+        ReplayError::TickRate(found) => format!(
+            "Incompatible replay tick rate {found} Hz (expected {} Hz).",
+            w2_replay::TICK_RATE
+        ),
+        ReplayError::IncompatibleHeader => describe_header_mismatch(bytes, expected),
+        ReplayError::Truncated { .. } => "Malformed replay file: data is truncated.".into(),
+        ReplayError::TrailingData => "Malformed replay file: unexpected trailing bytes.".into(),
+        ReplayError::Limit { actual, maximum } => {
+            format!("Replay exceeds supported limit ({actual} > {maximum}).")
+        }
+        other => format!("Malformed replay file: {other}."),
+    }
+}
+
+fn describe_header_mismatch(bytes: &[u8], expected: w2_replay::Header) -> String {
+    // W2REPLAY header layout: magic[8], version[2], tick_rate[2],
+    // profile[8], seed[4], configuration[32], resources[32], snapshot_version[4].
+    if bytes.len() < 92 {
+        return "Incompatible replay: belongs to a different match, version, or game assets."
+            .into();
+    }
+    let profile = u64::from_le_bytes(bytes[12..20].try_into().expect("8-byte profile"));
+    let seed = u32::from_le_bytes(bytes[20..24].try_into().expect("4-byte seed"));
+    let configuration = &bytes[24..56];
+    let resources = &bytes[56..88];
+    let snapshot_version =
+        u32::from_le_bytes(bytes[88..92].try_into().expect("4-byte snapshot_version"));
+
+    let mut reasons = Vec::new();
+    if snapshot_version != expected.snapshot_version {
+        reasons.push(format!(
+            "snapshot version (file v{snapshot_version}, current v{})",
+            expected.snapshot_version
+        ));
+    }
+    if profile != expected.profile {
+        reasons.push("engine profile".to_owned());
+    }
+    if seed != expected.seed {
+        reasons.push(format!("seed (file {seed}, current {})", expected.seed));
+    }
+    if configuration != expected.configuration {
+        reasons.push("match configuration".to_owned());
+    }
+    if resources != expected.resources {
+        reasons.push("game assets/resources".to_owned());
+    }
+    if reasons.is_empty() {
+        "Incompatible replay: belongs to a different match, version, or game assets.".into()
+    } else {
+        format!("Incompatible replay: mismatch in {}.", reasons.join(", "))
     }
 }
