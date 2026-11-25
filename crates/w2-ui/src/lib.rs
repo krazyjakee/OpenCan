@@ -28,7 +28,7 @@ pub use font::menu::MenuFont;
 pub use geometry::*;
 pub use indexed::*;
 pub use input::*;
-pub use native::ViewportBuilder;
+pub use native::{ViewportBuilder, show_error_dialog};
 pub use paint::*;
 pub use style::*;
 pub use ui::*;

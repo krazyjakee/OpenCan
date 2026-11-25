@@ -36,6 +36,9 @@ pub enum ViewportCommand {
     /// Open the platform's native file dialog; the outcome arrives as
     /// `InputState::file_dialog` in a later frame. Ignored while one is open.
     PickFile(FilePickRequest),
+    /// Open the platform's native folder picker; the outcome arrives as
+    /// `InputState::file_dialog` in a later frame. Ignored while one is open.
+    PickFolder(FolderPickRequest),
     /// Keep the pointer inside the window while it has focus, or let it go.
     /// Platforms that cannot confine it (macOS) leave it free.
     ConfineCursor(bool),
@@ -46,6 +49,11 @@ pub struct FilePickRequest {
     pub filter_name: String,
     /// Extensions without the dot, e.g. `["exe", "EXE"]`.
     pub extensions: Vec<String>,
+    pub directory: Option<std::path::PathBuf>,
+}
+#[derive(Clone, Debug, Default)]
+pub struct FolderPickRequest {
+    pub title: String,
     pub directory: Option<std::path::PathBuf>,
 }
 #[derive(Clone, Debug, Default)]

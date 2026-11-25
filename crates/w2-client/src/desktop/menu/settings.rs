@@ -69,6 +69,11 @@ impl SettingsState {
     pub(super) fn onboarded(&self) -> bool {
         self.prefs.onboarded
     }
+
+    /// Whether fullscreen is currently enabled or queued for application.
+    pub(in crate::desktop) fn fullscreen_active(&self) -> bool {
+        self.prefs.fullscreen || self.fullscreen_pending
+    }
 }
 
 /// Rows stacked down the panel's viewport, scrolled by the state's offset.
@@ -399,6 +404,15 @@ impl DesktopShell {
     pub(in crate::desktop) fn set_classic_menus(&mut self, classic: bool) {
         self.menu.enabled = !classic;
         self.menu.settings.prefs.classic = classic;
+        self.save_menu_prefs();
+    }
+
+    /// Toggle fullscreen from the global keyboard shortcut and save the choice.
+    pub(in crate::desktop) fn toggle_fullscreen(&mut self, ctx: &ui::Context) {
+        let fullscreen = !self.menu.settings.prefs.fullscreen;
+        self.menu.settings.prefs.fullscreen = fullscreen;
+        self.menu.settings.fullscreen_pending = false;
+        ctx.send_viewport_cmd(ui::ViewportCommand::Fullscreen(fullscreen));
         self.save_menu_prefs();
     }
 }
