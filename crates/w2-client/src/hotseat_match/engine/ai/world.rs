@@ -33,12 +33,12 @@ impl std::hash::Hasher for FastHasher {
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
         let mut hash = self.0;
-        let mut chunks = bytes.chunks_exact(4);
-        for chunk in chunks.by_ref() {
-            let word = u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        let (chunks, remainder) = bytes.as_chunks::<4>();
+        for &chunk in chunks {
+            let word = u32::from_ne_bytes(chunk);
             hash = (hash.rotate_left(5) ^ u64::from(word)).wrapping_mul(0x517c_c1b7_2722_0a95);
         }
-        for &byte in chunks.remainder() {
+        for &byte in remainder {
             hash = (hash.rotate_left(5) ^ u64::from(byte)).wrapping_mul(0x517c_c1b7_2722_0a95);
         }
         self.0 = hash;
