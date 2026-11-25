@@ -223,7 +223,7 @@ python3 tools/reference/release_pipeline.py <commit> <workdir> --platform window
 | --- | --- | --- |
 | Linux x86_64 | Deterministic `.tar.gz` | Needs glibc 2.35 or newer plus `libasound.so.2`, `libudev.so.1` and the usual graphics and window drivers. |
 | Windows x86_64 | Deterministic `.zip` | Cross-built for `x86_64-pc-windows-gnu`; reproducible for a fixed build root. No MinGW runtime DLL or DirectPlay dependency. |
-| macOS | Unsigned `Worms2.app` in a `.zip` | Needs a macOS host, or on Linux an Apple SDK in `SDKROOT` and a Darwin linker (`release.yml` drives `ld64.lld` through clang); pass `--platform macos --target aarch64-apple-darwin` (or `x86_64-apple-darwin`). |
+| macOS | Unsigned `OpenCan.app` in a `.zip` | Needs a macOS host, or on Linux an Apple SDK in `SDKROOT` and a Darwin linker (`release.yml` drives `ld64.lld` through clang); pass `--platform macos --target aarch64-apple-darwin` (or `x86_64-apple-darwin`). |
 
 To keep the Linux glibc requirement at 2.35, prepare the verified Ubuntu
 22.04 sysroot and link against it:
@@ -281,11 +281,12 @@ not inside the original data, then run
 `./w2-client --asset-root "/path/to/Worms 2"` (or
 `w2-client.exe --asset-root "C:\Games\Worms 2"`), or choose the folder in
 Settings. On macOS, run the app and choose the folder, or start
-`Worms2.app/Contents/MacOS/w2-client` with `--asset-root`.
+`OpenCan.app/Contents/MacOS/w2-client` with `--asset-root`.
 
 **Upgrading.** Replace the application files. Settings and user content stay
-in the user folder (`$XDG_CONFIG_HOME/worms2` or `~/.config/worms2` on Linux,
-`%APPDATA%\worms2` on Windows, `~/Library/Application Support/worms2` on macOS)
+in the user folder (`$XDG_CONFIG_HOME/opencan` or `~/.config/opencan` on Linux,
+`%APPDATA%\opencan` on Windows, `~/Library/Application Support/opencan` on macOS;
+existing `worms2` folders from earlier releases continue to be used automatically)
 and are never migrated or removed by packaging. Keep `THIRD_PARTY_NOTICES.md`
 beside the client.
 

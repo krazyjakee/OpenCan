@@ -419,9 +419,9 @@ Your settings and edits are stored outside the game data:
 
 | Platform | Folder |
 | --- | --- |
-| Linux | `$XDG_CONFIG_HOME/worms2/` (if absolute), otherwise `~/.config/worms2/` |
-| Windows | `%APPDATA%\worms2\` |
-| macOS | `~/Library/Application Support/worms2/` |
+| Linux | `$XDG_CONFIG_HOME/opencan/` (if absolute), otherwise `~/.config/opencan/` (existing `worms2/` kept) |
+| Windows | `%APPDATA%\opencan\` (existing `worms2\` kept) |
+| macOS | `~/Library/Application Support/opencan/` (existing `worms2/` kept) |
 
 The working directory is never used.
 

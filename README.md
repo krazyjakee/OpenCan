@@ -61,7 +61,7 @@ Download the latest release from
     `THIRD_PARTY_NOTICES.md` into an application folder.
 - **macOS (11+, Apple Silicon and Intel):**
   - **Disk image (`.dmg`):** signed and notarized disk image containing
-    `Worms2.app`; drag it into `/Applications`.
+    `OpenCan.app`; drag it into `/Applications`.
   - **Portable (`.zip`):** extract the bundle or client files into an
     application folder.
 - **Linux (x86_64):**
@@ -73,8 +73,7 @@ Download the latest release from
 
 Keep your original Worms 2 data in its own folder and start OpenCan. On first
 run, the Welcome screen asks for your game data: choose **Locate game…** and
-select the game's `.exe` file (its folder is used; the executable is never
-run). You can also pass the data folder directly:
+select your Worms 2 folder. You can also pass the data folder directly:
 
 ```sh
 ./w2-client --asset-root "/path/to/Worms 2"
@@ -88,11 +87,12 @@ Then choose **Play → Local hotseat setup → Start match**, or one of the quic
 matches on the Home screen.
 
 Settings, teams, schemes, terrains and progress are stored outside the install
-and original data folders:
+and original data folders (existing `worms2` folders from earlier releases are
+kept automatically):
 
-- **Windows:** `%APPDATA%\worms2`
-- **macOS:** `~/Library/Application Support/worms2`
-- **Linux:** `$XDG_CONFIG_HOME/worms2` (or `~/.config/worms2`)
+- **Windows:** `%APPDATA%\opencan`
+- **macOS:** `~/Library/Application Support/opencan`
+- **Linux:** `$XDG_CONFIG_HOME/opencan` (or `~/.config/opencan`)
 
 OpenCan checks for updates on startup and can update portable, MSI and
 `.deb`/`.rpm` installs in place ([updates](docs/PLAYER_GUIDE.md#updates)). To

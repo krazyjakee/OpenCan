@@ -13,9 +13,9 @@ Updating replaces those application files — either manually or through the
 in-game updater (`w2-update`, see [updates](PLAYER_GUIDE.md#updates)). User
 data lives outside the install directory:
 
-- Linux: `$XDG_CONFIG_HOME/worms2`, falling back to `~/.config/worms2`;
-- Windows: `%APPDATA%\worms2`;
-- macOS: `~/Library/Application Support/worms2`.
+- Linux: `$XDG_CONFIG_HOME/opencan`, falling back to `~/.config/opencan` (existing `worms2` folders are retained automatically);
+- Windows: `%APPDATA%\opencan` (or existing `%APPDATA%\worms2`);
+- macOS: `~/Library/Application Support/opencan` (or existing `~/Library/Application Support/worms2`).
 
 The original game data stays in the user's own folder and is referenced by
 path only. A store refuses a user directory inside an original data folder.
