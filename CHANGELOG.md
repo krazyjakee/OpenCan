@@ -3,6 +3,18 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.2.2 — 2026-11-25
+
+- Action replays can now be saved from the replay bar (`replays/*.w2replay` in your settings folder) and loaded back in a matching session.
+- A CPU worm with the Shotgun now takes both shots in one turn without switching to another worm, and picking Teleport keeps the target cursor active without flashing the system pointer.
+- Worms walking on slopes in the menu battlefield now use uphill and downhill walking poses.
+- Locate game now opens a folder picker, checks more Steam, GOG, Heroic and Wine install locations automatically, and shows a checklist of required files when something is missing.
+- Window size, maximized and fullscreen state are remembered between runs, Alt+Enter (Ctrl+Cmd+F on macOS) toggles fullscreen, and systems without hardware GPU acceleration fall back to software rendering.
+- Windows launches without an extra console window, missing system fonts fall back cleanly instead of blocking startup, and fatal startup or panic errors write a crash log and show a native dialog.
+- Windows and macOS packages are signed (and notarized on macOS) with native OpenCan app icons, macOS ships as `OpenCan.app`, and new installs store settings in `opencan` (existing `worms2` folders continue to work automatically).
+- Faster CPU turn planning, smoother UI rendering and smaller release binaries.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.2.1 — 2026-11-16
 
 - Linux .deb and .rpm installs now update from inside the game: it downloads the new package, checks it, and asks for your password so the system package manager can install it.

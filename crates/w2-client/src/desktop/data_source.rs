@@ -890,7 +890,7 @@ mod tests {
             &["Games", "gog", "worms-2", "drive_c", "GOG Games", "Worms 2"]
         )));
         assert!(roots.contains(&join(&home, &[".wine", "drive_c", "GOG Games", "Worms 2"])));
-        assert!(roots.len() + 1 <= crate::data_detection::MAX_CANDIDATES);
+        assert!(roots.len() < crate::data_detection::MAX_CANDIDATES);
     }
 
     #[test]
@@ -906,7 +906,7 @@ mod tests {
         let roots = data_candidates(Host::Windows, &bases);
         assert!(roots.contains(&join(&programs, &["GOG Galaxy", "Games", "Worms 2"])));
         assert!(roots.contains(&join(&programs, &["Worms 2"])));
-        assert!(roots.len() + 1 <= crate::data_detection::MAX_CANDIDATES);
+        assert!(roots.len() < crate::data_detection::MAX_CANDIDATES);
     }
 
     #[test]

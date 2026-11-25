@@ -3116,11 +3116,11 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "w2-app"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "w2-asset-inspect"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "w2-assets",
  "w2-formats",
@@ -3128,14 +3128,14 @@ dependencies = [
 
 [[package]]
 name = "w2-assets"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "w2-formats",
 ]
 
 [[package]]
 name = "w2-client"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "getrandom 0.3.4",
  "rusty_enet",
@@ -3156,11 +3156,11 @@ dependencies = [
 
 [[package]]
 name = "w2-content"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "w2-formats"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "sha2",
@@ -3168,7 +3168,7 @@ dependencies = [
 
 [[package]]
 name = "w2-net"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "sha2",
  "w2-sim",
@@ -3176,7 +3176,7 @@ dependencies = [
 
 [[package]]
 name = "w2-platform"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "gilrs",
  "rodio",
@@ -3184,22 +3184,22 @@ dependencies = [
 
 [[package]]
 name = "w2-render"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "w2-replay"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "w2-sim"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "w2-terrain"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "w2-content",
  "w2-render",
@@ -3208,7 +3208,7 @@ dependencies = [
 
 [[package]]
 name = "w2-ui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "ab_glyph",
  "accesskit",
@@ -3223,7 +3223,7 @@ dependencies = [
 
 [[package]]
 name = "w2-update"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "sha2",
