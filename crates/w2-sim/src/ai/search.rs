@@ -1,6 +1,7 @@
+use super::shot::cpu_shot_trial_with_footprint;
 use super::{
     CpuBlastVictim, CpuDamageScore, CpuProfile, CpuShotInput, CpuShotTrial, NavigationCandidate,
-    cpu_shot_trial, cpu_trial_score,
+    cpu_trial_score,
 };
 use crate::random::GameRandom;
 
@@ -14,6 +15,13 @@ pub trait CpuShotSearchWorld {
     ///Original world query surface, including the other registered recipients
     ///and terrain, with the current actor excluded by the actual query policy.
     fn occupied(&self, x: i32, y: i32) -> bool;
+    ///Exact nine-point `452f90` footprint test at pixel coordinates. Callers
+    ///may override this with a bit-identical fast path over the same occupancy
+    ///mask (retaining the repeated `[-4, 0]` / omitted `[4, 0]` shape).
+    #[inline]
+    fn footprint_occupied(&self, pixels: [i32; 2]) -> bool {
+        super::terrain::footprint_occupied(pixels, &mut |x, y| self.occupied(x, y))
+    }
     fn score_blast(&self, hit: [i32; 2], radius: i32, power: i32) -> CpuDamageScore;
 }
 
@@ -98,7 +106,7 @@ pub fn search_ballistic_weapon<W: CpuShotSearchWorld>(
             while requested <= search.maximum_time {
                 let ticks = time_word >> 16;
                 if let Ok(ticks) = u16::try_from(ticks)
-                    && let Some(trial) = cpu_shot_trial(
+                    && let Some(trial) = cpu_shot_trial_with_footprint(
                         CpuShotInput {
                             origin,
                             target,
@@ -109,7 +117,7 @@ pub fn search_ballistic_weapon<W: CpuShotSearchWorld>(
                             ceiling: search.ceiling,
                             solid_borders: search.solid_borders,
                         },
-                        |x, y| world.occupied(x, y),
+                        |pixels| world.footprint_occupied(pixels),
                     )
                 {
                     let time_matches = !search.require_time_match

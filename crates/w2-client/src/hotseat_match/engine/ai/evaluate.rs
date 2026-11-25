@@ -1,6 +1,6 @@
 //! Actual4561e0 destinations over the current borrowed match. Predictions
 //! produce plans; only the later normal input/physics transaction applies them.
-use super::world::{NavigationProbe, World};
+use super::world::{CombinedOccupancy, NavigationProbe, World};
 use std::cell::Cell;
 use w2_sim::ai::*;
 use w2_sim::ground_step::GroundPosition;
@@ -72,6 +72,7 @@ struct BallisticWorld<'a, 'b, 's> {
     world: &'a World<'b, 's>,
     profile: CpuProfile,
     origin: Cell<[i32; 2]>,
+    occupancy: Option<&'a CombinedOccupancy<'b>>,
 }
 impl CpuShotSearchWorld for BallisticWorld<'_, '_, '_> {
     type Error = String;
@@ -85,8 +86,35 @@ impl CpuShotSearchWorld for BallisticWorld<'_, '_, '_> {
         }
         Ok(accepted)
     }
+    #[inline]
     fn occupied(&self, x: i32, y: i32) -> bool {
-        self.world.occupied(x, y)
+        match self.occupancy {
+            Some(occupancy) => occupancy.occupied(x, y),
+            None => self.world.occupied(x, y),
+        }
+    }
+    #[inline]
+    fn footprint_occupied(&self, pixels: [i32; 2]) -> bool {
+        match self.occupancy {
+            Some(occupancy) => occupancy.footprint_occupied(pixels),
+            None => {
+                const OFFSETS: [[i32; 2]; 9] = [
+                    [-4, -4],
+                    [0, -4],
+                    [4, -4],
+                    [-4, 0],
+                    [0, 0],
+                    [-4, 0],
+                    [-4, 4],
+                    [0, 4],
+                    [4, 4],
+                ];
+                OFFSETS.iter().any(|&[dx, dy]| {
+                    self.world
+                        .occupied(pixels[0].wrapping_add(dx), pixels[1].wrapping_add(dy))
+                })
+            }
+        }
     }
     fn score_blast(&self, hit: [i32; 2], radius: i32, power: i32) -> CpuDamageScore {
         self.world.radial(
@@ -123,6 +151,7 @@ fn ballistic(
         world,
         profile,
         origin: Cell::new(world.actor_position()),
+        occupancy: world.combined_occupancy(),
     };
     Ok(
         search_ballistic_weapon(&projection, navigation.candidates(), random, search)?.map(
@@ -241,10 +270,32 @@ fn rays(
     } else {
         descriptor.blast(true)
     };
+    let own_team = (world.slot / 8 + 1) as u8;
+    let occupancy = world.combined_occupancy();
+    let direct_range = if family == CpuPlanFamily::Direct {
+        descriptor.word(0x9c).expect("checked CPU9c")
+    } else {
+        0
+    };
+    let targeted_slope = if family == CpuPlanFamily::Targeted {
+        world
+            .services
+            .environment()
+            .force_x
+            .wrapping_mul(descriptor.word(0x68).expect("checked CPU68"))
+            / 100
+    } else {
+        0
+    };
+    let targeted_direction = if world.registry_counter & 1 == 0 {
+        1
+    } else {
+        -1
+    };
     let stride = (navigation.candidates().len() / 10).max(1);
     let mut best = None;
     for victim in &world.victims {
-        if victim.owner[0] == (world.slot / 8 + 1) as u8 {
+        if victim.owner[0] == own_team {
             continue;
         }
         let mut target = victim.position;
@@ -252,6 +303,10 @@ fn rays(
             target[1] = target[1].wrapping_add(0x80000);
         }
         let offset = (random.next_u32() >> 16) as usize % stride;
+        // `cpu_targeted_trial`'s incoming ray depends only on `target`, `slope`,
+        // `lower_limit`, and world occupancy (never `origin`), so trace it at
+        // most once per enemy target and rescore per valid candidate `origin`.
+        let mut cached_targeted: Option<Option<CpuPlan>> = None;
         for index in (offset..navigation.candidates().len()).step_by(stride) {
             let origin = navigation.candidates()[index]
                 .position
@@ -267,12 +322,12 @@ fn rays(
                 world.radial(hit, radius, power, skip, Some(origin), profile)
             };
             let plan = if family == CpuPlanFamily::Direct {
-                match cpu_direct_trial(
-                    input,
-                    descriptor.word(0x9c).expect("checked CPU9c"),
-                    |x, y| world.occupied(x, y),
-                    score,
-                ) {
+                let trial = if let Some(occ) = occupancy {
+                    cpu_direct_trial(input, direct_range, |x, y| occ.occupied(x, y), score)
+                } else {
+                    cpu_direct_trial(input, direct_range, |x, y| world.occupied(x, y), score)
+                };
+                match trial {
                     Ok(plan) => plan,
                     Err(CpuDirectAmbiguity::UninitializedAngle) => {
                         world.undefined_direct_aim.set(true);
@@ -280,24 +335,39 @@ fn rays(
                     }
                 }
             } else {
-                let slope = world
-                    .services
-                    .environment()
-                    .force_x
-                    .wrapping_mul(descriptor.word(0x68).expect("checked CPU68"))
-                    / 100;
-                cpu_targeted_trial(
-                    input,
-                    slope,
-                    world.lower_limit,
-                    if world.registry_counter & 1 == 0 {
-                        1
-                    } else {
-                        -1
-                    },
-                    |x, y| world.occupied(x, y),
-                    score,
-                )
+                match cached_targeted {
+                    Some(None) => None,
+                    Some(Some(mut template)) => {
+                        let hit = [template.details[6], template.details[7]];
+                        template.details[2] = origin[0];
+                        template.details[3] = origin[1];
+                        template.damage = score(hit, radius, power, false);
+                        Some(template)
+                    }
+                    None => {
+                        let plan = if let Some(occ) = occupancy {
+                            cpu_targeted_trial(
+                                input,
+                                targeted_slope,
+                                world.lower_limit,
+                                targeted_direction,
+                                |x, y| occ.occupied(x, y),
+                                score,
+                            )
+                        } else {
+                            cpu_targeted_trial(
+                                input,
+                                targeted_slope,
+                                world.lower_limit,
+                                targeted_direction,
+                                |x, y| world.occupied(x, y),
+                                score,
+                            )
+                        };
+                        cached_targeted = Some(plan);
+                        plan
+                    }
+                }
             };
             if let Some(mut plan) = plan {
                 plan.details[11] = index as i32;
@@ -322,67 +392,84 @@ fn melee(
     )
     .ok_or("CPU melee predictor has an unsupported gravity input.")?;
     let terrain = world.terrain()?;
+    let own_team = (world.slot / 8 + 1) as u8;
+    // 44f110 repeats this candidate/direction order for each enemy registry
+    // worm without using the target coordinate and with no RNG draws; since
+    // `retain` only replaces strictly better plans, running once whenever at
+    // least one enemy exists is bit-identical and avoids O(enemies) work.
+    if !world
+        .victims
+        .iter()
+        .any(|victim| victim.owner[0] != own_team)
+    {
+        return Ok(None);
+    }
+    let power = descriptor.word(0x6c).expect("checked CPU6c");
+    let mut safety_cache: Vec<([i32; 2], i32, i32)> = Vec::new();
     let mut best = None;
-    //44f110 repeats this candidate/direction order for each other registry
-    //worm even though44f070's rectangle itself uses no target coordinate.
-    for victim in &world.victims {
-        if victim.owner[0] == (world.slot / 8 + 1) as u8 {
+    for (index, candidate) in navigation.candidates().iter().enumerate() {
+        let origin = candidate.position.map(|v| i32::from(v) << 16);
+        if !world.can_occupy(origin)? {
             continue;
         }
-        for (index, candidate) in navigation.candidates().iter().enumerate() {
-            let origin = candidate.position.map(|v| i32::from(v) << 16);
-            if !world.can_occupy(origin)? {
+        for direction in [-1, 1] {
+            let bounds = [
+                if direction < 0 { -20 } else { 0 },
+                top,
+                if direction < 0 { 0 } else { 20 },
+                15,
+            ];
+            let damage = cpu_rectangle_score(
+                world.victims.iter().copied(),
+                CpuRectangleInput {
+                    own_team,
+                    focus: world.focus,
+                    profile,
+                    origin,
+                    bounds_pixels: bounds,
+                    power,
+                    direction,
+                    skip_current: true,
+                },
+                |p, d| {
+                    if let Some(&(_, _, value)) = safety_cache
+                        .iter()
+                        .find(|&&(cached_p, cached_d, _)| cached_p == p && cached_d == d)
+                    {
+                        return value;
+                    }
+                    let value = terrain.safety(p.map(|v| v as i16), d as i8);
+                    safety_cache.push((p, d, value));
+                    value
+                },
+            );
+            if damage.enemy == 0 {
                 continue;
             }
-            for direction in [-1, 1] {
-                let bounds = [
-                    if direction < 0 { -20 } else { 0 },
-                    top,
-                    if direction < 0 { 0 } else { 20 },
-                    15,
-                ];
-                let damage = cpu_rectangle_score(
-                    world.victims.iter().copied(),
-                    CpuRectangleInput {
-                        own_team: (world.slot / 8 + 1) as u8,
-                        focus: world.focus,
-                        profile,
-                        origin,
-                        bounds_pixels: bounds,
-                        power: descriptor.word(0x6c).expect("checked CPU6c"),
-                        direction,
-                        skip_current: true,
-                    },
-                    |p, d| terrain.safety(p.map(|v| v as i16), d as i8),
-                );
-                if damage.enemy == 0 {
-                    continue;
-                }
-                let mut details = [0; 17];
-                details[..9].copy_from_slice(&[
-                    bounds[0],
-                    bounds[1],
-                    bounds[2],
-                    bounds[3],
-                    0,
-                    origin[0],
-                    origin[1],
-                    direction,
-                    index as i32,
-                ]);
-                retain(
-                    &mut best,
-                    CpuPlan {
-                        owner: (world.slot % 8 + 1) as u8,
-                        physical,
-                        saved_seed: seed,
-                        family: CpuPlanFamily::Melee,
-                        damage,
-                        details,
-                    },
-                    profile,
-                );
-            }
+            let mut details = [0; 17];
+            details[..9].copy_from_slice(&[
+                bounds[0],
+                bounds[1],
+                bounds[2],
+                bounds[3],
+                0,
+                origin[0],
+                origin[1],
+                direction,
+                index as i32,
+            ]);
+            retain(
+                &mut best,
+                CpuPlan {
+                    owner: (world.slot % 8 + 1) as u8,
+                    physical,
+                    saved_seed: seed,
+                    family: CpuPlanFamily::Melee,
+                    damage,
+                    details,
+                },
+                profile,
+            );
         }
     }
     Ok(best)
