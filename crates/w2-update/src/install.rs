@@ -67,14 +67,18 @@ fn managed(exe: &Path) -> Option<&'static str> {
     None
 }
 
-/// The release MSI installs per user into `%LOCALAPPDATA%\Programs\Worms2`.
+/// The release MSI installs per user into `%LOCALAPPDATA%\Programs\OpenCan`
+/// (or legacy `%LOCALAPPDATA%\Programs\Worms2` on earlier installs).
 pub(crate) fn msi_install(exe: &Path, local_app_data: Option<&OsStr>) -> bool {
     let (Some(folder), Some(local)) = (exe.parent(), local_app_data) else {
         return false;
     };
-    let expected = Path::new(local).join("Programs").join("Worms2");
+    let actual = folder.to_string_lossy().to_lowercase();
+    let programs = Path::new(local).join("Programs");
     // Windows paths compare without case.
-    folder.to_string_lossy().to_lowercase() == expected.to_string_lossy().to_lowercase()
+    ["OpenCan", "Worms2"]
+        .iter()
+        .any(|name| actual == programs.join(name).to_string_lossy().to_lowercase())
 }
 
 fn writable(folder: &Path) -> bool {

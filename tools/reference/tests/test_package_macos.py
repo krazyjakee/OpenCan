@@ -13,6 +13,7 @@ import zipfile
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import icon_gen
 import package_macos
 import release_inspect
 import release_policy
@@ -53,11 +54,12 @@ class MacosPackageTests(unittest.TestCase):
         self.assertEqual([entry["path"] for entry in checked["files"]], [
             release_policy.MACOS_CLIENT, release_policy.MACOS_README,
             release_policy.MACOS_PLIST, release_policy.MACOS_NOTICES,
+            release_policy.MACOS_ICON,
         ])
         actual = sorted(path.relative_to(destination).as_posix() for path in destination.rglob("*"))
         expected = sorted(list(release_policy.MACOS_DIRECTORIES) + [
             release_policy.MACOS_CLIENT, release_policy.MACOS_README, release_policy.MACOS_PLIST,
-            release_policy.MACOS_NOTICES,
+            release_policy.MACOS_NOTICES, release_policy.MACOS_ICON,
         ])
         self.assertEqual(actual, expected)
         for entry in checked["files"]:
@@ -68,7 +70,13 @@ class MacosPackageTests(unittest.TestCase):
         declaration = plistlib.loads((destination / release_policy.MACOS_PLIST).read_bytes())
         self.assertTrue(declaration["NSHighResolutionCapable"])
         self.assertEqual(declaration["CFBundleExecutable"], "w2-client")
+        self.assertEqual(declaration["CFBundleName"], "OpenCan")
+        self.assertEqual(declaration["CFBundleDisplayName"], "OpenCan")
+        self.assertEqual(declaration["CFBundleIdentifier"], "io.github.krazyjakee.opencan")
+        self.assertEqual(declaration["CFBundleIconFile"], "OpenCan")
+        self.assertEqual(declaration["LSApplicationCategoryType"], "public.app-category.strategy-games")
         self.assertEqual(declaration["Worms2BuildTarget"], self.target)
+        self.assertEqual((destination / release_policy.MACOS_ICON).read_bytes(), icon_gen.icns_bytes())
         self.assertEqual(owned_client.read_bytes(), mach_o())
 
     def test_zip_exact_order_modes_timestamps_hashes_and_repeat_bytes_for_both_targets(self):
@@ -92,7 +100,7 @@ class MacosPackageTests(unittest.TestCase):
                 with zipfile.ZipFile(output) as archive:
                     names = archive.namelist()
                     self.assertEqual(names, sorted(names))
-                    self.assertEqual(len(names), 8)
+                    self.assertEqual(len(names), 9)
                     for member in archive.infolist():
                         self.assertEqual(member.date_time, package_macos.ZIP_TIMESTAMP)
                         mode = member.external_attr >> 16
@@ -106,6 +114,7 @@ class MacosPackageTests(unittest.TestCase):
                     self.assertEqual(archive.read(release_policy.MACOS_README), self.readme)
                     self.assertEqual(archive.read(release_policy.MACOS_PLIST), release_policy.macos_plist(target))
                     self.assertEqual(archive.read(release_policy.MACOS_NOTICES), self.notices)
+                    self.assertEqual(archive.read(release_policy.MACOS_ICON), icon_gen.icns_bytes())
 
     def test_signed_archive_requires_only_the_resource_seal_and_ticket(self):
         stage = self.base / "signed-stage"
@@ -213,7 +222,7 @@ class MacosPackageTests(unittest.TestCase):
                         if alteration == "mode":
                             member.external_attr = (stat.S_IFLNK | 0o644) << 16
                         else:
-                            data = data.replace(b"Worms2", b"Worms3")
+                            data = data.replace(b"OpenCan", b"OtherApp")
                     destination.writestr(member, data)
             with self.subTest(alteration=alteration), self.assertRaisesRegex(ValueError, "metadata|Archived content"):
                 package_macos.verify_archive(changed, checked)

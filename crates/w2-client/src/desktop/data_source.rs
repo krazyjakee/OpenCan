@@ -18,7 +18,7 @@ impl DesktopShell {
                 self.discovery_pending = true;
                 self.discovery_inflight = true;
                 self.data_message =
-                    "Looking for your game-data folder… You can also locate the game.".to_owned();
+                    "Looking for your Worms 2 folder… You can also choose it now.".to_owned();
             }
             Ok(DiscoveryStart::Suppressed) => {}
             Err(error) => self.data_message = error,
@@ -54,22 +54,20 @@ impl DesktopShell {
                 self.discovery_inflight = false;
                 match result {
                     Ok(Outcome::Found { root, value }) => {
+                        let summary = value.health.summary();
                         self.accept_worker_poll(
                             ctx,
                             WorkerPoll::Finished(Ok(Inspection::Directory {
                                 source: value.source,
                                 root: root.clone(),
                                 files: value.files,
-                                health: None,
+                                health: Some(value.health),
                             })),
                         );
                         self.root_text = root.to_string_lossy().into_owned();
                         self.scene_data_report = Some(value.report);
-                        self.data_message = format!(
-                            "Found game data in {}. {}",
-                            root.display(),
-                            value.health.summary()
-                        );
+                        self.data_message =
+                            format!("Found game data in {}. {}", root.display(), summary);
                     }
                     Ok(Outcome::Failed(failures)) => {
                         self.data_message = match failures
@@ -77,16 +75,16 @@ impl DesktopShell {
                             .find(|failure| failure.diagnostic != crate::data_detection::ABSENT_ROOT)
                         {
                             Some(failure) => format!(
-                                "No usable game-data folder found. {}: {} Locate your game to continue.",
+                                "No usable game-data folder found. {}: {} Choose your Worms 2 folder to continue.",
                                 failure.root.display(),
                                 failure.diagnostic
                             ),
-                            None => "No game-data folder found in the usual locations. Locate your game to continue.".to_owned(),
+                            None => "No game-data folder found in the usual locations. Choose your Worms 2 folder to continue.".to_owned(),
                         };
                     }
                     Ok(Outcome::InvalidPlan(error)) => {
                         self.data_message = format!(
-                            "Could not check game-data folders: {error:?}. Locate your game to continue."
+                            "Could not check game-data folders: {error:?}. Choose your Worms 2 folder to continue."
                         );
                     }
                     Err(error) => self.data_message = error,
@@ -108,8 +106,7 @@ impl DesktopShell {
         }
     }
 
-    /// Ask for the game's executable in a native dialog; its folder is the
-    /// game-data root. The executable itself is never opened or launched.
+    /// Ask for the Worms 2 game folder in a native folder picker.
     pub(super) fn locate_game(&mut self, ctx: &ui::Context) {
         if self.game_pick_pending {
             return;
@@ -120,14 +117,12 @@ impl DesktopShell {
         } else {
             self.selected_root.clone()
         };
-        ctx.send_viewport_cmd(ui::ViewportCommand::PickFile(ui::FilePickRequest {
-            title: "Locate your Worms 2 game".to_owned(),
-            filter_name: "Game executable".to_owned(),
-            extensions: vec!["exe".to_owned(), "EXE".to_owned()],
+        ctx.send_viewport_cmd(ui::ViewportCommand::PickFolder(ui::FolderPickRequest {
+            title: "Choose your Worms 2 folder".to_owned(),
             directory: directory.filter(|path| path.is_dir()),
         }));
         self.game_pick_pending = true;
-        self.data_message = "Choose the game's .exe file in the dialog.".to_owned();
+        self.data_message = "Choose your Worms 2 folder in the dialog.".to_owned();
     }
 
     pub(super) fn poll_game_pick(&mut self, ctx: &ui::Context) {
@@ -140,19 +135,15 @@ impl DesktopShell {
         };
         self.game_pick_pending = false;
         let ui::FileDialogResult::Chosen(path) = result else {
-            self.data_message = "No game selected.".to_owned();
+            self.data_message = "No folder selected.".to_owned();
             return;
         };
-        let is_exe = path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
-        match (is_exe, path.parent().and_then(|folder| folder.to_str())) {
-            (true, Some(folder)) => {
+        match resolved_game_folder(&path).and_then(Path::to_str) {
+            Some(folder) => {
                 self.root_text = folder.to_owned();
                 self.index_root();
             }
-            (false, _) => self.data_message = "Choose the game's .exe file.".to_owned(),
-            (true, None) => {
+            None => {
                 self.data_message =
                     "That game folder's path cannot be used. Type it below instead.".to_owned();
             }
@@ -521,10 +512,11 @@ impl DesktopShell {
                 self.bank_directory.clear();
                 self.setup_import = None;
                 self.setup_summary.clear();
-                self.data_message = match health {
+                self.data_message = match &health {
                     Some(health) => format!("Indexed {files} data files. {}", health.summary()),
                     None => format!("Indexed {files} data files."),
                 };
+                self.data_health = health;
                 self.request_automatic_audio();
             }
             WorkerPoll::Finished(Ok(Inspection::File(info))) => {
@@ -742,6 +734,24 @@ impl DesktopShell {
     }
 }
 
+/// Resolve a picker path to its game-data folder. Directories are used
+/// directly; file paths (including `.exe` paths from older callers) resolve to
+/// their parent directory.
+fn resolved_game_folder(path: &Path) -> Option<&Path> {
+    if path.is_dir() {
+        Some(path)
+    } else if path.is_file()
+        || path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    {
+        path.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+    } else {
+        Some(path)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Host {
     Linux,
@@ -758,6 +768,8 @@ pub(super) struct CandidateBases {
     pub(super) system_drive: Option<PathBuf>,
     /// Windows `%ProgramFiles(x86)%`.
     pub(super) program_files_x86: Option<PathBuf>,
+    /// Windows `%ProgramFiles%`.
+    pub(super) program_files: Option<PathBuf>,
 }
 
 /// The usual install locations, checked in order without searching subfolders.
@@ -775,6 +787,20 @@ pub(super) fn data_candidates(host: Host, bases: &CandidateBases) -> Vec<PathBuf
             &["Games", "worms2", "game"],
             &[".local", "share", "Steam", "steamapps", "common", "Worms 2"],
             &[".steam", "steam", "steamapps", "common", "Worms 2"],
+            &[
+                ".var",
+                "app",
+                "com.valvesoftware.Steam",
+                ".local",
+                "share",
+                "Steam",
+                "steamapps",
+                "common",
+                "Worms 2",
+            ],
+            &["Games", "Heroic", "Worms 2"],
+            &["Games", "gog", "worms-2", "drive_c", "GOG Games", "Worms 2"],
+            &[".wine", "drive_c", "GOG Games", "Worms 2"],
         ],
         Host::MacOs => &[
             &["Games", "Worms 2"],
@@ -793,6 +819,10 @@ pub(super) fn data_candidates(host: Host, bases: &CandidateBases) -> Vec<PathBuf
         if let Some(programs) = &bases.program_files_x86 {
             roots.push(join(programs, &["GOG Galaxy", "Games", "Worms 2"]));
             roots.push(join(programs, &["Steam", "steamapps", "common", "Worms 2"]));
+        }
+        if let Some(programs) = &bases.program_files {
+            roots.push(join(programs, &["GOG Galaxy", "Games", "Worms 2"]));
+            roots.push(join(programs, &["Worms 2"]));
         }
     }
     roots
@@ -822,6 +852,89 @@ pub(super) fn native_data_candidates() -> Vec<PathBuf> {
             PathBuf::from(root)
         }),
         program_files_x86: env_path("ProgramFiles(x86)"),
+        program_files: env_path("ProgramFiles"),
     };
     data_candidates(host, &bases)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_candidates_include_flatpak_heroic_lutris_wine_and_fit_budget() {
+        let home = PathBuf::from("/home/player");
+        let bases = CandidateBases {
+            cwd: Some(PathBuf::from("/work")),
+            home: Some(home.clone()),
+            ..CandidateBases::default()
+        };
+        let roots = data_candidates(Host::Linux, &bases);
+        assert!(roots.contains(&join(
+            &home,
+            &[
+                ".var",
+                "app",
+                "com.valvesoftware.Steam",
+                ".local",
+                "share",
+                "Steam",
+                "steamapps",
+                "common",
+                "Worms 2",
+            ]
+        )));
+        assert!(roots.contains(&join(&home, &["Games", "Heroic", "Worms 2"])));
+        assert!(roots.contains(&join(
+            &home,
+            &["Games", "gog", "worms-2", "drive_c", "GOG Games", "Worms 2"]
+        )));
+        assert!(roots.contains(&join(&home, &[".wine", "drive_c", "GOG Games", "Worms 2"])));
+        assert!(roots.len() + 1 <= crate::data_detection::MAX_CANDIDATES);
+    }
+
+    #[test]
+    fn windows_candidates_include_program_files_and_fit_budget() {
+        let programs = PathBuf::from(r"C:\Program Files");
+        let bases = CandidateBases {
+            cwd: Some(PathBuf::from(r"C:\work")),
+            system_drive: Some(PathBuf::from(r"C:\")),
+            program_files_x86: Some(PathBuf::from(r"C:\Program Files (x86)")),
+            program_files: Some(programs.clone()),
+            ..CandidateBases::default()
+        };
+        let roots = data_candidates(Host::Windows, &bases);
+        assert!(roots.contains(&join(&programs, &["GOG Galaxy", "Games", "Worms 2"])));
+        assert!(roots.contains(&join(&programs, &["Worms 2"])));
+        assert!(roots.len() + 1 <= crate::data_detection::MAX_CANDIDATES);
+    }
+
+    #[test]
+    fn locate_game_requests_folder_picker_and_resolves_folder_or_file() {
+        let dir = crate::test_support::TestDirectory::new("w2-folder-pick");
+        let folder = dir.join("Worms 2");
+        std::fs::create_dir(&folder).unwrap();
+        let data_file = folder.join("readme.txt");
+        std::fs::write(&data_file, b"ok").unwrap();
+
+        assert_eq!(resolved_game_folder(&folder), Some(folder.as_path()));
+        assert_eq!(resolved_game_folder(&data_file), Some(folder.as_path()));
+        assert_eq!(
+            resolved_game_folder(&folder.join("FRONTEND.EXE")),
+            Some(folder.as_path())
+        );
+
+        let mut desktop = DesktopShell::with_preferences(None, Ok(None));
+        let ctx = ui::Context::default();
+        let output = ctx.run_ui(ui::RawInput::default(), |ui| {
+            desktop.locate_game(ui.ctx());
+        });
+        assert!(desktop.game_pick_pending);
+        let picked_folder = output
+            .viewport_output
+            .values()
+            .flat_map(|viewport| &viewport.commands)
+            .any(|command| matches!(command, ui::ViewportCommand::PickFolder(_)));
+        assert!(picked_folder, "locate_game should send PickFolder");
+    }
 }

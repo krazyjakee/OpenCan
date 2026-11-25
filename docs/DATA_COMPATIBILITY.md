@@ -6,13 +6,16 @@ files are never part of any of these paths.
 
 ## Update model
 
-A release archive holds three files: the client, the root README and
-`THIRD_PARTY_NOTICES.md` (a tar.gz on Linux, a zip on Windows). Updating means
-replacing those files. User data lives outside the install directory:
+A portable release archive holds three files: the client, the root README and
+`THIRD_PARTY_NOTICES.md` (a `.tar.gz` on Linux, a `.zip` on Windows and macOS;
+native `.deb`/`.rpm`, `.msi` and `.dmg` installers ship the same files).
+Updating replaces those application files — either manually or through the
+in-game updater (`w2-update`, see [updates](PLAYER_GUIDE.md#updates)). User
+data lives outside the install directory:
 
-- Linux: `$XDG_CONFIG_HOME/worms2`, falling back to `~/.config/worms2`;
-- Windows: `%APPDATA%\worms2`;
-- macOS: `~/Library/Application Support/worms2`.
+- Linux: `$XDG_CONFIG_HOME/opencan`, falling back to `~/.config/opencan` (existing `worms2` folders are retained automatically);
+- Windows: `%APPDATA%\opencan` (or existing `%APPDATA%\worms2`);
+- macOS: `~/Library/Application Support/opencan` (or existing `~/Library/Application Support/worms2`).
 
 The original game data stays in the user's own folder and is referenced by
 path only. A store refuses a user directory inside an original data folder.
@@ -72,5 +75,9 @@ version.
 - Leftover temporary files from a crash are kept, and eight of them block that
   store until removed ([recovery](RECOVERY_GUIDE.md#permission-loss)).
 - The CD order and music file pattern have no newer-version guard.
-- Updates are manual archive replacement; there is no automatic updater, and
-  none may fetch original assets.
+- The in-game updater (`w2-update`) checks GitHub Releases, verifies published
+  SHA-256 checksums, and updates portable copies, Windows MSI installs and
+  Linux `.deb`/`.rpm` installs (other package-manager or read-only installs and
+  self-built binaries are left untouched; see [updates](PLAYER_GUIDE.md#updates)).
+  It downloads OpenCan release artifacts only and never fetches original game
+  assets.

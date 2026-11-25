@@ -68,3 +68,9 @@ opt-level = 0
 
 [profile.ci.package.w2-ui]
 opt-level = 0
+
+# Enable cross-crate inlining between w2-client and w2-sim hot loops (such as
+# CPU planning and collision queries) while keeping reproducible clean builds.
+[profile.release]
+lto = "thin"
+codegen-units = 1

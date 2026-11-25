@@ -13,6 +13,8 @@ import stat
 import tomllib
 from xml.parsers.expat import ExpatError
 
+import icon_gen
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 # Release versions are the workspace version, optionally with a SemVer
 # pre-release suffix ("0.1.0", "0.1.0-rc.1").
@@ -28,15 +30,17 @@ PLATFORMS = ("linux", "windows", "macos")
 CLIENT_NAMES = {"w2-client", "w2-client.exe"}
 LAYOUTS = ("flat", "macos-app", "macos-app-signed")
 MAX_PLIST_BYTES = 16 * 1024
+MAX_ICON_BYTES = 256 * 1024
 MACOS_TARGETS = {
     "x86_64-apple-darwin": ("x86_64", 0x01000007),
     "aarch64-apple-darwin": ("aarch64", 0x0100000c),
 }
-MACOS_BUNDLE = "Worms2.app"
+MACOS_BUNDLE = "OpenCan.app"
 MACOS_CLIENT = f"{MACOS_BUNDLE}/Contents/MacOS/w2-client"
 MACOS_README = f"{MACOS_BUNDLE}/Contents/Resources/README.md"
 MACOS_PLIST = f"{MACOS_BUNDLE}/Contents/Info.plist"
 MACOS_NOTICES = f"{MACOS_BUNDLE}/Contents/Resources/{NOTICES_NAME}"
+MACOS_ICON = f"{MACOS_BUNDLE}/Contents/Resources/OpenCan.icns"
 MACOS_DIRECTORIES = (
     MACOS_BUNDLE, f"{MACOS_BUNDLE}/Contents",
     f"{MACOS_BUNDLE}/Contents/MacOS", f"{MACOS_BUNDLE}/Contents/Resources",
@@ -51,7 +55,8 @@ MACOS_SIGNATURE_FILES = {
 def macos_members(signed):
     directories = MACOS_DIRECTORIES
     files = {MACOS_CLIENT: MAX_CLIENT_BYTES, MACOS_README: MAX_README_BYTES,
-             MACOS_PLIST: MAX_PLIST_BYTES, MACOS_NOTICES: MAX_NOTICES_BYTES}
+             MACOS_PLIST: MAX_PLIST_BYTES, MACOS_NOTICES: MAX_NOTICES_BYTES,
+             MACOS_ICON: MAX_ICON_BYTES}
     if signed:
         directories += (MACOS_SIGNATURE_DIRECTORY,)
         files.update(MACOS_SIGNATURE_FILES)
@@ -64,14 +69,17 @@ def macos_plist(target):
         raise ValueError(f"Unsupported macOS target: {target}")
     return plistlib.dumps({
         "CFBundleDevelopmentRegion": "en",
+        "CFBundleDisplayName": "OpenCan",
         "CFBundleExecutable": "w2-client",
-        "CFBundleIdentifier": "io.github.worms2.w2-client",
+        "CFBundleIconFile": "OpenCan",
+        "CFBundleIdentifier": "io.github.krazyjakee.opencan",
         "CFBundleInfoDictionaryVersion": "6.0",
-        "CFBundleName": "Worms2",
+        "CFBundleName": "OpenCan",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": APP_VERSION,
         "CFBundleSupportedPlatforms": ["MacOSX"],
         "CFBundleVersion": APP_VERSION,
+        "LSApplicationCategoryType": "public.app-category.strategy-games",
         "LSMinimumSystemVersion": "11.0",
         "NSHighResolutionCapable": True,
         "Worms2BuildTarget": target,
@@ -276,6 +284,15 @@ def _check_macos_app(directory, root, target, layout):
         raise ValueError("Release README.md must equal the owned root README bytes")
     notices_path, notices_stat = entries[MACOS_NOTICES]
     notices_hash = _owned_notices_hash(notices_path, notices_stat, root)
+    icon_path, icon_stat = entries[MACOS_ICON]
+    expected_icon = icon_gen.icns_bytes()
+    with _open_regular(icon_path, icon_stat) as staged:
+        icon_bytes = staged.read(MAX_ICON_BYTES + 1)
+    if (len(icon_bytes) != icon_stat.st_size
+            or hashlib.sha256(icon_bytes).hexdigest() != hashlib.sha256(expected_icon).hexdigest()
+            or icon_bytes != expected_icon):
+        raise ValueError("macOS app icon must equal the generated OpenCan.icns bytes")
+    icon_hash = hashlib.sha256(icon_bytes).hexdigest()
     client_path, client_stat = entries[MACOS_CLIENT]
     with _open_regular(client_path, client_stat) as client:
         executable_format = _executable_format(client, client_stat.st_size, "macos")
@@ -306,6 +323,7 @@ def _check_macos_app(directory, root, target, layout):
             {"path": MACOS_PLIST, "bytes": plist_stat.st_size,
              "sha256": hashlib.sha256(plist_bytes).hexdigest()},
             {"path": MACOS_NOTICES, "bytes": notices_stat.st_size, "sha256": notices_hash},
+            {"path": MACOS_ICON, "bytes": icon_stat.st_size, "sha256": icon_hash},
             *signature,
         ],
     }

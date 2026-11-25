@@ -45,7 +45,7 @@ impl RenderState {
         instance: &wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self, String> {
-        let adapter = instance
+        let adapter = match instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
                 force_fallback_adapter: false,
@@ -53,7 +53,18 @@ impl RenderState {
                 ..Default::default()
             })
             .await
-            .map_err(|error| format!("No graphics adapter is available: {error}"))?;
+        {
+            Ok(adapter) => adapter,
+            Err(_) => instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::LowPower,
+                    force_fallback_adapter: true,
+                    compatible_surface: surface,
+                    ..Default::default()
+                })
+                .await
+                .map_err(|error| format!("No graphics adapter is available: {error}"))?,
+        };
         let target_format = if let Some(surface) = surface {
             let capabilities = surface.get_capabilities(&adapter);
             capabilities

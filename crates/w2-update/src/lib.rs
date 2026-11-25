@@ -171,8 +171,11 @@ impl Releases {
             &format!("opencan-{version}-windows-x86_64.msi"),
             progress,
         )?;
-        let path = std::env::temp_dir().join(format!("{INSTALLER_PREFIX}{version}.msi"));
-        std::fs::write(&path, bytes)
+        let path = std::env::temp_dir().join(format!(
+            "{INSTALLER_PREFIX}{version}-{}.msi",
+            std::process::id()
+        ));
+        save_private(&path, &bytes)
             .map_err(|error| format!("Could not save the installer: {error}"))?;
         Ok(path)
     }

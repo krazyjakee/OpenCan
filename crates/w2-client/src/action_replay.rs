@@ -4,6 +4,7 @@ mod driver;
 mod history;
 mod owner;
 mod policy;
+pub mod storage;
 
 pub(crate) use driver::Playback;
 pub(crate) use history::{ActionHistory, CompletedAction};

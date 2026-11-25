@@ -93,7 +93,8 @@ Mouse, keyboard and controller all move the same focus:
 | Start battle | F1 | Y / Start | |
 
 The prompts at the bottom of the screen follow whichever device you used
-last. On the title screen, click the island to drop a bomb on it.
+last. On the title screen, clicking anywhere away from the start button drops
+a bomb on the island (there is no on-screen hint).
 
 Settings → Display → **Classic menus** brings back the original screens. On
 the original Settings page, **Modern menus** returns to this menu.
@@ -224,8 +225,8 @@ were; choose a preset to switch.
   duplicate inputs and the reserved navigation inputs (Escape, Tab, Enter and
   the controller's Select) are rejected. Cancel discards unapplied edits.
   Every action can have a second key; shortcuts take one.
-  **Classic game controls** restores the original layout, and **Modern game
-  controls** the default.
+  **Classic game controls** restores the default original layout, and **Modern
+  game controls** switches to the WASD-and-mouse preset.
 - **Grenade bounce.** Minus and Plus set the active worm's bounce for weapons
   with a variable bounce: Grenade, Cluster Bomb and Homing Cluster in the
   supplied schemes. Banana Bomb, Super Banana Bomb and Holy Hand Grenade keep
@@ -370,7 +371,9 @@ play, hold Space to fast-forward, choose **Quarter-speed replay**, and leave
 with Escape or **Return to live match**. Replays play the action's sound
 effects and speech, except while fast-forwarding, and never change the match.
 
-Replays are kept in memory only; there is no replay file to save or load.
+Action replays can be saved from the replay bar (**Save replay**) to
+`replays/*.w2replay` in your settings folder and loaded back (**Load replay**)
+in a matching session; incompatible or damaged files are refused cleanly.
 
 ## Audio and music
 
@@ -418,9 +421,9 @@ Your settings and edits are stored outside the game data:
 
 | Platform | Folder |
 | --- | --- |
-| Linux | `$XDG_CONFIG_HOME/worms2/` (if absolute), otherwise `~/.config/worms2/` |
-| Windows | `%APPDATA%\worms2\` |
-| macOS | `~/Library/Application Support/worms2/` |
+| Linux | `$XDG_CONFIG_HOME/opencan/` (if absolute), otherwise `~/.config/opencan/` (existing `worms2/` kept) |
+| Windows | `%APPDATA%\opencan\` (existing `worms2\` kept) |
+| macOS | `~/Library/Application Support/opencan/` (existing `worms2/` kept) |
 
 The working directory is never used.
 

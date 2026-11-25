@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import icon_gen
 import release_policy
 
 
@@ -257,6 +258,7 @@ class ReleasePolicyTests(unittest.TestCase):
             (release_policy.MACOS_README, self.readme, 0o644),
             (release_policy.MACOS_PLIST, release_policy.macos_plist(target), 0o644),
             (release_policy.MACOS_NOTICES, self.notices, 0o644),
+            (release_policy.MACOS_ICON, icon_gen.icns_bytes(), 0o644),
         ]:
             path = self.stage / relative
             path.write_bytes(content)
@@ -280,19 +282,23 @@ class ReleasePolicyTests(unittest.TestCase):
                 self.assertEqual(result["directories"], list(release_policy.MACOS_DIRECTORIES))
                 self.assertEqual([entry["path"] for entry in result["files"]], [
                     release_policy.MACOS_CLIENT, release_policy.MACOS_README, release_policy.MACOS_PLIST,
-                    release_policy.MACOS_NOTICES,
+                    release_policy.MACOS_NOTICES, release_policy.MACOS_ICON,
                 ])
                 self.assertEqual(self.check_app(), result)
 
     def test_macos_app_rejects_any_additional_member_including_empty_directories(self):
         self.populate_app()
-        for relative in ["README.md", "Worms2.app/.DS_Store", "Worms2.app/Contents/Resources/movie.wmv"]:
+        for relative in [
+            "README.md",
+            f"{release_policy.MACOS_BUNDLE}/.DS_Store",
+            f"{release_policy.MACOS_BUNDLE}/Contents/Resources/movie.wmv",
+        ]:
             extra = self.stage / relative
             extra.write_bytes(b"synthetic excluded entry")
             with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, "Unexpected"):
                 self.check_app()
             extra.unlink()
-        extra = self.stage / "Worms2.app/Contents/Frameworks"
+        extra = self.stage / f"{release_policy.MACOS_BUNDLE}/Contents/Frameworks"
         extra.mkdir()
         with self.assertRaisesRegex(ValueError, "Unexpected"):
             self.check_app()
@@ -322,6 +328,7 @@ class ReleasePolicyTests(unittest.TestCase):
             (release_policy.MACOS_README, 0o644, 0o755),
             (release_policy.MACOS_PLIST, 0o644, 0o600),
             (release_policy.MACOS_NOTICES, 0o644, 0o755),
+            (release_policy.MACOS_ICON, 0o644, 0o755),
             (release_policy.MACOS_DIRECTORIES[0], 0o755, 0o700),
         ]:
             path = self.stage / relative
@@ -386,6 +393,16 @@ class ReleasePolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds"):
                 self.check_app()
         notices.unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.check_app()
+
+    def test_macos_app_requires_exact_generated_icon(self):
+        self.populate_app()
+        icon = self.stage / release_policy.MACOS_ICON
+        icon.write_bytes(b"icns\x00\x00\x00\x08")
+        with self.assertRaisesRegex(ValueError, "OpenCan.icns"):
+            self.check_app()
+        icon.unlink()
         with self.assertRaisesRegex(ValueError, "missing"):
             self.check_app()
 

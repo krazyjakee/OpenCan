@@ -8,7 +8,190 @@ use std::cell::Cell;
 use w2_sim::ai::*;
 use w2_sim::ground_step::{GroundStep, ground_step};
 use w2_sim::random::{GameRandom, GameRandomStream};
+use w2_sim::terrain::{ClipRect, MaskLayout, MonoMask};
 use w2_sim::worm_movement::MovementMatchServices;
+
+#[derive(Clone, Copy, Default)]
+struct FastBuildHasher;
+
+#[derive(Default)]
+struct FastHasher(u64);
+
+impl std::hash::BuildHasher for FastBuildHasher {
+    type Hasher = FastHasher;
+    #[inline]
+    fn build_hasher(&self) -> Self::Hasher {
+        FastHasher(0)
+    }
+}
+
+impl std::hash::Hasher for FastHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut hash = self.0;
+        let mut chunks = bytes.chunks_exact(4);
+        for chunk in chunks.by_ref() {
+            let word = u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            hash = (hash.rotate_left(5) ^ u64::from(word)).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+        for &byte in chunks.remainder() {
+            hash = (hash.rotate_left(5) ^ u64::from(byte)).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+        self.0 = hash;
+    }
+    #[inline]
+    fn write_i32(&mut self, value: i32) {
+        self.0 =
+            (self.0.rotate_left(5) ^ u64::from(value as u32)).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+struct OobHolder<'a> {
+    left: i32,
+    top: i32,
+    clip: ClipRect,
+    mask: PixelMask<'a>,
+}
+
+/// Flattened union of terrain and all non-error registry holders within the
+/// terrain clip, plus any holders extending outside that clip. Built lazily
+/// once per CPU visit only when every registry entry is valid and non-wrapping,
+/// so error ordering and wrapping edge cases stay on the exact fallback path.
+pub(in crate::hotseat_match::engine::ai) struct CombinedOccupancy<'a> {
+    layout: MaskLayout,
+    clip: ClipRect,
+    stride: usize,
+    rows: Vec<u8>,
+    oob: Vec<OobHolder<'a>>,
+}
+
+impl<'a> CombinedOccupancy<'a> {
+    fn from_parts(
+        layout: MaskLayout,
+        terrain_rows: &[u8],
+        holders: &[(i32, i32, ClipRect, MonoMask<'a>)],
+    ) -> Self {
+        let clip = layout.clip();
+        let stride = layout.stride();
+        let mut rows = terrain_rows.to_vec();
+        let mut oob = Vec::new();
+        for &(left, top, hclip, hmask) in holders {
+            let ix0 = hclip.left.max(clip.left);
+            let ix1 = hclip.right.min(clip.right);
+            let iy0 = hclip.top.max(clip.top);
+            let iy1 = hclip.bottom.min(clip.bottom);
+            if ix0 < ix1 && iy0 < iy1 {
+                let hrows = hmask.rows();
+                let hstride = hmask.layout().stride();
+                for py in iy0..iy1 {
+                    let hy = (py - top) as usize;
+                    let dst_row = py as usize * stride;
+                    let src_row = hy * hstride;
+                    for px in ix0..ix1 {
+                        let hx = (px - left) as usize;
+                        if hrows[src_row + (hx >> 3)] & (1_u8 << (hx & 7)) != 0 {
+                            rows[dst_row + (px as usize >> 3)] |= 1_u8 << (px & 7);
+                        }
+                    }
+                }
+            }
+            if hclip.left < hclip.right
+                && hclip.top < hclip.bottom
+                && (hclip.left < clip.left
+                    || hclip.right > clip.right
+                    || hclip.top < clip.top
+                    || hclip.bottom > clip.bottom)
+            {
+                oob.push(OobHolder {
+                    left,
+                    top,
+                    clip: hclip,
+                    mask: PixelMask::new(hmask),
+                });
+            }
+        }
+        Self {
+            layout,
+            clip,
+            stride,
+            rows,
+            oob,
+        }
+    }
+
+    #[inline]
+    pub(in crate::hotseat_match::engine::ai) fn occupied(&self, x: i32, y: i32) -> bool {
+        let clip = self.clip;
+        if x >= clip.left && x < clip.right && y >= clip.top && y < clip.bottom {
+            return self.rows[y as usize * self.stride + (x as usize >> 3)] & (1_u8 << (x & 7))
+                != 0;
+        }
+        if self.oob.is_empty() {
+            return false;
+        }
+        self.oob_occupied(x, y)
+    }
+
+    #[inline(never)]
+    fn oob_occupied(&self, x: i32, y: i32) -> bool {
+        self.oob.iter().any(|holder| {
+            x >= holder.clip.left
+                && x < holder.clip.right
+                && y >= holder.clip.top
+                && y < holder.clip.bottom
+                && holder
+                    .mask
+                    .occupied(x.wrapping_sub(holder.left), y.wrapping_sub(holder.top))
+        })
+    }
+
+    /// Exact nine-point `452f90` footprint test (`[-4, 0]` repeated, `[4, 0]`
+    /// omitted), reading the three rows directly when strictly inside `clip`.
+    #[inline]
+    pub(in crate::hotseat_match::engine::ai) fn footprint_occupied(
+        &self,
+        [x, y]: [i32; 2],
+    ) -> bool {
+        let clip = self.clip;
+        if x >= clip.left + 4 && x <= clip.right - 5 && y >= clip.top + 4 && y <= clip.bottom - 5 {
+            let base_x = (x - 4) as usize;
+            let byte = base_x >> 3;
+            let shift = base_x & 7;
+            let mask3 = 0x111_u16 << shift;
+            let mask2 = 0x011_u16 << shift;
+            let stride = self.stride;
+            let rows = self.rows.as_slice();
+            let r_top = (y - 4) as usize * stride + byte;
+            let r_mid = y as usize * stride + byte;
+            let r_bot = (y + 4) as usize * stride + byte;
+            let w_top = u16::from_le_bytes([rows[r_top], rows[r_top + 1]]);
+            let w_mid = u16::from_le_bytes([rows[r_mid], rows[r_mid + 1]]);
+            let w_bot = u16::from_le_bytes([rows[r_bot], rows[r_bot + 1]]);
+            return (((w_top | w_bot) & mask3) | (w_mid & mask2)) != 0;
+        }
+        if self.oob.is_empty()
+            && (x < clip.left - 4 || x > clip.right + 3 || y < clip.top - 4 || y > clip.bottom + 3)
+        {
+            return false;
+        }
+        self.occupied(x.wrapping_sub(4), y.wrapping_sub(4))
+            || self.occupied(x, y.wrapping_sub(4))
+            || self.occupied(x.wrapping_add(4), y.wrapping_sub(4))
+            || self.occupied(x.wrapping_sub(4), y)
+            || self.occupied(x, y)
+            || self.occupied(x.wrapping_sub(4), y.wrapping_add(4))
+            || self.occupied(x, y.wrapping_add(4))
+            || self.occupied(x.wrapping_add(4), y.wrapping_add(4))
+    }
+
+    fn as_mask(&self) -> Option<MonoMask<'_>> {
+        MonoMask::new(self.layout, &self.rows).ok()
+    }
+}
 
 pub(in crate::hotseat_match::engine) struct Inputs<'a> {
     pub configuration: &'a CheckedHotseatSetup,
@@ -42,10 +225,15 @@ pub(in crate::hotseat_match::engine) struct World<'a, 'session> {
     pub entities: Vec<CpuMovementEntity>,
     pub undefined_direct_aim: Cell<bool>,
     pub query_error: RefCell<Option<String>>,
+    actor_position: GroundPosition,
+    actor_word_7c: u32,
     terrain_mask: PixelMask<'a>,
     /// The registry holders `occupied_point` consults, in registry order.
     /// Nothing they read changes during one CPU visit; built on first use.
     occupants: std::cell::OnceCell<Result<Occupants<'a>, String>>,
+    /// Flattened terrain + holder bitmask built lazily when every registry
+    /// entry is valid and non-wrapping; `None` falls back to `occupied_point`.
+    combined: std::cell::OnceCell<Option<CombinedOccupancy<'a>>>,
     /// `position_blocked` registries for the (at most two) category masks a
     /// visit queries, each with its retained per-position baselines.
     registries: [std::cell::OnceCell<CachedRegistry<'a>>; 2],
@@ -55,8 +243,8 @@ type CachedRegistry<'a> = (
     u32,
     Result<constraint_host::PositionRegistry<'a>, String>,
     constraint_host::RetainedBaselines,
-    // Answered (baseline, target) queries; errors are never retained.
-    RefCell<std::collections::HashMap<[i32; 4], bool>>,
+    // Answered pixel-aligned (baseline, target) queries; errors are never retained.
+    RefCell<std::collections::HashMap<[i32; 4], bool, FastBuildHasher>>,
 );
 
 impl<'a, 'session> World<'a, 'session> {
@@ -84,6 +272,9 @@ impl<'a, 'session> World<'a, 'session> {
             .as_ref()
             .ok_or("CPU work has no checked Setup profile.")?;
         let actor = services.actor(slot).string_err()?;
+        let actor_body = actor.words().body;
+        let actor_position = actor_body.contact.landing.position;
+        let actor_word_7c = actor_body.word_7c;
         let clearance = if let Some(value) = actor.tools().clearance_198 {
             value
         } else {
@@ -193,22 +384,17 @@ impl<'a, 'session> World<'a, 'session> {
             entities,
             undefined_direct_aim: Cell::new(false),
             query_error: RefCell::new(None),
+            actor_position,
+            actor_word_7c,
             terrain_mask: PixelMask::new(resources.terrain.mask()),
             occupants: std::cell::OnceCell::new(),
+            combined: std::cell::OnceCell::new(),
             registries: Default::default(),
         })
     }
 
     pub fn actor_position(&self) -> [i32; 2] {
-        let p = self.services.actors()[self.slot]
-            .as_ref()
-            .expect("checked CPU actor")
-            .words()
-            .body
-            .contact
-            .landing
-            .position;
-        [p.x, p.y]
+        [self.actor_position.x, self.actor_position.y]
     }
 
     pub fn terrain(&self) -> Result<CpuTerrain<'_>, String> {
@@ -227,15 +413,9 @@ impl<'a, 'session> World<'a, 'session> {
         self.blocked_with_mask(target, baseline, None)
     }
 
-    fn escape_mask(&self) -> Result<u32, String> {
-        Ok(self
-            .services
-            .actor(self.slot)
-            .string_err()?
-            .words()
-            .body
-            .word_7c
-            & !0x4000)
+    #[inline]
+    fn escape_mask(&self) -> u32 {
+        self.actor_word_7c & !0x4000
     }
 
     pub fn blocked_with_mask(
@@ -246,13 +426,8 @@ impl<'a, 'session> World<'a, 'session> {
     ) -> Result<bool, String> {
         //The same position_blocked query; actors, entities and collision are
         //unchanged during a visit, so each mask's registry is built once.
-        let actor = self.services.actor(self.slot).string_err()?;
-        let body = actor.words().body;
-        let mask = categories.unwrap_or(body.word_7c);
-        let current = baseline.map_or(body.contact.landing.position, |[x, y]| GroundPosition {
-            x,
-            y,
-        });
+        let mask = categories.unwrap_or(self.actor_word_7c);
+        let current = baseline.map_or(self.actor_position, |[x, y]| GroundPosition { x, y });
         let cached = self
             .registries
             .iter()
@@ -269,18 +444,39 @@ impl<'a, 'session> World<'a, 'session> {
                         self.slot,
                         mask,
                     );
-                    (mask, registry, RefCell::default(), RefCell::default())
+                    (
+                        mask,
+                        registry,
+                        RefCell::default(),
+                        RefCell::new(std::collections::HashMap::with_capacity_and_hasher(
+                            512,
+                            FastBuildHasher,
+                        )),
+                    )
                 })
             });
         match cached {
             Some((_, registry, baselines, answers)) => {
-                let key = [current.x, current.y, target.x, target.y];
+                // Contact translation shifts both coordinates right by 16 before
+                // subtracting, so sub-pixel fractions at the same pixel share
+                // identical baseline exclusions and contact answers.
+                let current_px = [current.x >> 16, current.y >> 16];
+                let target_px = [target.x >> 16, target.y >> 16];
+                let key = [current_px[0], current_px[1], target_px[0], target_px[1]];
                 if let Some(&blocked) = answers.borrow().get(&key) {
                     return Ok(blocked);
                 }
+                let aligned_current = GroundPosition::new(
+                    current_px[0].wrapping_shl(16),
+                    current_px[1].wrapping_shl(16),
+                );
+                let aligned_target = GroundPosition::new(
+                    target_px[0].wrapping_shl(16),
+                    target_px[1].wrapping_shl(16),
+                );
                 let blocked = registry.as_ref().map_err(Clone::clone)?.blocked(
-                    current,
-                    target,
+                    aligned_current,
+                    aligned_target,
                     Some(baselines),
                 )?;
                 answers.borrow_mut().insert(key, blocked);
@@ -367,6 +563,109 @@ impl<'a, 'session> World<'a, 'session> {
         ))
     }
 
+    pub(in crate::hotseat_match::engine::ai) fn combined_occupancy(
+        &self,
+    ) -> Option<&CombinedOccupancy<'a>> {
+        self.combined
+            .get_or_init(|| self.build_combined_occupancy())
+            .as_ref()
+    }
+
+    fn build_combined_occupancy(&self) -> Option<CombinedOccupancy<'a>> {
+        let resources: &'a PreparedMatchResources = self.resources;
+        let terrain = resources.terrain.mask();
+        let layout = terrain.layout();
+        if terrain.rows().len() > 4 * 1024 * 1024 {
+            return None;
+        }
+        let mask = self.actor_word_7c & !0x40000;
+        let mut holders = Vec::new();
+        for entry in self.registry.physical_entries() {
+            let (position, holder, enabled, class) = match entry.entity {
+                common_registry::RegistryEntity::Actor { slot } => {
+                    if usize::from(slot) == self.slot {
+                        continue;
+                    }
+                    let actor = self.services.actor(usize::from(slot)).ok()?;
+                    let body = actor.words().body;
+                    (
+                        body.contact.landing.position,
+                        &resources.worm,
+                        body.word_84 != 0,
+                        body.contact.landing.entry.word_78,
+                    )
+                }
+                common_registry::RegistryEntity::Projectile { slot, order } => {
+                    let entry = self.entries[usize::from(slot)]
+                        .as_ref()
+                        .filter(|entry| entry.order == order)?;
+                    let class = entry
+                        .world
+                        .map(|world| u32::from(world.category()))
+                        .unwrap_or(if entry.mine.is_some() { 13 } else { 20 });
+                    let bit = 1_u32.checked_shl(class)?;
+                    if mask & bit == 0 {
+                        continue;
+                    }
+                    let selector = if let Some(world) = entry.world {
+                        world.footprint_selector()
+                    } else if entry.strike_payload {
+                        self.configuration.weapons[entry.weapon]
+                            .strike?
+                            .payload
+                            .visual()
+                            .footprint_selector
+                    } else {
+                        3
+                    };
+                    if entry.flame.is_some()
+                        || entry.fire_spark.is_some()
+                        || entry.dragon_ball.is_some()
+                        || entry.strike_carrier.is_some()
+                    {
+                        return None;
+                    }
+                    let holder = resources.projectile_footprint(selector).ok()?;
+                    (
+                        entry.body.position,
+                        holder,
+                        entry.body.enabled && !entry.body.removed,
+                        class,
+                    )
+                }
+                common_registry::RegistryEntity::Grave { .. } => {
+                    if mask & (1 << 15) != 0 {
+                        return None;
+                    }
+                    continue;
+                }
+            };
+            if !enabled {
+                continue;
+            }
+            let bit = 1_u32.checked_shl(class)?;
+            if mask & bit == 0 {
+                continue;
+            }
+            let left = (position.x >> 16).wrapping_add(holder.offset.0);
+            let top = (position.y >> 16).wrapping_add(holder.offset.1);
+            let hmask = holder.mask();
+            let local = hmask.layout().clip();
+            let hclip = ClipRect {
+                left: local.left.checked_add(left)?,
+                top: local.top.checked_add(top)?,
+                right: local.right.checked_add(left)?,
+                bottom: local.bottom.checked_add(top)?,
+            };
+            holders.push((left, top, hclip, hmask));
+        }
+        Some(CombinedOccupancy::from_parts(
+            layout,
+            terrain.rows(),
+            &holders,
+        ))
+    }
+
     ///The same logical holder projection used by the normal physical registry,
     ///borrowed at a pixel. The current actor is excluded from the CPU's image;
     ///no terrain or entity storage is painted or retained by this query.
@@ -383,6 +682,9 @@ impl<'a, 'session> World<'a, 'session> {
     }
 
     pub fn occupied(&self, x: i32, y: i32) -> bool {
+        if let Some(combined) = self.combined_occupancy() {
+            return combined.occupied(x, y);
+        }
         if self.query_error.borrow().is_some() {
             return false;
         }
@@ -401,6 +703,21 @@ impl<'a, 'session> World<'a, 'session> {
         let holder = &self.resources.worm;
         let left = (position[0] >> 16).wrapping_add(holder.offset.0);
         let top = (position[1] >> 16).wrapping_add(holder.offset.1);
+        if let Some(combined) = self.combined_occupancy()
+            && combined.oob.is_empty()
+            && let Some(target) = combined.as_mask()
+        {
+            let footprint = holder.mask();
+            if let Ok(stamp) = w2_sim::overlap::MonoStamp::new(
+                footprint,
+                i32::from(footprint.layout().width()),
+                i32::from(footprint.layout().height()),
+                0,
+                0,
+            ) {
+                return Ok(w2_sim::overlap::nonzero_overlap(&target, &stamp, left, top));
+            }
+        }
         for y in 0..i32::from(holder.mask().layout().height()) {
             for x in 0..i32::from(holder.mask().layout().width()) {
                 if holder.mask().get(x, y) != 0
@@ -422,19 +739,12 @@ impl CpuNavigationWorld for World<'_, '_> {
         delta: i32,
         limit: i32,
     ) -> Result<GroundStep, String> {
-        ground_probe(
-            self,
-            position,
-            delta,
-            limit,
-            None,
-            Some(self.escape_mask()?),
-        )
+        ground_probe(self, position, delta, limit, None, Some(self.escape_mask()))
     }
     fn blocked(&self, position: GroundPosition) -> Result<bool, String> {
         //Use the same FC/F8 projection as the admitted normal7d5 consumer.
         //Terrain-only would omit real registered actors and world holders.
-        self.blocked_with_mask(position, None, Some(self.escape_mask()?))
+        self.blocked_with_mask(position, None, Some(self.escape_mask()))
     }
     fn escape_blocked(&self, position: GroundPosition) -> Result<bool, String> {
         self.blocked(position)
@@ -516,12 +826,12 @@ impl CpuNavigationWorld for NavigationProbe<'_, '_, '_> {
             d,
             l,
             Some(self.origin),
-            Some(self.world.escape_mask()?),
+            Some(self.world.escape_mask()),
         )
     }
     fn blocked(&self, p: GroundPosition) -> Result<bool, String> {
         self.world
-            .blocked_with_mask(p, Some(self.origin), Some(self.world.escape_mask()?))
+            .blocked_with_mask(p, Some(self.origin), Some(self.world.escape_mask()))
     }
     fn escape_ground(&self, p: GroundPosition, d: i32, l: i32) -> Result<GroundStep, String> {
         self.ground(p, d, l)
@@ -691,5 +1001,126 @@ impl CpuTaskWorld for World<'_, '_> {
         navigation: &mut CpuNavigation,
     ) -> Result<Option<CpuPlan>, String> {
         evaluate::weapon(self, physical, profile, seed, random, navigation)
+    }
+}
+
+#[cfg(test)]
+mod combined_occupancy_tests {
+    use super::*;
+
+    const FOOTPRINT_OFFSETS: [[i32; 2]; 9] = [
+        [-4, -4],
+        [0, -4],
+        [4, -4],
+        [-4, 0],
+        [0, 0],
+        [-4, 0],
+        [-4, 4],
+        [0, 4],
+        [4, 4],
+    ];
+
+    #[test]
+    fn footprint_occupied_matches_nine_point_oracle_for_every_shift_clip_and_oob_holder() {
+        let full = MaskLayout::aligned(27, 20).unwrap();
+        let clipped = full
+            .with_clip(ClipRect {
+                left: 2,
+                top: 2,
+                right: 25,
+                bottom: 18,
+            })
+            .unwrap();
+        let holder_layout = MaskLayout::packed(5, 5).unwrap();
+        let mut holder_rows = [0_u8; 5];
+        holder_rows[0] = 0b00001;
+        holder_rows[2] = 0b00100;
+        holder_rows[4] = 0b10000;
+        let holder_mask = MonoMask::new(holder_layout, &holder_rows).unwrap();
+        let holder_placements = [
+            // Strictly inside terrain.
+            (10_i32, 8_i32),
+            // Partially above y = 0 (out-of-bounds holder path).
+            (12_i32, -2_i32),
+        ];
+
+        for layout in [full, clipped] {
+            let mut terrain_rows = vec![0_u8; layout.storage_bytes()];
+            // Sprinkle single bits across all 8 bit alignments and edges.
+            for (px, py) in [(0, 0), (3, 4), (7, 5), (8, 9), (15, 11), (24, 17), (26, 19)] {
+                terrain_rows[py * layout.stride() + (px >> 3)] |= 1_u8 << (px & 7);
+            }
+            let terrain_mask = MonoMask::new(layout, &terrain_rows).unwrap();
+            let holders: Vec<_> = holder_placements
+                .iter()
+                .map(|&(left, top)| {
+                    let local = holder_layout.clip();
+                    (
+                        left,
+                        top,
+                        ClipRect {
+                            left: local.left + left,
+                            top: local.top + top,
+                            right: local.right + left,
+                            bottom: local.bottom + top,
+                        },
+                        holder_mask,
+                    )
+                })
+                .collect();
+            let combined = CombinedOccupancy::from_parts(layout, &terrain_rows, &holders);
+            let oracle = |x: i32, y: i32| {
+                terrain_mask.get(x, y) != 0
+                    || holders
+                        .iter()
+                        .any(|&(left, top, _, mask)| mask.get(x - left, y - top) != 0)
+            };
+
+            for y in -7..=25 {
+                for x in -7..=32 {
+                    assert_eq!(combined.occupied(x, y), oracle(x, y), "pixel ({x}, {y})");
+                    let expected_fp = FOOTPRINT_OFFSETS
+                        .iter()
+                        .any(|&[dx, dy]| oracle(x + dx, y + dy));
+                    assert_eq!(
+                        combined.footprint_occupied([x, y]),
+                        expected_fp,
+                        "footprint ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn footprint_occupied_preserves_unqueried_right_middle_offset() {
+        let layout = MaskLayout::aligned(24, 20).unwrap();
+        let mut rows = vec![0_u8; layout.storage_bytes()];
+        // Set ONLY pixel (16, 10) = [x + 4, y] relative to center (12, 10).
+        rows[10 * layout.stride() + (16 >> 3)] |= 1_u8 << (16 & 7);
+        let combined = CombinedOccupancy::from_parts(layout, &rows, &[]);
+        assert!(combined.occupied(16, 10));
+        assert!(!combined.footprint_occupied([12, 10]));
+        // Every true footprint offset around (12, 10) must trigger.
+        for [dx, dy] in [
+            [-4, -4],
+            [0, -4],
+            [4, -4],
+            [-4, 0],
+            [0, 0],
+            [-4, 4],
+            [0, 4],
+            [4, 4],
+        ] {
+            let mut single = vec![0_u8; layout.storage_bytes()];
+            let px = (12 + dx) as usize;
+            let py = (10 + dy) as usize;
+            single[py * layout.stride() + (px >> 3)] |= 1_u8 << (px & 7);
+            let occ = CombinedOccupancy::from_parts(layout, &single, &[]);
+            assert!(
+                occ.footprint_occupied([12, 10]),
+                "missed offset [{dx}, {dy}]"
+            );
+        }
     }
 }

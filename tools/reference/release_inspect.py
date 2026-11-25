@@ -19,6 +19,7 @@ import tarfile
 import zipfile
 
 import export_source
+import icon_gen
 import release_policy
 
 MACOS_APP_PROFILES = ("client-macos-app", "client-macos-app-signed")
@@ -268,14 +269,18 @@ def _inspect_macos_app(target, profile, originals, root):
                 if size != info.file_size:
                     raise ValueError("macOS app member size changed")
                 rows.append({"path": name, "bytes": size, "sha256": digest}); total += size
+            by_path = {row["path"]: row for row in rows}
             with (pathlib.Path(root) / "README.md").open("rb") as handle:
                 owned_readme = hashlib.file_digest(handle, "sha256").hexdigest()
-            if rows[1]["sha256"] != owned_readme:
+            if by_path[release_policy.MACOS_README]["sha256"] != owned_readme:
                 raise ValueError("macOS app README must equal the owned root README")
             with (pathlib.Path(root) / release_policy.NOTICES_NAME).open("rb") as handle:
                 owned_notices = hashlib.file_digest(handle, "sha256").hexdigest()
-            if rows[3]["sha256"] != owned_notices:
+            if by_path[release_policy.MACOS_NOTICES]["sha256"] != owned_notices:
                 raise ValueError("macOS app notices must equal the owned root notices")
+            expected_icon = hashlib.sha256(icon_gen.icns_bytes()).hexdigest()
+            if by_path[release_policy.MACOS_ICON]["sha256"] != expected_icon:
+                raise ValueError("macOS app icon must equal the generated OpenCan.icns")
             if total > release_policy.MAX_TOTAL_BYTES:
                 raise ValueError("macOS app exceeds total byte limit")
             checked = {"files": rows, "directories": list(directories),

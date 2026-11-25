@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// Wall-clock catch-up ceiling inside one desktop `logic` pump after the first
+/// committed tick. Leaves headroom for presentation so heavy ticks (such as CPU
+/// planning) do not stack multiple simulation ticks into one frame callback;
+/// deterministic step rules and replays are unaffected (`CpuSearchPolicy`
+/// permits pausing between committed visits).
+const MAX_PUMP_WALL_BUDGET: Duration = Duration::from_millis(4);
+
 impl HotseatRuntime for NormalHotseatRuntime {
     fn presentation_effect(&mut self, words: [u32; 5]) {
         //The targeting-cursor clicks' presentation-only queue, bounded per
@@ -120,8 +127,16 @@ impl HotseatRuntime for NormalHotseatRuntime {
                 .sample_motion(self.elapsed_debt, STEP_INTERVAL, self.paused());
             return;
         }
-        for _ in 0..MAX_STEPS_PER_PUMP {
+        let pump_start = Instant::now();
+        for step in 0..MAX_STEPS_PER_PUMP {
             if self.elapsed_debt < STEP_INTERVAL {
+                break;
+            }
+            // Never stack additional catch-up ticks onto a frame callback that
+            // already spent its simulation headroom (e.g. a CPU planning tick).
+            // Always commit at least one due tick (`step == 0`) so slow hosts
+            // keep making forward progress; remaining debt drains next frame.
+            if step > 0 && pump_start.elapsed() >= MAX_PUMP_WALL_BUDGET {
                 break;
             }
             match self.advance_ticks_inner(1, false) {

@@ -114,15 +114,15 @@ fn reads_tar_and_zip_releases() {
 
     let zip = archive::zip(&zip(&[
         (
-            "Worms2.app/Contents/MacOS/w2-client",
+            "OpenCan.app/Contents/MacOS/w2-client",
             0o755,
             b"binary",
             true,
         ),
-        ("Worms2.app/Contents/Info.plist", 0o644, b"plist", false),
+        ("OpenCan.app/Contents/Info.plist", 0o644, b"plist", false),
     ]))
     .unwrap();
-    assert_eq!(zip[0].path, "Worms2.app/Contents/MacOS/w2-client");
+    assert_eq!(zip[0].path, "OpenCan.app/Contents/MacOS/w2-client");
     assert_eq!(
         (zip[0].mode, zip[0].data.as_slice()),
         (0o755, &b"binary"[..])
@@ -172,7 +172,7 @@ fn replaces_a_binary_and_its_documents() {
     }
     // A bundle archive never lands on a bare binary.
     let bundle = archive::zip(&zip(&[(
-        "Worms2.app/Contents/MacOS/w2-client",
+        "OpenCan.app/Contents/MacOS/w2-client",
         0o755,
         b"x",
         false,
@@ -184,25 +184,27 @@ fn replaces_a_binary_and_its_documents() {
 
 #[test]
 fn swaps_a_whole_app_bundle() {
-    let folder = temp("bundle");
-    let app = folder.join("Worms2.app");
-    std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-    std::fs::write(app.join("Contents/MacOS/w2-client"), "old").unwrap();
-    std::fs::write(app.join("Contents/obsolete"), "old").unwrap();
-    let entries = archive::zip(&zip(&[
-        ("Worms2.app/Contents/Info.plist", 0o644, b"plist", true),
-        ("Worms2.app/Contents/MacOS/w2-client", 0o755, b"new", true),
-    ]))
-    .unwrap();
-    install(&Target::Bundle(app.clone()), &entries).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(app.join("Contents/MacOS/w2-client")).unwrap(),
-        "new"
-    );
-    assert!(!app.join("Contents/obsolete").exists());
-    let leftovers: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
-    assert_eq!(leftovers.len(), 1, "only the app remains");
-    std::fs::remove_dir_all(folder).unwrap();
+    for installed_name in ["OpenCan.app", "Worms2.app"] {
+        let folder = temp(&format!("bundle-{installed_name}"));
+        let app = folder.join(installed_name);
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/w2-client"), "old").unwrap();
+        std::fs::write(app.join("Contents/obsolete"), "old").unwrap();
+        let entries = archive::zip(&zip(&[
+            ("OpenCan.app/Contents/Info.plist", 0o644, b"plist", true),
+            ("OpenCan.app/Contents/MacOS/w2-client", 0o755, b"new", true),
+        ]))
+        .unwrap();
+        install(&Target::Bundle(app.clone()), &entries).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(app.join("Contents/MacOS/w2-client")).unwrap(),
+            "new"
+        );
+        assert!(!app.join("Contents/obsolete").exists());
+        let leftovers: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
+        assert_eq!(leftovers.len(), 1, "only the app remains");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }
 
 #[test]
@@ -347,6 +349,15 @@ fn recognises_the_per_user_msi_folder() {
     let local = std::ffi::OsString::from("/home/u/AppData/Local");
     let exe = |path: &str| PathBuf::from(path);
     assert!(install::msi_install(
+        &exe("/home/u/AppData/Local/Programs/OpenCan/w2-client.exe"),
+        Some(&local)
+    ));
+    assert!(install::msi_install(
+        &exe("/home/u/appdata/local/programs/opencan/w2-client.exe"),
+        Some(&local)
+    ));
+    // Legacy Worms2 MSI installs are still recognised for smooth upgrades.
+    assert!(install::msi_install(
         &exe("/home/u/AppData/Local/Programs/Worms2/w2-client.exe"),
         Some(&local)
     ));
@@ -356,11 +367,11 @@ fn recognises_the_per_user_msi_folder() {
         Some(&local)
     ));
     assert!(!install::msi_install(
-        &exe("/home/u/Games/Worms2/w2-client.exe"),
+        &exe("/home/u/Games/OpenCan/w2-client.exe"),
         Some(&local)
     ));
     assert!(!install::msi_install(
-        &exe("/home/u/AppData/Local/Programs/Worms2/w2-client.exe"),
+        &exe("/home/u/AppData/Local/Programs/OpenCan/w2-client.exe"),
         None
     ));
 }
@@ -393,6 +404,16 @@ fn downloads_and_checks_the_windows_installer() {
         .unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), msi);
     assert!(file_name_starts(&path, INSTALLER_PREFIX));
+    assert_eq!(
+        path.file_name().and_then(|name| name.to_str()),
+        Some(format!("{INSTALLER_PREFIX}{version}-{}.msi", std::process::id()).as_str())
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o022, 0, "only this user may change it");
+    }
     // The next launch clears it away.
     clean_previous(&std::env::temp_dir().join("absent/w2-client"));
     assert!(!path.exists());

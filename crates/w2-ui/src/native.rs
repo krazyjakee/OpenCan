@@ -2,6 +2,7 @@
 use crate::*;
 mod file_dialog;
 mod icon;
+pub use file_dialog::show_error_dialog;
 #[cfg(windows)]
 mod windows;
 #[cfg(not(windows))]
@@ -27,6 +28,7 @@ pub struct ViewportBuilder {
     pub title: String,
     pub inner_size: [f32; 2],
     pub min_inner_size: [f32; 2],
+    pub maximized: bool,
 }
 impl Default for ViewportBuilder {
     fn default() -> Self {
@@ -34,6 +36,7 @@ impl Default for ViewportBuilder {
             title: "OpenCan".to_owned(),
             inner_size: [960.0, 720.0],
             min_inner_size: [480.0, 360.0],
+            maximized: false,
         }
     }
 }
@@ -50,6 +53,10 @@ impl ViewportBuilder {
         self.min_inner_size = size;
         self
     }
+    pub fn with_maximized(mut self, maximized: bool) -> Self {
+        self.maximized = maximized;
+        self
+    }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub enum Renderer {
@@ -61,8 +68,22 @@ pub struct NativeOptions {
     pub viewport: ViewportBuilder,
     pub renderer: Renderer,
 }
+/// Current native window geometry in logical points.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WindowGeometry {
+    pub inner_size: [u32; 2],
+    pub maximized: bool,
+    pub fullscreen: bool,
+    pub minimized: bool,
+}
 pub struct Frame {
     pub(crate) render: Arc<crate::gpu::RenderState>,
+    window: WindowGeometry,
+}
+impl Frame {
+    pub fn window_geometry(&self) -> WindowGeometry {
+        self.window
+    }
 }
 pub struct CreationContext {
     pub ui_ctx: Context,
@@ -75,6 +96,8 @@ pub trait App {
 }
 pub type AppCreator = Box<dyn FnOnce(&CreationContext) -> Result<Box<dyn App>>>;
 struct Host {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    application_id: String,
     options: NativeOptions,
     creator: Option<AppCreator>,
     window: Option<Arc<Window>>,
@@ -130,9 +153,10 @@ fn native_cursor(icon: CursorIcon) -> Option<winit::window::CursorIcon> {
         CursorIcon::Hidden => None,
     }
 }
-pub fn run_native(_application_id: &str, options: NativeOptions, creator: AppCreator) -> Result {
+pub fn run_native(application_id: &str, options: NativeOptions, creator: AppCreator) -> Result {
     let event_loop = EventLoop::<accesskit_winit::Event>::with_user_event().build()?;
     let mut host = Host {
+        application_id: application_id.to_owned(),
         cursor: None,
         confine: false,
         confined: false,
@@ -171,24 +195,39 @@ pub fn run_native(_application_id: &str, options: NativeOptions, creator: AppCre
 impl Host {
     fn initialize(&mut self, event_loop: &ActiveEventLoop) -> Result {
         let viewport = &self.options.viewport;
-        let window = Arc::new(
-            event_loop.create_window(
-                Window::default_attributes()
-                    .with_title(&viewport.title)
-                    .with_window_icon(
-                        winit::window::Icon::from_rgba(icon::rgba(), icon::SIZE, icon::SIZE).ok(),
-                    )
-                    .with_visible(false)
-                    .with_inner_size(LogicalSize::new(
-                        viewport.inner_size[0],
-                        viewport.inner_size[1],
-                    ))
-                    .with_min_inner_size(LogicalSize::new(
-                        viewport.min_inner_size[0],
-                        viewport.min_inner_size[1],
-                    )),
-            )?,
-        );
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut attributes = Window::default_attributes()
+            .with_title(&viewport.title)
+            .with_window_icon(
+                winit::window::Icon::from_rgba(icon::rgba(), icon::SIZE, icon::SIZE).ok(),
+            )
+            .with_visible(false)
+            .with_maximized(viewport.maximized)
+            .with_inner_size(LogicalSize::new(
+                viewport.inner_size[0],
+                viewport.inner_size[1],
+            ))
+            .with_min_inner_size(LogicalSize::new(
+                viewport.min_inner_size[0],
+                viewport.min_inner_size[1],
+            ));
+        #[cfg(target_os = "linux")]
+        if !self.application_id.is_empty() {
+            use winit::platform::{
+                wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11,
+            };
+            attributes = WindowAttributesExtX11::with_name(
+                attributes,
+                self.application_id.as_str(),
+                self.application_id.as_str(),
+            );
+            attributes = WindowAttributesExtWayland::with_name(
+                attributes,
+                self.application_id.as_str(),
+                self.application_id.as_str(),
+            );
+        }
+        let window = Arc::new(event_loop.create_window(attributes)?);
         let adapter = NativeAccessibilityAdapter::with_event_loop_proxy(
             event_loop,
             &window,
@@ -228,7 +267,10 @@ impl Host {
         )?);
         self.input.max_texture_side =
             Some(render.device.limits().max_texture_dimension_2d as usize);
-        self.frame = Some(Frame { render });
+        self.frame = Some(Frame {
+            render,
+            window: window_geometry(&window),
+        });
         self.config = Some(config);
         self.surface = Some(surface);
         self.instance = Some(instance);
@@ -290,6 +332,7 @@ impl Host {
         let Some(frame) = self.frame.as_mut() else {
             return Ok(());
         };
+        frame.window = window_geometry(&window);
         app.raw_input_hook(&self.ctx, &mut input);
         // Native input becomes visible to logic before the presentation pass.
         // Fixed-step game time remains with the installed runtime.
@@ -346,6 +389,9 @@ impl Host {
                 ViewportCommand::Fullscreen(value) => window
                     .set_fullscreen(value.then_some(winit::window::Fullscreen::Borderless(None))),
                 ViewportCommand::PickFile(request) => self.file_dialog.open(&window, request),
+                ViewportCommand::PickFolder(request) => {
+                    self.file_dialog.open_folder(&window, request)
+                }
                 ViewportCommand::ConfineCursor(confine) => self.confine = confine,
             }
         }
@@ -705,6 +751,27 @@ fn availability_event(
         && let Some(app) = app
     {
         app.raw_input_hook(context, input);
+    }
+}
+fn window_geometry(window: &Window) -> WindowGeometry {
+    let scale = window.scale_factor();
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let physical = window.inner_size();
+    let width = (f64::from(physical.width) / scale)
+        .round()
+        .clamp(0.0, f64::from(u32::MAX)) as u32;
+    let height = (f64::from(physical.height) / scale)
+        .round()
+        .clamp(0.0, f64::from(u32::MAX)) as u32;
+    WindowGeometry {
+        inner_size: [width, height],
+        maximized: window.is_maximized(),
+        fullscreen: window.fullscreen().is_some(),
+        minimized: window.is_minimized().unwrap_or(false),
     }
 }
 fn logical_pointer(physical: Pos2, pixels_per_point: f32) -> Pos2 {

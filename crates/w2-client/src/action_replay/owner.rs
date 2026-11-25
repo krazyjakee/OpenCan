@@ -14,7 +14,6 @@ use w2_ui as ui;
 pub(crate) struct ReplayClip {
     pub(crate) range: CompletedAction,
     log: Arc<w2_replay::ReplayLog>,
-    #[cfg(test)]
     encoded_override: Option<Arc<[u8]>>,
     anchor: Option<(
         Arc<crate::hotseat_match::ActionReplayAnchor>,
@@ -22,6 +21,23 @@ pub(crate) struct ReplayClip {
     )>,
 }
 impl ReplayClip {
+    pub(crate) fn from_encoded(
+        range: CompletedAction,
+        log: Arc<w2_replay::ReplayLog>,
+        bytes: Arc<[u8]>,
+    ) -> Self {
+        Self {
+            range,
+            log,
+            encoded_override: Some(bytes),
+            anchor: None,
+        }
+    }
+    pub(crate) fn encode_bytes(&self) -> Result<Vec<u8>, String> {
+        self.log
+            .encode(w2_replay::Limits::default())
+            .map_err(|error| format!("Could not encode action replay: {error}"))
+    }
     pub(crate) fn capture(
         range: CompletedAction,
         runtime: &NormalHotseatRuntime,
@@ -61,7 +77,6 @@ impl ReplayClip {
             range,
             log,
             anchor,
-            #[cfg(test)]
             encoded_override: None,
         })
     }
@@ -70,7 +85,6 @@ impl ReplayClip {
         origin: &Arc<PreparedHotseatStart>,
         prepare: impl FnOnce(PreparedHotseatStart) -> Result<NormalHotseatRuntime, String>,
     ) -> Result<Playback, String> {
-        #[cfg(test)]
         if let Some(bytes) = &self.encoded_override {
             return Playback::from_runtime_bytes(prepare((**origin).clone())?, bytes);
         }
@@ -143,6 +157,7 @@ pub struct ReplayStatus {
 }
 
 struct Viewing {
+    clip: ReplayClip,
     playback: PlaybackSlot,
     preparation: Option<ReplayPreparation>,
     range: CompletedAction,
@@ -291,6 +306,63 @@ impl ActionReplayRuntime {
             }
         }
     }
+    pub(crate) fn export_replay_bytes(&self) -> Result<Vec<u8>, String> {
+        let clip = self
+            .viewing
+            .as_ref()
+            .map(|view| &view.clip)
+            .or(self.live.action_history.clip.as_ref())
+            .ok_or("No completed action replay is available to save.")?;
+        clip.encode_bytes()
+    }
+    pub(crate) fn load_replay_bytes(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        if self.viewing.is_some() {
+            return Err("Close the active replay before loading another replay.".into());
+        }
+        if let Some(error) = self.live.fault() {
+            return Err(format!("The match stopped with an error: {error}"));
+        }
+        if !self.live.can_leave_for_action_replay() {
+            return Err(
+                "Finish the live shot and release gameplay controls before loading a replay."
+                    .into(),
+            );
+        }
+        if self
+            .retired_preparation
+            .as_ref()
+            .is_some_and(|job| !job.finished())
+        {
+            return Err(
+                "Previous replay preparation is finishing cancellation; retry shortly.".into(),
+            );
+        }
+        if let Err(error) = &self.origin {
+            return Err(error.clone());
+        }
+        let expected_header = self.live.core().replay_header()?;
+        let log = Playback::decode_log(&bytes, expected_header)?;
+        let final_tick = log
+            .snapshots()
+            .last()
+            .ok_or("Replay has no final snapshot.")?
+            .tick;
+        if final_tick == 0 {
+            return Err("Replay has no recorded ticks to play.".into());
+        }
+        let start = log
+            .snapshots()
+            .first()
+            .map(|snapshot| snapshot.tick)
+            .filter(|&first| first < final_tick)
+            .unwrap_or_else(|| final_tick.saturating_sub(super::MAX_ACTION_TICKS));
+        let range = CompletedAction {
+            start,
+            end: final_tick,
+        };
+        let clip = ReplayClip::from_encoded(range, Arc::new(log), Arc::from(bytes));
+        self.start_viewing(clip, "Saved action replay · live match frozen".into())
+    }
     fn open_replay(&mut self, original_boundary: bool) -> Result<(), String> {
         if self.viewing.is_some() {
             return Err("Action replay is already open.".into());
@@ -317,14 +389,29 @@ impl ActionReplayRuntime {
                 "Previous replay preparation is finishing cancellation; retry shortly.".into(),
             );
         }
-        self.retired_preparation = None;
-        let origin = self.origin.as_ref().map_err(Clone::clone)?;
+        if let Err(error) = &self.origin {
+            return Err(error.clone());
+        }
         let clip = self
             .live
             .action_history
             .clip
-            .as_ref()
+            .clone()
             .ok_or("No completed action is recorded yet.")?;
+        let message = self.live.action_history.last_completed_metrics.map_or_else(
+            || "Action replay · live match frozen".into(),
+            |metrics| {
+                format!(
+                    "Action replay · {} damage · {} kills · live match frozen",
+                    metrics.damage, metrics.kills
+                )
+            },
+        );
+        self.start_viewing(clip, message)
+    }
+    fn start_viewing(&mut self, clip: ReplayClip, message: String) -> Result<(), String> {
+        self.retired_preparation = None;
+        let origin = self.origin.as_ref().map_err(Clone::clone)?;
         let range = clip.range;
         #[cfg(test)]
         let inline = self.deterministic_preparation;
@@ -355,6 +442,7 @@ impl ActionReplayRuntime {
         }
         self.live.action_history.take_automatic_request();
         self.viewing = Some(Viewing {
+            clip,
             playback,
             preparation,
             range,
@@ -368,15 +456,7 @@ impl ActionReplayRuntime {
         });
         self.live.discard_action_replay_audio();
         self.live.reset_action_replay_clock();
-        self.message = self.live.action_history.last_completed_metrics.map_or_else(
-            || "Action replay · live match frozen".into(),
-            |metrics| {
-                format!(
-                    "Action replay · {} damage · {} kills · live match frozen",
-                    metrics.damage, metrics.kills
-                )
-            },
-        );
+        self.message = message;
         Ok(())
     }
     fn admit_automatic(&mut self) {
@@ -886,6 +966,12 @@ impl HotseatRuntime for ActionReplayRuntime {
     }
     fn action_replay_command(&mut self, command: ReplayCommand) -> Result<(), String> {
         self.command(command)
+    }
+    fn export_action_replay_bytes(&self) -> Result<Vec<u8>, String> {
+        self.export_replay_bytes()
+    }
+    fn load_action_replay_bytes(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        self.load_replay_bytes(bytes)
     }
     fn removing(
         &mut self,

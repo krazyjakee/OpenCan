@@ -92,7 +92,7 @@ and loading never rewrites it.
 | `setup-profile.w2` | "Unrecognized saved setup header." The current Setup is kept. |
 | Preference files (`*.conf`, `audio-settings.bin`) | Defaults or current values stay in use. |
 | A file saved by a newer version | The save is refused and the file kept: "… was saved by a newer version and has been kept unchanged. Move it aside to save from this version." |
-| Replays | Kept in memory only. An incompatible replay reports "Action replay could not start: …" and returns to the match. |
+| Replays | Saved under `replays/*.w2replay` in your settings folder. A corrupt or incompatible replay reports a mismatch diagnostic and returns to the match. |
 
 To recover a file that keeps failing:
 

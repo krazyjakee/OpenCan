@@ -45,7 +45,7 @@ refuses to compile for any target other than desktop Linux, Windows and macOS.
 | Editors | Teams, options, weapons, terrain and sound banks. |
 | Accessibility | Keyboard-only play at 100% and 200% UI size; Orca on Linux. Windows and macOS screen readers are untested. |
 | Networking | Automated localhost ENet and lobby tests on Linux and Windows. Noray and nohub are checked by hand only. Not play-tested on real networks; macOS untested. |
-| Action replay | Supported in matches; replays are kept in memory only. |
+| Action replay | Supported in matches; action replays can be saved to and loaded from `replays/*.w2replay` in user storage. |
 | Audio and music | Real audio output on Linux, including startup with no audio device. Not yet checked by ear. |
 | Original data | The English GOG installation. Other editions and code pages are untested. |
 
@@ -53,8 +53,9 @@ refuses to compile for any target other than desktop Linux, Windows and macOS.
 
 - **Data and storage.** The client reads original data from a folder you
   choose and keeps everything else in its own settings folder
-  ([storage](PLAYER_GUIDE.md#storage)). Music plays `music/TrackNN.ogg` files
-  instead of CD audio. The supplied movies are not played.
+  ([storage](PLAYER_GUIDE.md#storage)). Music plays `music/TrackNN.ogg` (or
+  `music/TrackNN.flac` when present) instead of CD audio. The supplied movies
+  are not played.
 - **Controls.** Controls are remappable across keyboard, mouse and controller;
   the original layout is the default preset. There is no mouse-following target
   cursor: the operating-system pointer is hidden over the battlefield and shown
@@ -68,7 +69,7 @@ refuses to compile for any target other than desktop Linux, Windows and macOS.
   the original commands and language filter, and keeps the original 70-byte
   Windows-1252 message limit. Host loss ends the session; there is no host
   migration.
-- **Replays.** There is no replay file to save or load.
+- **Replays.** Saved action replays use OpenCan's versioned `W2REPLAY` format (`replays/*.w2replay` in user storage) rather than an original Worms 2 file format.
 - **Rules.** Where the printed manual and the original executable disagree,
   the client follows the executable. The
   [fidelity report](FIDELITY_REPORT.md#accepted-differences) lists these

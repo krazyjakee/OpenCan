@@ -13,27 +13,41 @@ const BORDER: Color32 = Color32::from_rgb(157, 157, 157);
 const WHITE: Color32 = Color32::from_rgb(255, 255, 255);
 const GAP: f32 = 6.0;
 const INSET: f32 = 8.0;
+const CONTROL_COUNT: usize = 5;
+const SAVE_INDEX: usize = 3;
+const RETURN_INDEX: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TransportAction {
+    Command(ReplayCommand),
+    Save,
+}
 
 #[derive(Clone, Copy, Debug)]
 struct TransportLayout {
     bounds: Rect,
     status: Rect,
     progress: Rect,
-    controls: [Rect; 4],
+    controls: [Rect; CONTROL_COUNT],
 }
 
 impl TransportLayout {
-    fn new(viewport: Rect, line_height: f32, widths: [f32; 4]) -> Self {
-        let width = viewport.width().min(700.0 + line_height * 4.0);
+    fn new(viewport: Rect, line_height: f32, widths: [f32; CONTROL_COUNT]) -> Self {
+        let width = viewport.width().min(760.0 + line_height * 4.0);
         let inner = (width - INSET * 2.0).max(1.0);
-        let columns = if widths.iter().sum::<f32>() + GAP * 3.0 <= inner {
-            4
-        } else if widths[0].max(widths[2]) + widths[1].max(widths[3]) + GAP <= inner {
+        let max_width = widths.iter().copied().fold(0.0_f32, f32::max);
+        let columns = if widths.iter().sum::<f32>() + GAP * (CONTROL_COUNT - 1) as f32 <= inner {
+            5
+        } else if widths[0].max(widths[3]) + widths[1].max(widths[4]) + widths[2] + GAP * 2.0
+            <= inner
+        {
+            3
+        } else if max_width * 2.0 + GAP <= inner {
             2
         } else {
             1
         };
-        let rows = 4 / columns;
+        let rows = CONTROL_COUNT.div_ceil(columns);
         let button_height = (line_height + 14.0).max(30.0);
         let height = INSET * 2.0
             + line_height
@@ -76,7 +90,9 @@ impl TransportLayout {
     }
 }
 
-fn controls(status: &ReplayStatus) -> [(&'static str, &'static str, ReplayCommand); 4] {
+fn controls(
+    status: &ReplayStatus,
+) -> [(&'static str, &'static str, TransportAction); CONTROL_COUNT] {
     let quarter = status.speed == ReplaySpeed::Quarter;
     [
         (
@@ -86,7 +102,7 @@ fn controls(status: &ReplayStatus) -> [(&'static str, &'static str, ReplayComman
             } else {
                 "Pause replay"
             },
-            ReplayCommand::SetPaused(!status.paused),
+            TransportAction::Command(ReplayCommand::SetPaused(!status.paused)),
         ),
         (
             if quarter { "1x speed" } else { "1/4 speed" },
@@ -95,17 +111,26 @@ fn controls(status: &ReplayStatus) -> [(&'static str, &'static str, ReplayComman
             } else {
                 "Quarter-speed replay"
             },
-            ReplayCommand::SetSpeed(if quarter {
+            TransportAction::Command(ReplayCommand::SetSpeed(if quarter {
                 ReplaySpeed::Normal
             } else {
                 ReplaySpeed::Quarter
-            }),
+            })),
         ),
-        ("To end", "Fast-forward to end", ReplayCommand::FastForward),
+        (
+            "To end",
+            "Fast-forward to end",
+            TransportAction::Command(ReplayCommand::FastForward),
+        ),
+        (
+            "Save replay",
+            "Save action replay to file",
+            TransportAction::Save,
+        ),
         (
             "Return",
             "Return to live match (Escape)",
-            ReplayCommand::Cancel,
+            TransportAction::Command(ReplayCommand::Cancel),
         ),
     ]
 }
@@ -132,7 +157,8 @@ pub(super) fn paint(
     ui: &mut ui::Ui,
     viewport: Rect,
     status: &ReplayStatus,
-) -> Option<ReplayCommand> {
+    save_message: &str,
+) -> Option<TransportAction> {
     if !status.viewing || !viewport.is_positive() {
         return None;
     }
@@ -172,24 +198,34 @@ pub(super) fn paint(
         ui::StrokeKind::Inside,
     );
     let state = state_label(status);
+    let status_line = if save_message.is_empty() {
+        state.to_owned()
+    } else {
+        format!("{state} · {save_message}")
+    };
+    let description = if save_message.is_empty() {
+        status.message.as_str()
+    } else {
+        save_message
+    };
     painter.with_clip_rect(layout.status).text(
         layout.status.left_center(),
         ui::Align2::LEFT_CENTER,
-        state,
+        &status_line,
         font.clone(),
         WHITE,
     );
     // Recorded tick counts stay in the progress semantics only: painted as a
     // second status column they read as a diagnostic toolbar over the scene.
     let notice = overlay.interact(layout.status, id.with("state"), ui::Sense::hover());
-    notice.widget_info(|| ui::WidgetInfo::labeled(ui::WidgetType::Label, true, state));
+    notice.widget_info(|| ui::WidgetInfo::labeled(ui::WidgetType::Label, true, &status_line));
     overlay.ctx().accesskit_node_builder(notice.id, |node| {
-        node.set_label(state);
-        node.set_description(status.message.clone());
+        node.set_label(status_line.clone());
+        node.set_description(description.to_owned());
         node.set_live(ui::accesskit::Live::Polite);
         node.set_live_atomic();
     });
-    notice.on_hover_text(&status.message);
+    notice.on_hover_text(description);
 
     // Preparation may be reconstructing ticks before the selected action;
     // present it as indeterminate rather than inventing elapsed time.
@@ -227,13 +263,13 @@ pub(super) fn paint(
         });
     });
 
-    let mut command = None;
+    let mut chosen = None;
     for (index, (caption, label, action)) in items.into_iter().enumerate() {
         let rect = layout.controls[index];
-        //A pending worker has no playback transport to change yet. Keep the
-        //same four positions, with immediate Return enabled, then let the
-        //existing owner's status enable transport when preparation finishes.
-        let enabled = index == 3 || !status.preparing;
+        // A pending worker has no playback transport to change yet. Keep the
+        // same positions, with immediate Return and Save enabled, then let the
+        // existing owner's status enable transport when preparation finishes.
+        let enabled = index == RETURN_INDEX || index == SAVE_INDEX || !status.preparing;
         let mut control = overlay.new_child(
             ui::UiBuilder::new()
                 .id(id.with(("control", index)))
@@ -243,8 +279,10 @@ pub(super) fn paint(
         let response = control.interact(rect, id.with(index), ui::Sense::click());
         response.widget_info(|| ui::WidgetInfo::labeled(ui::WidgetType::Button, enabled, label));
         overlay.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_description(if index == 3 {
+            node.set_description(if index == RETURN_INDEX {
                 "Return immediately to the live match. Keyboard: Escape."
+            } else if index == SAVE_INDEX {
+                "Save this action replay to the user replays folder."
             } else {
                 "Change replay playback. The live match remains frozen. Hold Space to fast-forward."
             });
@@ -270,13 +308,43 @@ pub(super) fn paint(
             font.clone(),
             if enabled { WHITE } else { BORDER },
         );
-        if index == 3 && overlay.memory(|memory| memory.focused().is_none()) {
+        if index == RETURN_INDEX && overlay.memory(|memory| memory.focused().is_none()) {
             response.request_focus();
         }
-        if enabled && response.clicked() && (command.is_none() || action == ReplayCommand::Cancel) {
-            command = Some(action);
+        if enabled
+            && response.clicked()
+            && (chosen.is_none() || action == TransportAction::Command(ReplayCommand::Cancel))
+        {
+            chosen = Some(action);
         }
         response.on_hover_text(label);
     }
-    command
+    chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn five_control_layout_fits_inside_bounds_across_viewport_widths() {
+        let widths = [90.0, 110.0, 90.0, 115.0, 95.0];
+        for width in [1280.0_f32, 480.0, 280.0, 160.0] {
+            let viewport = Rect::from_min_size(ui::pos2(0.0, 0.0), ui::vec2(width, 720.0));
+            let layout = TransportLayout::new(viewport, 16.0, widths);
+            for (i, rect) in layout.controls.iter().enumerate() {
+                assert!(
+                    layout.bounds.contains_rect(*rect),
+                    "control {i} outside bounds at width {width}: {rect:?} vs {:?}",
+                    layout.bounds
+                );
+                for (j, other) in layout.controls.iter().enumerate().skip(i + 1) {
+                    assert!(
+                        !rect.intersects(*other),
+                        "controls {i} and {j} overlap at width {width}"
+                    );
+                }
+            }
+        }
+    }
 }

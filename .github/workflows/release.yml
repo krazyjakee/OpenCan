@@ -322,6 +322,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: tools/ci/release-version.sh
       - uses: actions/download-artifact@v4
         with:
@@ -345,15 +348,7 @@ jobs:
         run: |
           (cd artifacts && sha256sum --strict -c *.sha256)
           notes="$RUNNER_TEMP/release-notes.md"
-          cat > "$notes" <<'EOF'
-          A behavioural Rust port of Worms 2 (1997) for Linux x86_64, Windows x86_64, macOS Intel and macOS Apple Silicon. Linux includes DEB, RPM and a portable archive (glibc 2.35 or newer); Windows includes a per-user MSI installer and a portable ZIP; macOS includes a DMG and a portable app ZIP for each architecture.
-
-          Supply your own original Worms 2 data. No original binaries, artwork, audio or decoded assets are included. Choose the data folder in Settings, or start the client with `--asset-root "/path/to/Worms 2"`. See the README and the support matrix for what is supported.
-
-          Linux x86_64 on X11 is the supported gameplay platform. CI verifies and starts the Linux packages, the Authenticode-signed Windows executable and MSI, and the Developer ID-signed, notarized macOS apps in the ZIP and DMG.
-
-          Each file has an adjacent `.sha256`. The `.provenance.json` files record the source commit, toolchain, compiler inputs, dependency licences and artifact hashes for each platform.
-          EOF
+          python3 tools/reference/release_notes.py "$VERSION" --output "$notes"
           prerelease=()
           if [ "$PRERELEASE" = true ]; then prerelease=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \

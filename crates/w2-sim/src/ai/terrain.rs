@@ -19,7 +19,42 @@ pub struct CpuTerrainStep {
 impl CpuTerrain<'_> {
     ///456770 probes only the perimeter of the five-by-five square, in this
     ///order, and stops at the first nonzero original terrain pixel.
+    #[inline]
     pub fn blocked(self, [x, y]: [i32; 2]) -> bool {
+        let layout = self.pixels.layout();
+        let clip = layout.clip();
+        // When the entire 5x5 perimeter lies inside the validated clip, every
+        // bit is in-bounds and the 16 perimeter bits can be tested directly by
+        // byte masks without repeated clip/offset validation.
+        if x >= clip.left + 2 && x <= clip.right - 3 && y >= clip.top + 2 && y <= clip.bottom - 3 {
+            let rows = self.pixels.rows();
+            let stride = layout.stride();
+            let left = (x - 2) as usize;
+            let byte = left >> 3;
+            let shift = left & 7;
+            let r0 = (y - 2) as usize * stride + byte;
+            let r1 = r0 + stride;
+            let r2 = r1 + stride;
+            let r3 = r2 + stride;
+            let r4 = r3 + stride;
+            if shift <= 3 {
+                let edge_mask = 0x1f_u8 << shift;
+                let side_mask = 0x11_u8 << shift;
+                return (((rows[r0] | rows[r4]) & edge_mask)
+                    | ((rows[r1] | rows[r2] | rows[r3]) & side_mask))
+                    != 0;
+            }
+            let edge = 0x1f_u16 << shift;
+            let edge_lo = edge as u8;
+            let edge_hi = (edge >> 8) as u8;
+            let side_lo = 1_u8 << shift;
+            let side_hi = 1_u8 << (shift - 4);
+            return ((((rows[r0] | rows[r4]) & edge_lo)
+                | ((rows[r0 + 1] | rows[r4 + 1]) & edge_hi))
+                | (((rows[r1] | rows[r2] | rows[r3]) & side_lo)
+                    | ((rows[r1 + 1] | rows[r2 + 1] | rows[r3 + 1]) & side_hi)))
+                != 0;
+        }
         const OFFSETS: [[i32; 2]; 16] = [
             [-2, -2],
             [-1, -2],
@@ -125,6 +160,7 @@ impl CpuTerrain<'_> {
 /// predictors (`452f90`, `43c770`, `405950`). Keep the repeated left-middle
 /// probe: replacing it with the unqueried right-middle point would change
 /// original planning decisions.
+#[inline]
 pub(super) fn footprint_occupied(
     [x, y]: [i32; 2],
     occupied: &mut impl FnMut(i32, i32) -> bool,
@@ -148,7 +184,7 @@ pub(super) fn footprint_occupied(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terrain::MaskLayout;
+    use crate::terrain::{ClipRect, MaskLayout};
 
     #[test]
     fn perimeter_probe_preserves_the_hollow_center_and_real_clip() {
@@ -179,5 +215,63 @@ mod tests {
             }
         );
         assert_eq!(terrain.safety([3, 2], 1), 0x13333);
+    }
+
+    #[test]
+    fn fast_blocked_matches_exact_perimeter_probe_for_every_shift_and_clip() {
+        const OFFSETS: [[i32; 2]; 16] = [
+            [-2, -2],
+            [-1, -2],
+            [0, -2],
+            [1, -2],
+            [2, -2],
+            [-2, -1],
+            [2, -1],
+            [-2, 0],
+            [2, 0],
+            [-2, 1],
+            [2, 1],
+            [-2, 2],
+            [-1, 2],
+            [0, 2],
+            [1, 2],
+            [2, 2],
+        ];
+        // Width 21 exercises both padded strides and non-byte-aligned edges.
+        let full = MaskLayout::aligned(21, 14).unwrap();
+        let clipped = full
+            .with_clip(ClipRect {
+                left: 2,
+                top: 2,
+                right: 19,
+                bottom: 12,
+            })
+            .unwrap();
+        for layout in [full, clipped] {
+            let stride = layout.stride();
+            for bit_y in 0..14_i32 {
+                for bit_x in 0..21_i32 {
+                    let mut rows = [0_u8; 4 * 14];
+                    rows[bit_y as usize * stride + (bit_x as usize >> 3)] = 1 << (bit_x & 7);
+                    let pixels = MonoMask::new(layout, &rows).unwrap();
+                    let terrain = CpuTerrain {
+                        pixels,
+                        lower_limit: 14,
+                    };
+                    for y in (bit_y - 3)..=(bit_y + 3) {
+                        for x in (bit_x - 3)..=(bit_x + 3) {
+                            let expected = OFFSETS.iter().any(|&[dx, dy]| {
+                                pixels.get(x.wrapping_add(dx), y.wrapping_add(dy)) != 0
+                            });
+                            assert_eq!(
+                                terrain.blocked([x, y]),
+                                expected,
+                                "mismatch at ({x}, {y}) with bit ({bit_x}, {bit_y})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -135,7 +135,8 @@ Other deliberate differences:
   `**` do not spoil it, and a word's letters do not reach the letter-bound
   controls.
 - **Storage and music.** User data lives in a settings folder outside the game
-  data, and music plays from `music/TrackNN.ogg` instead of CD audio.
+  data, and music plays from `music/TrackNN.ogg` (or `music/TrackNN.flac` when
+  present) instead of CD audio.
 - **Networking.** ENet with an optional Noray relay replaces DirectPlay; the
   client cannot connect to the original executable. IPX is disabled and there
   is no service-wide lobby chat.

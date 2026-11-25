@@ -1,0 +1,93 @@
+name: Bug report
+description: Report a crash, gameplay difference, UI issue, or platform problem in OpenCan
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Before filing, please check the [Recovery guide](https://github.com/krazyjakee/OpenCan/blob/main/docs/RECOVERY_GUIDE.md) and [Support matrix](https://github.com/krazyjakee/OpenCan/blob/main/docs/SUPPORT_MATRIX.md).
+
+        **Important:** Do **not** attach original Worms 2 files, archives, audio, binaries, or screenshots containing original copyrighted game artwork.
+
+  - type: input
+    id: version
+    attributes:
+      label: OpenCan version
+      description: Version shown on the title screen or commit hash if built from source.
+      placeholder: "e.g. v0.2.1 (portable tar.gz / .deb / .msi / .dmg / from source)"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system / distribution
+      description: OS, version, and CPU architecture.
+      placeholder: "e.g. Ubuntu 24.04 x86_64, Windows 11 x86_64, macOS 15 Apple Silicon"
+    validations:
+      required: true
+
+  - type: input
+    id: graphics
+    attributes:
+      label: Display server / GPU backend
+      description: Display server (if on Linux), GPU model/driver, and rendering backend if known.
+      placeholder: "e.g. X11 / Vulkan (Mesa RADV), Wayland / OpenGL, Windows / DX12, macOS / Metal"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Original Worms 2 edition
+      description: Which copy of the original game data you pointed OpenCan at.
+      options:
+        - English GOG edition
+        - Retail CD (English)
+        - Other language / regional edition
+        - Unknown
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Clear, numbered steps to trigger the bug. Include a match seed if relevant.
+      placeholder: |
+        1. Start OpenCan and open ...
+        2. Choose ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen (or how the original Worms 2 behaves).
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead, including any error messages or terminal output.
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Controls preset (Classic/Modern), menu style (Modern/Classic), multiplayer/replay details, or terminal logs. Do not include copyrighted game files.
+
+  - type: checkboxes
+    id: clean_room
+    attributes:
+      label: Clean-room asset check
+      options:
+        - label: I confirm this report does not attach or paste copyrighted original Worms 2 binaries, assets, audio, or screenshots showing original game artwork.
+          required: true

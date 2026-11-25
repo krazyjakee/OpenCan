@@ -20,6 +20,7 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
+import icon_gen
 import release_inspect
 import release_policy
 
@@ -41,6 +42,8 @@ Type=Application
 Name={TITLE}
 Comment=Play Worms 2 with your own original game data
 Exec=w2-client
+Icon={PACKAGE}
+StartupWMClass={PACKAGE}
 Terminal=false
 Categories=Game;StrategyGame;
 Keywords=worms;artillery;strategy;
@@ -51,13 +54,15 @@ LINUX_FILES = {
     f"usr/share/doc/{PACKAGE}/{NOTICES}": NOTICES,
 }
 LINUX_DESKTOP = f"usr/share/applications/{PACKAGE}.desktop"
+LINUX_ICON = f"usr/share/icons/hicolor/scalable/apps/{PACKAGE}.svg"
 # Every shared library the Linux client links must map to reviewed packages.
 GLIBC_LIBRARIES = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1",
                    "ld-linux-x86-64.so.2"}
 DEB_LIBRARIES = {"libgcc_s.so.1": "libgcc-s1", "libasound.so.2": "libasound2 | libasound2t64",
                  "libudev.so.1": "libudev1"}
 WINDOWS_FILES = ("w2-client.exe", "README.md", NOTICES)
-WINDOWS_KEY = "Software\\Worms2"
+WINDOWS_KEY = "Software\\OpenCan"
+WINDOWS_ICON_ID = "OpenCanIcon.ico"
 WINDOWS_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "io.github.worms2.w2-client.windows.x64")
 WIX = "http://schemas.microsoft.com/wix/2006/wi"
 
@@ -163,10 +168,11 @@ def linux_dependencies(client):
     return needed_libraries(dynamic), linux_sysroot.check_abi(client, "999")
 
 
-def linux_payload(stage):
-    """Installed path -> bytes: the archive's three files plus the desktop entry."""
+def linux_payload(stage, root=release_policy.REPO):
+    """Installed path -> bytes: the archive's three files plus desktop metadata."""
     payload = {path: (pathlib.Path(stage) / name).read_bytes() for path, name in LINUX_FILES.items()}
     payload[LINUX_DESKTOP] = DESKTOP_ENTRY.encode()
+    payload[LINUX_ICON] = icon_gen.svg_bytes(root)
     return payload
 
 
@@ -249,6 +255,7 @@ cp -a %{{_sourcedir}}/payload/. %{{buildroot}}/
 %defattr(-,root,root,-)
 /usr/bin/w2-client
 /{LINUX_DESKTOP}
+/{LINUX_ICON}
 /usr/share/doc/{PACKAGE}
 """)
     subprocess.run(["rpmbuild", "-bb", "--define", f"_topdir {top}", str(spec)], check=True,
@@ -261,8 +268,8 @@ cp -a %{{_sourcedir}}/payload/. %{{buildroot}}/
     return result
 
 
-def wix_source(stage, version, path):
-    """Per-user MSI: the three archive files and one Start menu shortcut.
+def wix_source(stage, version, path, icon=None):
+    """Per-user MSI: the three archive files, generated icon and one Start menu shortcut.
 
     Valid for both WiX 3 and wixl: the architecture comes from the tool's x64
     option, each RemoveFolder sits in the directory it removes, and File
@@ -280,6 +287,7 @@ def wix_source(stage, version, path):
         add(component, "RegistryValue", Root="HKCU", Key=WINDOWS_KEY, Name=name,
             **({"Type": "integer", "Value": "1", "KeyPath": "yes"} | value))
 
+    icon_source = str(pathlib.Path(icon).resolve()) if icon is not None else "OpenCan.ico"
     root = ET.Element(f"{{{WIX}}}Wix")
     product = add(root, "Product", Id="*", Name=TITLE, Language="1033",
                   Version=version.partition("-")[0], Manufacturer=MAINTAINER.split(" <")[0],
@@ -289,13 +297,15 @@ def wix_source(stage, version, path):
     add(product, "MajorUpgrade", AllowSameVersionUpgrades="yes",
         DowngradeErrorMessage=f"A newer {TITLE} version is already installed.")
     add(product, "MediaTemplate", EmbedCab="yes")
+    add(product, "Icon", Id=WINDOWS_ICON_ID, SourceFile=icon_source)
+    add(product, "Property", Id="ARPPRODUCTICON", Value=WINDOWS_ICON_ID)
     location = add(product, "Property", Id="INSTALLDIR", Secure="yes")
     add(location, "RegistrySearch", Id="InstalledLocation", Root="HKCU", Key=WINDOWS_KEY,
         Name="InstallLocation", Type="raw", Win64="yes")
     target = add(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     programs = add(add(target, "Directory", Id="LocalAppDataFolder"), "Directory",
                    Id="UserPrograms", Name="Programs")
-    install = add(programs, "Directory", Id="INSTALLDIR", Name="Worms2")
+    install = add(programs, "Directory", Id="INSTALLDIR", Name="OpenCan")
     components = []
     for index, name in enumerate(WINDOWS_FILES):
         component = add(install, "Component", Id=f"File{index}", Guid=guid(name), Win64="yes")
@@ -313,7 +323,8 @@ def wix_source(stage, version, path):
     menu = add(target, "Directory", Id="ProgramMenuFolder")
     shortcut = add(menu, "Component", Id="Shortcut", Guid=guid("shortcut"), Win64="yes")
     add(shortcut, "Shortcut", Id="ClientShortcut", Name=TITLE, Description=SUMMARY,
-        Target="[INSTALLDIR]w2-client.exe", WorkingDirectory="INSTALLDIR")
+        Target="[INSTALLDIR]w2-client.exe", WorkingDirectory="INSTALLDIR",
+        Icon=WINDOWS_ICON_ID)
     registry(shortcut, "Shortcut")
     feature = add(product, "Feature", Id="Complete", Title=TITLE, Level="1")
     for component in [*components, "Cleanup", "ProgramsCleanup", "Shortcut"]:
@@ -329,8 +340,10 @@ WIXL_MINIMUM = (0, 103)
 def msi(stage, version, base, workspace, wix=None):
     """Build with WiX 3 when given its directory, otherwise with msitools' wixl."""
     wix = wix or os.environ.get("WIX")
+    icon = workspace / "OpenCan.ico"
+    icon.write_bytes(icon_gen.ico_bytes())
     source = workspace / f"{PACKAGE}.wxs"
-    wix_source(stage, version, source)
+    wix_source(stage, version, source, icon=icon)
     result = (base.with_name(base.name + ".msi")).resolve()
     if wix:
         tools = pathlib.Path(wix) / "bin"

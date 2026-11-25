@@ -1,6 +1,6 @@
 //! Bounded desktop data-root onboarding helper.
 //!
-//! The caller supplies at most eight roots and runs this operation through its
+//! The caller supplies at most sixteen roots and runs this operation through its
 //! existing single source worker. The callback validates the supported preview
 //! profile before returning retained data. This module performs no I/O or
 //! spawning.
@@ -8,7 +8,7 @@
 use crate::source::ValidatedRoot;
 use std::path::{Path, PathBuf};
 
-pub(crate) const MAX_CANDIDATES: usize = 8;
+pub(crate) const MAX_CANDIDATES: usize = 16;
 pub(crate) const MAX_ROOT_CHARS: usize = 4096;
 pub(crate) const MAX_DIAGNOSTIC_CHARS: usize = 512;
 /// Diagnostic for a candidate folder that does not exist; not worth reporting.
@@ -94,4 +94,27 @@ pub(crate) fn discover(
         }
     }
     Outcome::Failed(failures)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn budget_accepts_up_to_max_candidates_and_rejects_overflow() {
+        let within: Vec<PathBuf> = (0..MAX_CANDIDATES)
+            .map(|index| PathBuf::from(format!("/candidate/{index}")))
+            .collect();
+        assert!(matches!(
+            discover(&within, |_| Err(ABSENT_ROOT.to_owned())),
+            Outcome::Failed(failures) if failures.len() == MAX_CANDIDATES
+        ));
+
+        let mut overflow = within;
+        overflow.push(PathBuf::from("/candidate/overflow"));
+        assert!(matches!(
+            discover(&overflow, |_| Err(ABSENT_ROOT.to_owned())),
+            Outcome::InvalidPlan(PlanError::TooManyCandidates { count }) if count == MAX_CANDIDATES + 1
+        ));
+    }
 }
