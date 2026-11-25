@@ -93,7 +93,8 @@ Mouse, keyboard and controller all move the same focus:
 | Start battle | F1 | Y / Start | |
 
 The prompts at the bottom of the screen follow whichever device you used
-last. On the title screen, click the island to drop a bomb on it.
+last. On the title screen, clicking anywhere away from the start button drops
+a bomb on the island (there is no on-screen hint).
 
 Settings → Display → **Classic menus** brings back the original screens. On
 the original Settings page, **Modern menus** returns to this menu.
@@ -224,8 +225,8 @@ were; choose a preset to switch.
   duplicate inputs and the reserved navigation inputs (Escape, Tab, Enter and
   the controller's Select) are rejected. Cancel discards unapplied edits.
   Every action can have a second key; shortcuts take one.
-  **Classic game controls** restores the original layout, and **Modern game
-  controls** the default.
+  **Classic game controls** restores the default original layout, and **Modern
+  game controls** switches to the WASD-and-mouse preset.
 - **Grenade bounce.** Minus and Plus set the active worm's bounce for weapons
   with a variable bounce: Grenade, Cluster Bomb and Homing Cluster in the
   supplied schemes. Banana Bomb, Super Banana Bomb and Holy Hand Grenade keep

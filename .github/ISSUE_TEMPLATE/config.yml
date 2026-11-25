@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/krazyjakee/OpenCan/blob/main/docs/README.md
+    about: Read the player guide, support matrix, fidelity report, and developer documentation.
+  - name: Recovery guide
+    url: https://github.com/krazyjakee/OpenCan/blob/main/docs/RECOVERY_GUIDE.md
+    about: Troubleshooting steps for missing game data, permissions, corrupt saves, or network issues.
+  - name: Report a security vulnerability
+    url: https://github.com/krazyjakee/OpenCan/security/advisories/new
+    about: Report security vulnerabilities privately instead of opening a public issue.

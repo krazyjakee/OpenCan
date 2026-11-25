@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest an enhancement, quality-of-life option, or platform improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement! Please review the [Support matrix](https://github.com/krazyjakee/OpenCan/blob/main/docs/SUPPORT_MATRIX.md) and [Fidelity report](https://github.com/krazyjakee/OpenCan/blob/main/docs/FIDELITY_REPORT.md) first so we keep gameplay fidelity aligned with original Worms 2.
+
+        **Important:** Do **not** attach copyrighted original Worms 2 files or screenshots containing original game artwork.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this solve, or what player workflow would it improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how you would like this to work.
+    validations:
+      required: true
+
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Fidelity and compatibility notes
+      description: Does this affect original Worms 2 gameplay rules, saved data formats, replays, or networked multiplayer compatibility?
+
+  - type: checkboxes
+    id: clean_room
+    attributes:
+      label: Clean-room asset check
+      options:
+        - label: I confirm this request does not attach copyrighted original Worms 2 files or screenshots showing original game artwork.
+          required: true

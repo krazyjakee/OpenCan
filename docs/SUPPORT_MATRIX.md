@@ -53,8 +53,9 @@ refuses to compile for any target other than desktop Linux, Windows and macOS.
 
 - **Data and storage.** The client reads original data from a folder you
   choose and keeps everything else in its own settings folder
-  ([storage](PLAYER_GUIDE.md#storage)). Music plays `music/TrackNN.ogg` files
-  instead of CD audio. The supplied movies are not played.
+  ([storage](PLAYER_GUIDE.md#storage)). Music plays `music/TrackNN.ogg` (or
+  `music/TrackNN.flac` when present) instead of CD audio. The supplied movies
+  are not played.
 - **Controls.** Controls are remappable across keyboard, mouse and controller;
   the original layout is the default preset. There is no mouse-following target
   cursor: the operating-system pointer is hidden over the battlefield and shown
