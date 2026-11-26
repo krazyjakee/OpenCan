@@ -303,8 +303,12 @@ class EnvironmentTests(unittest.TestCase):
         self.assertNotIn("no-insert-timestamp", env["RUSTFLAGS"])
         with mock.patch.dict(os.environ, {"CARGO_BUILD_JOBS": "1"}):
             windows = release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"), "windows")
+            macos = release_pipeline._cargo_env(pathlib.Path("/src"), pathlib.Path("/t"), "macos")
         self.assertIn("-Wl,--no-insert-timestamp", windows["RUSTFLAGS"])
         self.assertIn("strip=symbols", windows["RUSTFLAGS"])
+        self.assertIn("-Wl,-S", macos["RUSTFLAGS"])
+        self.assertNotIn("-no_uuid", macos["RUSTFLAGS"])
+        self.assertIn("strip=symbols", macos["RUSTFLAGS"])
 
     def test_windows_resources_embed_icon_version_and_zero_coff_timestamp(self):
         with tempfile.TemporaryDirectory() as directory:
