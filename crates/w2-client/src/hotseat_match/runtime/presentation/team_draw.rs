@@ -143,7 +143,12 @@ impl TeamDraw {
         let target = if let Some((team, worm, _)) = owner {
             if rotated {
                 let slot = crate::hotseat_match::controls::physical_slot((team, worm));
-                core.controls.strike_direction[slot].wrapping_shl(13)
+                // 4073d1 initializes TEAM+f0 to +1; show +1 until flipped left.
+                let direction = match core.controls.strike_direction[slot] {
+                    0 => 1,
+                    other => other,
+                };
+                direction.wrapping_shl(13)
             } else {
                 0xa000
             }

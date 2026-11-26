@@ -1382,3 +1382,109 @@ fn the_final_kill_replay_prepares_and_returns() {
         status.message
     );
 }
+
+/// Selecting Napalm Strike and clicking the landscape launches the strike
+/// immediately once the radio is out (and on Fire if clicked while still idle)
+/// without requiring a separate Left/Right direction press first, while an
+/// explicit Left choice still flies from the right.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn napalm_strike_launches_without_requiring_a_direction_press() {
+    use w2_formats::weapon_scheme::{OwnedWeaponScheme, WeaponControlField, weapon_controls};
+
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = OpenLandscape(NativeDirectory::open(&root).unwrap());
+    let mut scheme = OwnedWeaponScheme::parse(
+        &w2_assets::AssetSource::read(&source, "Weapons/Worms.wep")
+            .unwrap()
+            .bytes,
+    )
+    .unwrap();
+    let napalm = GameWeaponId::new(23).unwrap();
+    let row = napalm.metadata().wep_row().unwrap();
+    for (field, value) in [
+        (WeaponControlField::InitialStock, 3),
+        (WeaponControlField::WeaponDelay, 0),
+    ] {
+        let word = weapon_controls().find(|c| c.field == field).unwrap().word;
+        scheme.set_word(row, word, value);
+    }
+
+    let setup = |wait_for_radio: bool| {
+        let mut runtime = runtime_with_weapons(
+            &source,
+            SupportedMatchOptions::preview_rules(100).unwrap(),
+            scheme.raw_bytes(),
+        );
+        let owner = settle_turn(&mut runtime);
+        let slot = crate::hotseat_match::controls::physical_slot(owner);
+        runtime.action(HotseatAction::SelectWeapon(napalm)).unwrap();
+        runtime.advance_test_ticks(1).unwrap();
+        if wait_for_radio {
+            for _ in 0..60 {
+                if runtime.clicked_target_fires() {
+                    break;
+                }
+                runtime.advance_test_ticks(1).unwrap();
+            }
+            assert!(runtime.clicked_target_fires(), "{}", state(&runtime));
+        }
+        let target = (0..runtime.core().movement().actors().len())
+            .filter(|&other| other != slot)
+            .find_map(|other| runtime.core().movement().actors()[other])
+            .unwrap()
+            .words()
+            .body
+            .contact
+            .landing
+            .position;
+        (runtime, target)
+    };
+
+    let verify_strike = |runtime: &mut NormalHotseatRuntime, expected_dir: i32| {
+        let mut saw_carrier = false;
+        let mut saw_flame = false;
+        for _ in 0..800 {
+            runtime.advance_test_ticks(1).unwrap();
+            for entry in runtime.core().projectiles().iter().flatten() {
+                if let Some(carrier) = entry.strike_carrier {
+                    assert_eq!(carrier.parent[4] as i32, expected_dir << 16);
+                    saw_carrier = true;
+                }
+                if entry.flame.is_some() {
+                    saw_flame = true;
+                }
+            }
+            if saw_carrier && saw_flame {
+                return;
+            }
+        }
+        panic!(
+            "Napalm Strike never completed (carrier={saw_carrier}, flame={saw_flame}): {}",
+            state(runtime)
+        );
+    };
+
+    // 1. Radio out: a single click launches left-to-right and bursts into fire.
+    let (mut runtime, target) = setup(true);
+    runtime.action_clicked_target(target).unwrap();
+    verify_strike(&mut runtime, 1);
+
+    // 2. Clicked before the radio is out: places target, then Fire launches.
+    let (mut runtime, target) = setup(false);
+    assert!(!runtime.clicked_target_fires());
+    runtime.action_clicked_target(target).unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    runtime.action(HotseatAction::BeginCharge).unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    runtime.action(HotseatAction::ReleaseFire).unwrap();
+    verify_strike(&mut runtime, 1);
+
+    // 3. Explicit Left direction before clicking launches right-to-left.
+    let (mut runtime, target) = setup(true);
+    runtime
+        .action(HotseatAction::SetStrikeDirection(-1))
+        .unwrap();
+    runtime.action_clicked_target(target).unwrap();
+    verify_strike(&mut runtime, -1);
+}

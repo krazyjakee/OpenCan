@@ -156,12 +156,15 @@ impl TargetUi {
                         }
                     });
                 }
-                if strike.is_some() {
-                    let value = core.controls.strike_direction[slot];
+                if strike.is_some_and(|strike| strike.carrier.horizontal_percent != 0) {
+                    let value = match core.controls.strike_direction[slot] {
+                        -1 => -1,
+                        _ => 1,
+                    };
                     if let Some(direction) =
                         crate::hotseat_match::engine::air_strikes::presentation::direction_controls(
                             ui,
-                            (value != 0).then_some(value),
+                            Some(value),
                             available,
                         )
                     {

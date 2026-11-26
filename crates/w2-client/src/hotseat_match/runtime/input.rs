@@ -288,17 +288,18 @@ impl NormalHotseatRuntime {
             {
                 return Err("This weapon has no ammunition for the active team.".to_owned());
             }
+            let pending_target = self.pending.iter().any(|command| {
+                matches!(command.action,
+                    AcceptedMatchAction::Hud(HotseatAction::SetTarget(request))
+                        if request.owner == [u32::from(active.0), u32::from(active.1)])
+            });
             if (matches!(
                 self.core.configuration.weapons[selected].id.value(),
                 2 | 4 | 8 | 27 | 32 | 48
             ) || self.core.configuration.weapons[selected].strike.is_some())
                 && !self.core.remote_fire_available(slot)
                 && self.core.controls.targets[slot].is_none()
-                && !self.pending.iter().any(|command| {
-                    matches!(command.action,
-                    AcceptedMatchAction::Hud(HotseatAction::SetTarget(request))
-                        if request.owner == [u32::from(active.0), u32::from(active.1)])
-                })
+                && !pending_target
             {
                 return Err("Choose a world target before firing this weapon.".to_owned());
             }
@@ -306,6 +307,7 @@ impl NormalHotseatRuntime {
                 .strike
                 .is_some_and(|strike| strike.carrier.horizontal_percent != 0)
                 && self.core.controls.strike_direction[slot] == 0
+                && !pending_target
                 && !self.pending.iter().any(|command| {
                     matches!(
                         command.action,

@@ -345,9 +345,8 @@ impl NormalHotseatRuntime {
                     .filter(|entry| entry.strike_payload)
                     .count();
                 let direction = match self.core.controls.strike_direction[slot] {
-                    1 => "from left",
                     -1 => "from right",
-                    _ => "choose direction",
+                    _ => "from left",
                 };
                 format!("Strike {direction} · {carriers} carriers · {payloads} payloads")
             } else {
