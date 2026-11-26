@@ -181,10 +181,13 @@ def _run(command, cwd, env, log):
 
 # The mingw linker stamps the COFF header time and keeps a symbol table naming
 # rustc's random temporary objects; both would differ between clean rebuilds.
+# On macOS, ThinLTO stages native rlibs (e.g. ring) under a random rustcXXXXXX
+# directory; passing -Wl,-S drops STABS debug-map (N_OSO) paths before ld64/lld
+# hashes the binary for LC_UUID, keeping a valid, deterministic LC_UUID.
 # Stripping symbols on Linux also trims release binary size.
 PLATFORM_RUSTFLAGS = {"linux": " -C strip=symbols",
                       "windows": " -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols",
-                      "macos": " -C link-arg=-Wl,-no_uuid -C strip=symbols"}
+                      "macos": " -C link-arg=-Wl,-S -C strip=symbols"}
 WINDRES = "x86_64-w64-mingw32-windres"
 
 
