@@ -52,6 +52,84 @@ impl super::MatchCore {
             },
         )
     }
+
+    /// 412d7a..412de7: clamp the Girder cursor with 412740 and test 4127f0
+    /// (terrain/worm/object overlap and girder-restrict distance) BEFORE
+    /// closing the cursor or sending 411. Invalid clicks return Ok(None) so
+    /// the UI keeps the Girder preview open and plays WarningBeep (0x54).
+    pub(in crate::hotseat_match) fn clicked_girder_target(
+        &self,
+        requested: GroundPosition,
+    ) -> Result<Option<GroundPosition>, String> {
+        use crate::StringErr;
+        use w2_sim::terrain_tools::{
+            GirderAdmissionWorld, GirderPlacement, GirderVariant, admit_girder, clamp_girder_cursor,
+        };
+        let slot = self
+            .turn
+            .active
+            .map(super::physical_slot)
+            .ok_or("There is no active Girder target owner.")?;
+        let variant = GirderVariant::checked(self.controls.girder_variant[slot], 18)
+            .ok_or("The selected Girder source image is unavailable.")?;
+        let size = self.resources.girder_image(variant)?.size();
+        let [x, y] = clamp_girder_cursor([requested.x, requested.y], size);
+        let clamped = GroundPosition::new(x, y);
+        let bounds = self.resources.terrain.mask().layout();
+        let Some(target) =
+            w2_sim::homing_weapons::WorldTarget::checked(clamped, bounds.width(), bounds.height())
+        else {
+            return Ok(None);
+        };
+        let point = target.point();
+        let placement = GirderPlacement::from_target(variant, [point.x, point.y], size)
+            .ok_or("The selected Girder source dimensions are invalid.")?;
+        struct ReadOnlyAdmission<'a> {
+            core: &'a super::MatchCore,
+            slot: usize,
+        }
+        impl GirderAdmissionWorld for ReadOnlyAdmission<'_> {
+            type Error = String;
+            fn actor_position(&mut self) -> Result<Option<[i32; 2]>, String> {
+                Ok(self
+                    .core
+                    .movement
+                    .actors()
+                    .get(self.slot)
+                    .and_then(Option::as_ref)
+                    .map(|actor| {
+                        let pos = actor.words().body.contact.landing.position;
+                        [pos.x, pos.y]
+                    }))
+            }
+            fn overlaps(&mut self, placement: GirderPlacement) -> Result<bool, String> {
+                let rows = super::terrain_tools::girder_scratch(
+                    self.core.resources.terrain.mask().rows(),
+                    self.core.movement.actors(),
+                    &self.core.projectiles,
+                    &self.core.deaths.graves,
+                    &self.core.resources,
+                    &self.core.configuration,
+                )?;
+                let scratch = w2_sim::terrain::MonoMask::new(
+                    self.core.resources.terrain.mask().layout(),
+                    &rows,
+                )
+                .string_err()?;
+                super::terrain_tools::girder_overlaps(
+                    self.core.resources.girder_image(placement.variant)?,
+                    scratch,
+                    placement.pixel,
+                )
+            }
+        }
+        let admitted = admit_girder(
+            &mut ReadOnlyAdmission { core: self, slot },
+            placement,
+            self.configuration.girder_restrict_word,
+        )?;
+        Ok(admitted.then_some(point))
+    }
 }
 
 ///Keep the existing image domain for numeric controls. Original clicked32

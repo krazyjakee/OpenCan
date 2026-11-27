@@ -307,14 +307,11 @@ impl MatchControls {
                     ));
                 }
                 self.targets[slot] = Some(target);
-                // 41b8a6 copies the target packet's nonzero2b8. MB Bomb and
-                // Donkey have no horizontal carrier and offer no direction
-                // control, yet their carrier only retires once moving: +1.
-                if configuration.weapons[*selected]
-                    .strike
-                    .is_some_and(|strike| strike.carrier.horizontal_percent == 0)
-                    && self.strike_direction[slot] == 0
-                {
+                // 4073d1 initializes TEAM+f0 to +1 and 412e08/41b8a6 copies
+                // that nonzero direction into actor+2b8 on every 411 target.
+                // Default an unset direction to +1 so strikes fire on click
+                // or Space without requiring a Left/Right press first.
+                if self.strike_direction[slot] == 0 {
                     self.strike_direction[slot] = 1;
                 }
             }

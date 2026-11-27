@@ -12,8 +12,9 @@ mod placement;
 mod profile;
 mod registry_raster;
 mod resources;
-pub(super) use girder_pixels::apply_plane as apply_girder_plane;
+pub(super) use girder_pixels::{apply_plane as apply_girder_plane, overlaps as girder_overlaps};
 pub(super) use mode_exit::{ExitRegistry, before_entry};
+pub(super) use registry_raster::scratch_from as girder_scratch;
 
 pub(super) use bindings::{GirderPlane, ToolRosterOperation};
 pub(super) use control::{aim_tool, begin_tool, normal_actor_control};

@@ -25,6 +25,59 @@ impl TargetUi {
     pub(super) fn arm_map(&mut self) {
         self.map_armed = true;
     }
+    /// True while the target cursor is open for `weapon` on the current active
+    /// worm (407c00/d8). A new turn owner or weapon selection opens the cursor
+    /// even before the next UI frame runs `controls()`.
+    pub(super) fn cursor_armed_for(
+        &self,
+        core: &MatchCore,
+        weapon: w2_formats::game_weapon_dispatch::GameWeaponId,
+    ) -> bool {
+        if self.owner != core.turn.active || self.weapon != Some(weapon) {
+            true
+        } else {
+            self.map_armed
+        }
+    }
+    fn admit_target_proposal(
+        &mut self,
+        core: &MatchCore,
+        position: GroundPosition,
+        teleport: bool,
+        girder: bool,
+    ) -> Option<GroundPosition> {
+        if teleport {
+            match core.clicked_teleport_target(position) {
+                Ok(Some(point)) => Some(point),
+                Ok(None) => {
+                    self.map_error = Some(
+                        "There is no free Teleport position within 31 pixels above or below this point."
+                            .into(),
+                    );
+                    None
+                }
+                Err(error) => {
+                    self.map_error = Some(error);
+                    None
+                }
+            }
+        } else if girder {
+            match core.clicked_girder_target(position) {
+                Ok(Some(point)) => Some(point),
+                Ok(None) => {
+                    self.map_error =
+                        Some("Girder cannot be placed here (blocked or out of range).".into());
+                    None
+                }
+                Err(error) => {
+                    self.map_error = Some(error);
+                    None
+                }
+            }
+        } else {
+            Some(position)
+        }
+    }
     pub(super) fn take_reselect(
         &mut self,
     ) -> Option<w2_formats::game_weapon_dispatch::GameWeaponId> {
@@ -156,12 +209,15 @@ impl TargetUi {
                         }
                     });
                 }
-                if strike.is_some() {
-                    let value = core.controls.strike_direction[slot];
+                if strike.is_some_and(|strike| strike.carrier.horizontal_percent != 0) {
+                    let value = match core.controls.strike_direction[slot] {
+                        -1 => -1,
+                        _ => 1,
+                    };
                     if let Some(direction) =
                         crate::hotseat_match::engine::air_strikes::presentation::direction_controls(
                             ui,
-                            (value != 0).then_some(value),
+                            Some(value),
                             available,
                         )
                     {
@@ -182,10 +238,18 @@ impl TargetUi {
                     let apply = ui.button("Use world target");
                     scroll(&apply);
                     if apply.clicked() && self.claim_event(ui.ctx()) {
-                        proposal = Some(GroundPosition::new(
-                            i32::from(self.x) << 16,
-                            i32::from(self.y) << 16,
-                        ));
+                        let teleport = physical.value() == 32;
+                        let raw =
+                            GroundPosition::new(i32::from(self.x) << 16, i32::from(self.y) << 16);
+                        if let Some(admitted) =
+                            self.admit_target_proposal(core, raw, teleport, girder)
+                        {
+                            self.x = (admitted.x >> 16) as u16;
+                            self.y = (admitted.y >> 16).max(0) as u16;
+                            self.choose_on_map = false;
+                            self.map_armed = false;
+                            proposal = Some(admitted);
+                        }
                     }
                     if self.classic {
                         ui.label("Click the landscape to choose a target. Space fires.");
@@ -406,13 +470,14 @@ impl TargetUi {
         let pointer = response.interact_pointer_pos()?;
         let image = core.resources.scene.terrain_image();
         let teleport = self.weapon.is_some_and(|weapon| weapon.value() == 32);
+        let girder = self.weapon.is_some_and(|weapon| weapon.value() == 27);
         let raw_position = if let Some(view) = view {
             if !response.rect.contains(pointer) {
                 return None;
             }
             let [x, y] = view.pointer(pointer)?;
             GroundPosition { x, y }
-        } else if teleport {
+        } else if teleport || girder {
             map_world_point(camera, response.rect, pointer)?
         } else {
             map_target(camera, response.rect, pointer, image.width, image.height)?
@@ -431,6 +496,9 @@ impl TargetUi {
                     .y
                     .clamp(top << 16, (i32::from(image.height) - 24) << 16),
             }
+        } else if girder {
+            // 412740 clamps inside clicked_girder_target before 4127f0 admission.
+            raw_position
         } else {
             w2_sim::homing_weapons::WorldTarget::checked(raw_position, image.width, image.height)?
                 .point()
@@ -438,21 +506,7 @@ impl TargetUi {
         if !self.claim_event(&response.ctx) {
             return None;
         }
-        let position = if teleport {
-            match core.clicked_teleport_target(position) {
-                Ok(Some(point)) => point,
-                Ok(None) => {
-                    self.map_error = Some("There is no free Teleport position within 31 pixels above or below this point.".into());
-                    return None;
-                }
-                Err(error) => {
-                    self.map_error = Some(error);
-                    return None;
-                }
-            }
-        } else {
-            position
-        };
+        let position = self.admit_target_proposal(core, position, teleport, girder)?;
         self.x = (position.x >> 16) as u16;
         self.y = (position.y >> 16).max(0) as u16;
         self.choose_on_map = false;
@@ -639,6 +693,28 @@ mod tests {
         assert!(!panel.cursor_open());
         panel.choose_on_map = true;
         assert!(panel.cursor_open());
+    }
+
+    #[test]
+    fn cursor_armed_for_tracks_click_close_rearm_and_weapon_change() {
+        let runtime = crate::hotseat_match::runtime::NormalHotseatRuntime::new(
+            crate::hotseat_match::tests::start(),
+        )
+        .unwrap();
+        let core = runtime.core();
+        let girder = w2_formats::game_weapon_dispatch::GameWeaponId::new(27).unwrap();
+        let napalm = w2_formats::game_weapon_dispatch::GameWeaponId::new(23).unwrap();
+        let mut ui = TargetUi::default();
+        // Before any frame draws, a newly active weapon starts armed.
+        assert!(ui.cursor_armed_for(core, girder));
+        ui.owner = core.turn.active;
+        ui.weapon = Some(girder);
+        ui.map_armed = false;
+        assert!(!ui.cursor_armed_for(core, girder));
+        // Switching weapons or explicitly re-arming opens it again.
+        assert!(ui.cursor_armed_for(core, napalm));
+        ui.arm_map();
+        assert!(ui.cursor_armed_for(core, girder));
     }
 
     #[test]

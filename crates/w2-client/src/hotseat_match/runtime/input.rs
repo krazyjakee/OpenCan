@@ -45,6 +45,15 @@ impl NormalHotseatRuntime {
             Some(command.ordinal),
         )?;
         self.input_ordinal = Some(command.ordinal);
+        if matches!(
+            command.input,
+            GameInput::Press(Control::PreviousWeapon | Control::NextWeapon)
+        ) || matches!(
+            command.input,
+            GameInput::Shortcut(shortcut) if shortcut.category().is_some()
+        ) {
+            self.presentation.arm_target_cursor();
+        }
         Ok(())
     }
 
@@ -207,6 +216,9 @@ impl NormalHotseatRuntime {
     }
 
     fn check_fire_target(&self) -> Result<(), String> {
+        if self.core.turn.phase != TurnPhase::Active {
+            return Ok(());
+        }
         if let Some(active) = self.core.turn.active {
             let slot = physical_slot(active);
             let mut selected = self.core.controls.selected_profile(slot);
@@ -278,27 +290,24 @@ impl NormalHotseatRuntime {
             {
                 return Err("This weapon has no ammunition for the active team.".to_owned());
             }
-            if (matches!(self.core.configuration.weapons[selected].id.value(), 2..=4 | 6..=16 | 19..=24 | 28 | 30..=33 | 35 | 38 | 41..=43 | 48)
-                || self.core.configuration.weapons[selected].strike.is_some()
-                || self.core.configuration.weapons[selected]
-                    .terrain_tool
-                    .is_some())
+            if self.core.configuration.weapons[selected].rope.is_none()
                 && self.core.controls.ammunition[selected][slot / 8] == 0
                 && !self.core.remote_fire_available(slot)
             {
                 return Err("This weapon has no ammunition for the active team.".to_owned());
             }
+            let pending_target = self.pending.iter().any(|command| {
+                matches!(command.action,
+                    AcceptedMatchAction::Hud(HotseatAction::SetTarget(request))
+                        if request.owner == [u32::from(active.0), u32::from(active.1)])
+            });
             if (matches!(
                 self.core.configuration.weapons[selected].id.value(),
                 2 | 4 | 8 | 27 | 32 | 48
             ) || self.core.configuration.weapons[selected].strike.is_some())
                 && !self.core.remote_fire_available(slot)
                 && self.core.controls.targets[slot].is_none()
-                && !self.pending.iter().any(|command| {
-                    matches!(command.action,
-                    AcceptedMatchAction::Hud(HotseatAction::SetTarget(request))
-                        if request.owner == [u32::from(active.0), u32::from(active.1)])
-                })
+                && !pending_target
             {
                 return Err("Choose a world target before firing this weapon.".to_owned());
             }
@@ -306,6 +315,7 @@ impl NormalHotseatRuntime {
                 .strike
                 .is_some_and(|strike| strike.carrier.horizontal_percent != 0)
                 && self.core.controls.strike_direction[slot] == 0
+                && !pending_target
                 && !self.pending.iter().any(|command| {
                     matches!(
                         command.action,
@@ -520,14 +530,17 @@ impl NormalHotseatRuntime {
                 .selected_profile(slot)
                 .ok_or("Select an available strike before choosing its direction.")?;
             if !matches!(direction, -1 | 1)
-                || self.core.configuration.weapons[weapon].strike.is_none()
+                || !self.core.configuration.weapons[weapon]
+                    .strike
+                    .is_some_and(|strike| strike.carrier.horizontal_percent != 0)
                 || self.core.controls.ammunition[weapon][slot / 8] == 0
                 || self.core.turn.phase != TurnPhase::Active
                 || self.core.controls.shooting[slot].phase
                     != w2_sim::hotseat_match::ShotPhase::Aiming
             {
                 return Err(
-                    "Choose left or right during an available strike's aiming phase.".into(),
+                    "Choose left or right during an available horizontal strike's aiming phase."
+                        .into(),
                 );
             }
         }
