@@ -3,6 +3,15 @@
 What changed in each OpenCan release, newest first. The game shows these
 notes under What's new on the Home screen.
 
+## 0.2.3 — 2026-11-27
+
+- Horizontal air strikes (Air Strike, Homing Strike, Napalm Strike, Mail Strike, Sheep Strike and Carpet Bomb) now default to flying from left to right and launch immediately on click or Fire without needing a Left/Right press first.
+- Clicking a blocked or out-of-range Girder spot now plays a warning beep and keeps the Girder preview open instead of silently closing the cursor, and the accessible target panel validates Teleport and Girder targets before firing.
+- Selecting a weapon from idle now pulls it out immediately (except Ninja Rope, Bungee and Parachute), as in the original, so clicking right after picking Teleport, Girder or a strike uses it on the first click.
+- Left and Right keys now walk the worm again during Retreat and whenever the target cursor is closed, instead of staying bound to strike direction or Girder rotation, and accidental Fire presses during Retreat no longer cancel movement controls.
+- Re-selecting a targeted weapon with F-keys or weapon-cycling keys now re-opens the target cursor, and vertical strikes (MB Bomb and Concrete Donkey) no longer show or accept horizontal strike direction.
+- Multiplayer sessions and shared replays from earlier versions are incompatible; all players need the same version.
+
 ## 0.2.2 — 2026-11-25
 
 - Action replays can now be saved from the replay bar (`replays/*.w2replay` in your settings folder) and loaded back in a matching session.
