@@ -205,21 +205,35 @@ impl TeamDraw {
         {
             return;
         }
-        // Teleport never sets the latch, but its chosen target still shows
-        // while the worm can act on it.
+        // Girder, Teleport and Concrete Donkey never set the TEAM120 latch,
+        // but if a target is placed while the worm is in idle (e.g. right
+        // after walking), show the retained target while the worm can act.
         if self.marker.shown_120[team].is_none()
-            && self.cursor_owner.is_some_and(|(_, _, weapon)| weapon == 32)
+            && let Some((_, _, weapon)) = self.cursor_owner
+            && matches!(weapon, 27 | 32 | 44)
             && let Some(position) = super::targeting::marker_point(core)
         {
-            packets.push(Submission {
-                order: 0x40001,
-                owner: None,
-                draw: Draw::Sprite {
-                    position,
-                    resource: 0x26d + raw_team,
-                    phase: self.marker_phase_12c[team],
-                },
-            });
+            if weapon == 27 {
+                let slot = crate::hotseat_match::controls::physical_slot(core.turn.active.unwrap());
+                packets.push(Submission {
+                    order: 0x40001,
+                    owner: None,
+                    draw: Draw::Girder {
+                        position,
+                        variant: core.controls.girder_variant[slot],
+                    },
+                });
+            } else {
+                packets.push(Submission {
+                    order: 0x40001,
+                    owner: None,
+                    draw: Draw::Sprite {
+                        position,
+                        resource: 0x26d + raw_team,
+                        phase: self.marker_phase_12c[team],
+                    },
+                });
+            }
         }
         let Some(position) = self
             .cursor

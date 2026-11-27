@@ -342,15 +342,34 @@ impl HotseatRuntime for NormalHotseatRuntime {
     }
 
     fn classic_direction_available(&self) -> bool {
+        // 412b17: Left/Right adjust strike direction or Girder rotation only
+        // while the target cursor (TEAM+d8) is open during an active aiming
+        // window with stock remaining. Otherwise Left/Right walk the worm
+        // (including during Retreat after firing a strike or Girder).
+        if self.paused() || self.core.turn.phase != TurnPhase::Active {
+            return false;
+        }
+        let Some(slot) = self.core.turn.active.map(physical_slot) else {
+            return false;
+        };
+        if self.core.controls.shooting[slot].phase != w2_sim::hotseat_match::ShotPhase::Aiming
+            || !self.core.controls.terrain_tools[slot].can_change_weapon()
+        {
+            return false;
+        }
         self.selection_before(None)
             .ok()
             .flatten()
             .is_some_and(|selected| {
                 let weapon = self.core.configuration.weapons[selected];
-                weapon.id.value() == 27
-                    || weapon
-                        .strike
-                        .is_some_and(|strike| strike.carrier.horizontal_percent != 0)
+                self.core.controls.ammunition[selected][slot / 8] != 0
+                    && (weapon.id.value() == 27
+                        || weapon
+                            .strike
+                            .is_some_and(|strike| strike.carrier.horizontal_percent != 0))
+                    && self
+                        .presentation
+                        .target_cursor_armed_for(&self.core, weapon.id)
             })
     }
     fn results_music_track(&self, _series_winner: Option<w2_app::TeamId>) -> Option<(u8, bool)> {

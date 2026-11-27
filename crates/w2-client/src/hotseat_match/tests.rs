@@ -905,10 +905,53 @@ fn napalm_strike_target_defaults_direction_and_launches() {
 
     let target = GroundPosition::new(860 << 16, 150 << 16);
 
-    // 1. Clicking while the worm is still in idle (0x65) places the target and
-    //    defaults direction to +1 so Fire launches without a direction press.
+    // 1. Selecting Napalm Strike from idle (0x65) immediately pulls out the
+    //    radio (0x67, matching worms2.exe 422c20), so a single map click
+    //    defaults direction to +1 and immediately starts the strike call.
     {
         let (mut runtime, slot) = build_runtime();
+        assert!(runtime.clicked_target_fires());
+        runtime.action_clicked_target(target).unwrap();
+        runtime.advance_test_ticks(1).unwrap();
+        assert_eq!(runtime.core().controls.strike_direction[slot], 1);
+        assert_eq!(
+            runtime.core().movement().actors()[slot]
+                .unwrap()
+                .words()
+                .body
+                .contact
+                .landing
+                .entry
+                .word_8c,
+            0x69
+        );
+    }
+
+    // 2. Walking returns the worm to idle (0x65); clicking there places the
+    //    target and defaults direction to +1 so Fire launches without a
+    //    direction press.
+    {
+        let (mut runtime, slot) = build_runtime();
+        let ctx = runtime.input_context();
+        runtime
+            .submit_input(crate::desktop::InputCommand {
+                tick: ctx.tick,
+                epoch: ctx.epoch,
+                ordinal: 1,
+                input: crate::desktop::GameInput::Press(crate::desktop::Control::WalkRight),
+            })
+            .unwrap();
+        runtime.advance_test_ticks(1).unwrap();
+        let ctx = runtime.input_context();
+        runtime
+            .submit_input(crate::desktop::InputCommand {
+                tick: ctx.tick,
+                epoch: ctx.epoch,
+                ordinal: 2,
+                input: crate::desktop::GameInput::Release(crate::desktop::Control::WalkRight),
+            })
+            .unwrap();
+        runtime.advance_test_ticks(1).unwrap();
         assert!(!runtime.clicked_target_fires());
         runtime.action_clicked_target(target).unwrap();
         runtime.advance_test_ticks(1).unwrap();
@@ -929,42 +972,10 @@ fn napalm_strike_target_defaults_direction_and_launches() {
         );
     }
 
-    // 2. Once the radio is out (0x67), a single map click places the target,
-    //    defaults direction to +1, and immediately starts the strike call.
-    {
-        let (mut runtime, slot) = build_runtime();
-        for _ in 0..40 {
-            if runtime.clicked_target_fires() {
-                break;
-            }
-            runtime.advance_test_ticks(1).unwrap();
-        }
-        assert!(runtime.clicked_target_fires());
-        runtime.action_clicked_target(target).unwrap();
-        runtime.advance_test_ticks(1).unwrap();
-        assert_eq!(runtime.core().controls.strike_direction[slot], 1);
-        assert_eq!(
-            runtime.core().movement().actors()[slot]
-                .unwrap()
-                .words()
-                .body
-                .contact
-                .landing
-                .entry
-                .word_8c,
-            0x69
-        );
-    }
-
     // 3. Flipping direction left before clicking keeps -1.
     {
         let (mut runtime, slot) = build_runtime();
-        for _ in 0..40 {
-            if runtime.clicked_target_fires() {
-                break;
-            }
-            runtime.advance_test_ticks(1).unwrap();
-        }
+        assert!(runtime.clicked_target_fires());
         runtime
             .action(HotseatAction::SetStrikeDirection(-1))
             .unwrap();
@@ -983,4 +994,167 @@ fn napalm_strike_target_defaults_direction_and_launches() {
             0x69
         );
     }
+}
+
+#[test]
+fn targeted_weapons_keep_retreat_controls_and_vertical_strike_guards() {
+    use crate::desktop::hotseat::{HotseatAction, HotseatRuntime};
+    use crate::desktop::{Control, GameInput, InputCommand, Shortcut};
+    use w2_formats::game_weapon_dispatch::GameWeaponId;
+    use w2_sim::ground_step::GroundPosition;
+
+    let mut start = start();
+    let base = start.resources.sprites[0].clone();
+    for resource in [300, 303, 478, 515, 629] {
+        let mut sprite = base.clone();
+        sprite.resource = resource;
+        start.resources.sprites.push(sprite);
+    }
+    let template = start.configuration.weapons[0];
+    let napalm_id = GameWeaponId::new(23).unwrap();
+    let donkey_id = GameWeaponId::new(44).unwrap();
+    let napalm_meta = napalm_id.metadata();
+    let donkey_meta = donkey_id.metadata();
+    start.configuration.weapon_discriminators[23] =
+        [napalm_meta.kind, napalm_meta.subkind, napalm_meta.mode];
+    start.configuration.weapon_discriminators[44] =
+        [donkey_meta.kind, donkey_meta.subkind, donkey_meta.mode];
+    start.configuration.weapon_selection_words[23] = 1;
+    start.configuration.weapon_selection_words[44] = 1;
+
+    let make_strike = |id, strike_id, horizontal_percent| super::MatchWeapon {
+        id,
+        ammo: [1, 1, 0, 0, 0, 0],
+        fire_retreat_ms: 3000,
+        strike: Some(super::engine::air_strikes::StrikeSettings {
+            id: strike_id,
+            descriptor_4c: 0,
+            selection_word: 1,
+            retreat_ms: 3000,
+            carrier: w2_sim::air_strikes::CarrierProfile {
+                sprite: 515,
+                count: 1,
+                spacing: 0,
+                horizontal_percent,
+                constructor_cue: 20,
+                fixed_radius: false,
+            },
+            payload: super::engine::air_strikes::StrikePayload::Ordinary(
+                super::engine::air_strikes::OrdinaryStrikePayload {
+                    footprint_selector: 3,
+                    projectile: super::engine::clusters::ClusterProjectileSettings {
+                        body_mode: 3,
+                        ballistic: template.ballistic,
+                        blast_power: 30,
+                        blast_variation_percent: 0,
+                        impulse_percent: 100,
+                        blast_y_offset_percent: 0,
+                        remote: w2_sim::cluster_weapons::RemoteSelector::None,
+                        homing: None,
+                    },
+                    contact: None,
+                    contact_power: 0,
+                    contact_variation: 0,
+                    contact_impulse: 0,
+                    contact_cue: 0,
+                    sprite: 478,
+                    sprite_kind: 2,
+                    extra_sprite: 629,
+                    trail_lifetime_percent: 100,
+                    trail: w2_sim::cluster_weapons::ClusterTrailProfile {
+                        dry_rate: 10,
+                        wet_rate: 50,
+                    },
+                    fire: None,
+                },
+            ),
+        }),
+        ..template
+    };
+
+    start.configuration.weapons.push(make_strike(
+        napalm_id,
+        w2_sim::air_strikes::StrikeId::Napalm,
+        100,
+    ));
+    start.configuration.weapons.push(make_strike(
+        donkey_id,
+        w2_sim::air_strikes::StrikeId::Donkey,
+        0,
+    ));
+    for team in 0..2 {
+        start.configuration.initial_inventories[team][23] = 1;
+        start.configuration.initial_inventories[team][44] = 1;
+    }
+
+    let mut runtime = NormalHotseatRuntime::new(start).unwrap();
+    for _ in 0..2000 {
+        runtime.advance_test_ticks(1).unwrap();
+        if runtime.core().turn.phase == w2_sim::hotseat_match::TurnPhase::Active {
+            break;
+        }
+    }
+
+    // Vertical strike (Concrete Donkey) rejects direction flips and omits
+    // horizontal direction from HUD charge text.
+    runtime
+        .action(HotseatAction::SelectWeapon(donkey_id))
+        .unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    assert!(!HotseatRuntime::classic_direction_available(&runtime));
+    assert!(
+        runtime
+            .action(HotseatAction::SetStrikeDirection(-1))
+            .is_err()
+    );
+    assert!(runtime.hud().charge.starts_with("Strike · "));
+
+    // Horizontal strike (Napalm) enables direction keys while active & armed,
+    // and F6 category selection re-arms the cursor.
+    let ctx = runtime.input_context();
+    runtime
+        .submit_input(InputCommand {
+            tick: ctx.tick,
+            epoch: ctx.epoch,
+            ordinal: 1,
+            input: GameInput::Shortcut(Shortcut::Category6),
+        })
+        .unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    assert!(HotseatRuntime::classic_direction_available(&runtime));
+
+    // Fire the sole Napalm Strike and advance into Retreat.
+    runtime
+        .action_clicked_target(GroundPosition::new(860 << 16, 150 << 16))
+        .unwrap();
+    for _ in 0..200 {
+        runtime.advance_test_ticks(1).unwrap();
+        if runtime.core().turn.phase == w2_sim::hotseat_match::TurnPhase::Retreat {
+            break;
+        }
+    }
+    assert_eq!(
+        runtime.core().turn.phase,
+        w2_sim::hotseat_match::TurnPhase::Retreat
+    );
+    // During Retreat, Left/Right must NOT be hijacked as strike direction and
+    // accidental Fire presses must NOT return Err and cancel controls.
+    assert!(!HotseatRuntime::classic_direction_available(&runtime));
+    let ctx = runtime.input_context();
+    runtime
+        .submit_input(InputCommand {
+            tick: ctx.tick,
+            epoch: ctx.epoch,
+            ordinal: 2,
+            input: GameInput::ClassicFire(true),
+        })
+        .unwrap();
+    runtime
+        .submit_input(InputCommand {
+            tick: ctx.tick,
+            epoch: ctx.epoch,
+            ordinal: 3,
+            input: GameInput::Press(Control::WalkLeft),
+        })
+        .unwrap();
 }

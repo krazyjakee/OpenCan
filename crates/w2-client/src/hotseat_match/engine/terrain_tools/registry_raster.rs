@@ -8,16 +8,34 @@ use w2_sim::terrain::MonoMaskMut;
 const GIRDER_CATEGORIES: u32 = 0xfffbffff;
 
 pub(super) fn scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, String> {
+    scratch_from(
+        &ctx.changes.collision(ctx.resources)?,
+        ctx.services.actors(),
+        ctx.projectiles,
+        ctx.graves,
+        ctx.resources,
+        ctx.configuration,
+    )
+}
+
+pub(in crate::hotseat_match::engine) fn scratch_from(
+    collision: &[u8],
+    actors: &[Option<w2_sim::worm_movement::PreparedControl>],
+    projectiles: &super::super::ProjectilePool,
+    graves: &[Option<w2_sim::hotseat_match::Grave>],
+    resources: &PreparedMatchResources,
+    configuration: &crate::hotseat_match::CheckedHotseatSetup,
+) -> Result<Vec<u8>, String> {
     //4127f0 first copies the whole 1920x696 collision plane into scratch
     //with43eef0 flags0: dispatcher43ef30 mode0, opaque row copy4018c2. The
     //full-size same-layout copy needs no clipping, so it is this clone.
-    let mut rows = ctx.changes.collision(ctx.resources)?.to_vec();
+    let mut rows = collision.to_vec();
     let mut destination =
-        MonoMaskMut::new(ctx.resources.terrain.mask().layout(), &mut rows).string_err()?;
+        MonoMaskMut::new(resources.terrain.mask().layout(), &mut rows).string_err()?;
     //The supplied exclusion POINTER is null, not physical slot0. Every
     //allocated worm participates when its actual84 enable word is nonzero;
     //health, motion, virtualF0 and the querying actor's identity do not filter.
-    for actor in ctx.services.actors().iter().flatten() {
+    for actor in actors.iter().flatten() {
         let body = actor.words().body;
         raster(
             &mut destination,
@@ -27,10 +45,10 @@ pub(super) fn scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, Strin
                 body.contact.landing.position.x,
                 body.contact.landing.position.y,
             ],
-            &ctx.resources.worm,
+            &resources.worm,
         );
     }
-    for entry in ctx.projectiles.iter().flatten() {
+    for entry in projectiles.iter().flatten() {
         //These45bc00 children never run4138d0/413c40 physical insertion.
         //Their compatibility BallisticBody is not an original registry body.
         if entry.dragon_ball.is_some()
@@ -42,7 +60,7 @@ pub(super) fn scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, Strin
         {
             continue;
         }
-        let footprint = projectile_holder(ctx.resources, ctx.configuration, entry)?;
+        let footprint = projectile_holder(resources, configuration, entry)?;
         raster(
             &mut destination,
             entry
@@ -54,7 +72,7 @@ pub(super) fn scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, Strin
             footprint,
         );
     }
-    for grave in ctx.graves.iter().flatten() {
+    for grave in graves.iter().flatten() {
         if grave.body.removed {
             continue;
         }
@@ -65,7 +83,7 @@ pub(super) fn scratch(ctx: &NormalMeleeContext<'_, '_>) -> Result<Vec<u8>, Strin
             15,
             grave.body.enabled,
             [grave.body.position.x, grave.body.position.y],
-            &ctx.resources.projectile,
+            &resources.projectile,
         );
     }
     Ok(rows)

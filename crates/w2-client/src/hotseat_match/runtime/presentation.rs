@@ -367,6 +367,13 @@ impl MatchPresentation {
     pub(super) fn arm_target_cursor(&mut self) {
         self.targeting.arm_map();
     }
+    pub(super) fn target_cursor_armed_for(
+        &self,
+        core: &MatchCore,
+        weapon: w2_formats::game_weapon_dispatch::GameWeaponId,
+    ) -> bool {
+        self.targeting.cursor_armed_for(core, weapon)
+    }
     pub(super) fn take_target_reselect(
         &mut self,
     ) -> Option<w2_formats::game_weapon_dispatch::GameWeaponId> {

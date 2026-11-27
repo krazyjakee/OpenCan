@@ -263,7 +263,17 @@ impl MatchControls {
             if let Some(tool) = configuration.weapons[weapon].terrain_tool {
                 self.animal_actor[slot].selected_168 = tool.behavior.id().raw();
             }
-            if mode == 0x67
+            //0x422c04's refresh arm needs descriptor64, controlled13c,
+            //input260 and mode65/67: it enters67 immediately for every weapon
+            //except Rope, Bungee and Parachute (422c20..422c7c), then419470
+            //clears the cursor target300.
+            let status_requested = configuration.weapon_discriminators
+                [configuration.weapons[weapon].id.index()][0]
+                != 0
+                && actor.words().control.word_13c != 0
+                && self.animal_actor[slot].input_260 != 0;
+            if matches!(mode, 0x65 | 0x67)
+                && status_requested
                 && configuration.weapons[weapon].rope.is_none()
                 && !matches!(configuration.weapons[weapon].id.value(), 30 | 31)
             {
@@ -277,18 +287,9 @@ impl MatchControls {
                     slot,
                     resources,
                     configuration.weapons[weapon].id.value(),
-                    false,
+                    mode == 0x65,
                 )?;
             }
-            //0x422c04's refresh arm ends with 0x419470 clearing the
-            //cursor target300. It needs descriptor64, controlled13c,
-            //input260 and mode65/67; the admitted input prefix normally
-            //cleared300 earlier in this same accepted command.
-            let status_requested = configuration.weapon_discriminators
-                [configuration.weapons[weapon].id.index()][0]
-                != 0
-                && actor.words().control.word_13c != 0
-                && self.animal_actor[slot].input_260 != 0;
             if matches!(mode, 0x65 | 0x67) && status_requested {
                 self.actor_draw[slot].target_cursor_300 = 0;
             }

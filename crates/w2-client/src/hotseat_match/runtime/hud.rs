@@ -327,9 +327,9 @@ impl NormalHotseatRuntime {
                 } else {
                     format!("{} animals active", live.len())
                 }
-            } else if let Some((slot, _)) = slot.zip(
-                selected.filter(|index| self.core.configuration.weapons[*index].strike.is_some()),
-            ) {
+            } else if let Some((slot, strike)) =
+                slot.zip(selected.and_then(|index| self.core.configuration.weapons[index].strike))
+            {
                 let carriers = self
                     .core
                     .projectiles()
@@ -344,11 +344,15 @@ impl NormalHotseatRuntime {
                     .flatten()
                     .filter(|entry| entry.strike_payload)
                     .count();
-                let direction = match self.core.controls.strike_direction[slot] {
-                    -1 => "from right",
-                    _ => "from left",
-                };
-                format!("Strike {direction} · {carriers} carriers · {payloads} payloads")
+                if strike.carrier.horizontal_percent != 0 {
+                    let direction = match self.core.controls.strike_direction[slot] {
+                        -1 => "from right",
+                        _ => "from left",
+                    };
+                    format!("Strike {direction} · {carriers} carriers · {payloads} payloads")
+                } else {
+                    format!("Strike · {carriers} carriers · {payloads} payloads")
+                }
             } else {
                 shooting.map_or_else(
                     || "—".to_owned(),

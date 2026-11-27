@@ -746,10 +746,34 @@ fn a_map_click_teleports_once_the_teleport_is_out() {
         .action(HotseatAction::SelectWeapon(GameWeaponId::new(32).unwrap()))
         .unwrap();
     runtime.advance_test_ticks(1).unwrap();
+    // 422c20 pulls Teleport out immediately on human weapon selection.
+    assert_eq!(words(&runtime).entry.word_8c, 0x67, "{}", state(&runtime));
+    assert!(runtime.clicked_target_fires());
+    // Walking returns the worm to idle (0x65), where clicks wait for 0x67 again.
+    let ctx = runtime.input_context();
+    runtime
+        .submit_input(crate::desktop::InputCommand {
+            tick: ctx.tick,
+            epoch: ctx.epoch,
+            ordinal: 1,
+            input: crate::desktop::GameInput::Press(crate::desktop::Control::WalkRight),
+        })
+        .unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    let ctx = runtime.input_context();
+    runtime
+        .submit_input(crate::desktop::InputCommand {
+            tick: ctx.tick,
+            epoch: ctx.epoch,
+            ordinal: 2,
+            input: crate::desktop::GameInput::Release(crate::desktop::Control::WalkRight),
+        })
+        .unwrap();
+    runtime.advance_test_ticks(1).unwrap();
     assert_eq!(words(&runtime).entry.word_8c, 0x65);
     assert!(
         !runtime.clicked_target_fires(),
-        "the Teleport is not out yet"
+        "the Teleport is not out yet after walking"
     );
     for _ in 0..200 {
         if words(&runtime).entry.word_8c == 0x67 {
@@ -1410,7 +1434,7 @@ fn napalm_strike_launches_without_requiring_a_direction_press() {
         scheme.set_word(row, word, value);
     }
 
-    let setup = |wait_for_radio: bool| {
+    let setup = |walk_to_idle: bool| {
         let mut runtime = runtime_with_weapons(
             &source,
             SupportedMatchOptions::preview_rules(100).unwrap(),
@@ -1420,14 +1444,28 @@ fn napalm_strike_launches_without_requiring_a_direction_press() {
         let slot = crate::hotseat_match::controls::physical_slot(owner);
         runtime.action(HotseatAction::SelectWeapon(napalm)).unwrap();
         runtime.advance_test_ticks(1).unwrap();
-        if wait_for_radio {
-            for _ in 0..60 {
-                if runtime.clicked_target_fires() {
-                    break;
-                }
-                runtime.advance_test_ticks(1).unwrap();
-            }
-            assert!(runtime.clicked_target_fires(), "{}", state(&runtime));
+        assert!(runtime.clicked_target_fires(), "{}", state(&runtime));
+        if walk_to_idle {
+            let ctx = runtime.input_context();
+            runtime
+                .submit_input(crate::desktop::InputCommand {
+                    tick: ctx.tick,
+                    epoch: ctx.epoch,
+                    ordinal: 1,
+                    input: crate::desktop::GameInput::Press(crate::desktop::Control::WalkRight),
+                })
+                .unwrap();
+            runtime.advance_test_ticks(1).unwrap();
+            let ctx = runtime.input_context();
+            runtime
+                .submit_input(crate::desktop::InputCommand {
+                    tick: ctx.tick,
+                    epoch: ctx.epoch,
+                    ordinal: 2,
+                    input: crate::desktop::GameInput::Release(crate::desktop::Control::WalkRight),
+                })
+                .unwrap();
+            runtime.advance_test_ticks(1).unwrap();
         }
         let target = (0..runtime.core().movement().actors().len())
             .filter(|&other| other != slot)
@@ -1465,13 +1503,13 @@ fn napalm_strike_launches_without_requiring_a_direction_press() {
         );
     };
 
-    // 1. Radio out: a single click launches left-to-right and bursts into fire.
-    let (mut runtime, target) = setup(true);
+    // 1. Immediately after selecting: a single click launches left-to-right and bursts into fire.
+    let (mut runtime, target) = setup(false);
     runtime.action_clicked_target(target).unwrap();
     verify_strike(&mut runtime, 1);
 
-    // 2. Clicked before the radio is out: places target, then Fire launches.
-    let (mut runtime, target) = setup(false);
+    // 2. Clicked while in idle (0x65) after walking: places target, then Fire launches.
+    let (mut runtime, target) = setup(true);
     assert!(!runtime.clicked_target_fires());
     runtime.action_clicked_target(target).unwrap();
     runtime.advance_test_ticks(1).unwrap();
@@ -1481,10 +1519,96 @@ fn napalm_strike_launches_without_requiring_a_direction_press() {
     verify_strike(&mut runtime, 1);
 
     // 3. Explicit Left direction before clicking launches right-to-left.
-    let (mut runtime, target) = setup(true);
+    let (mut runtime, target) = setup(false);
     runtime
         .action(HotseatAction::SetStrikeDirection(-1))
         .unwrap();
     runtime.action_clicked_target(target).unwrap();
     verify_strike(&mut runtime, -1);
+}
+
+/// Girder validates blocked/out-of-range clicks before closing the cursor,
+/// places on valid free points immediately upon selection, and releases
+/// Left/Right walk controls once the turn enters Retreat.
+#[test]
+#[ignore = "needs an original install in W2_MENU_ART_ROOT"]
+fn girder_validates_clicks_and_releases_direction_keys_in_retreat() {
+    use crate::desktop::hotseat::HotseatRuntime;
+    use w2_formats::weapon_scheme::{OwnedWeaponScheme, WeaponControlField, weapon_controls};
+
+    let root = std::env::var("W2_MENU_ART_ROOT").expect("W2_MENU_ART_ROOT");
+    let source = OpenLandscape(NativeDirectory::open(&root).unwrap());
+    let mut scheme = OwnedWeaponScheme::parse(
+        &w2_assets::AssetSource::read(&source, "Weapons/Worms.wep")
+            .unwrap()
+            .bytes,
+    )
+    .unwrap();
+    let girder = GameWeaponId::new(27).unwrap();
+    let row = girder.metadata().wep_row().unwrap();
+    for (field, value) in [
+        (WeaponControlField::InitialStock, 1),
+        (WeaponControlField::WeaponDelay, 0),
+    ] {
+        let word = weapon_controls().find(|c| c.field == field).unwrap().word;
+        scheme.set_word(row, word, value);
+    }
+
+    let mut runtime = runtime_with_weapons(
+        &source,
+        SupportedMatchOptions::preview_rules(100).unwrap(),
+        scheme.raw_bytes(),
+    );
+    let owner = settle_turn(&mut runtime);
+    let slot = crate::hotseat_match::controls::physical_slot(owner);
+    let worm_pos = runtime.core().movement().actors()[slot]
+        .unwrap()
+        .words()
+        .body
+        .contact
+        .landing
+        .position;
+
+    runtime.action(HotseatAction::SelectWeapon(girder)).unwrap();
+    runtime.advance_test_ticks(1).unwrap();
+    assert!(runtime.clicked_target_fires());
+    assert!(HotseatRuntime::classic_direction_available(&runtime));
+
+    // Clicking directly on top of the active worm must be rejected as blocked.
+    assert_eq!(
+        runtime.core().clicked_girder_target(worm_pos).unwrap(),
+        None
+    );
+
+    // Find a valid nearby free spot and place the Girder on a single click.
+    let valid = (1..30)
+        .flat_map(|step| [-1, 1].map(|side| (step, side)))
+        .find_map(|(step, side)| {
+            let candidate = w2_sim::ground_step::GroundPosition::new(
+                worm_pos.x.wrapping_add(side * step * (24 << 16)),
+                worm_pos.y.wrapping_sub(64 << 16),
+            );
+            runtime
+                .core()
+                .clicked_girder_target(candidate)
+                .ok()
+                .flatten()
+        })
+        .expect("a valid nearby Girder placement");
+
+    runtime.action_clicked_target(valid).unwrap();
+    for _ in 0..200 {
+        runtime.advance_test_ticks(1).unwrap();
+        if runtime.core().turn.phase == w2_sim::hotseat_match::TurnPhase::Retreat {
+            break;
+        }
+    }
+    assert_eq!(
+        runtime.core().turn.phase,
+        w2_sim::hotseat_match::TurnPhase::Retreat,
+        "{}",
+        state(&runtime)
+    );
+    // Retreat must not hijack Left/Right for Girder rotation.
+    assert!(!HotseatRuntime::classic_direction_available(&runtime));
 }

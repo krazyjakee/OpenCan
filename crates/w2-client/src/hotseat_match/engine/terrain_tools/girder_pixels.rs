@@ -12,7 +12,7 @@ use w2_sim::{
 ///4127f0's final mode5 query reads nonzero source pixels against the scratch
 ///collision image. Transparent holes do not occupy their bounding rectangle.
 ///The caller supplies the scratch AFTER the exact registry raster stage.
-pub(super) fn overlaps(
+pub(in crate::hotseat_match::engine) fn overlaps(
     image: &super::PreparedGirderImage,
     scratch: MonoMask<'_>,
     pixel: [i32; 2],
