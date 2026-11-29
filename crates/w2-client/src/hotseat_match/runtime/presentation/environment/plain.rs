@@ -226,6 +226,7 @@ impl ScenePlain {
         frame: Frame,
         index: usize,
         copies: &[BitmapCopy],
+        subpixel_x: i32,
     ) {
         let Some(sprite) = self.frames.get_mut(index) else {
             return;
@@ -243,14 +244,15 @@ impl ScenePlain {
             )
         });
         let [width, height] = sprite.size.map(f32::from);
+        let origin = frame.origin + ui::vec2(subpixel_x as f32 / 65536.0, 0.0) * frame.scale;
         for copy in copies {
             let [left, top, right, bottom] = copy.destination.0;
             let [sx, sy, sr, sb] = copy.source.0;
             painter.image(
                 texture.id(),
                 Rect::from_min_max(
-                    frame.origin + ui::vec2(left as f32, top as f32) * frame.scale,
-                    frame.origin + ui::vec2(right as f32, bottom as f32) * frame.scale,
+                    origin + ui::vec2(left as f32, top as f32) * frame.scale,
+                    origin + ui::vec2(right as f32, bottom as f32) * frame.scale,
                 ),
                 Rect::from_min_max(
                     ui::pos2(sx as f32 / width, sy as f32 / height),

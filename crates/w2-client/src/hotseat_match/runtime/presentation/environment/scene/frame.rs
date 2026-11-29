@@ -22,7 +22,10 @@ impl EnvironmentScene {
         viewport: Rect,
         source_center: [f64; 2],
         scale: f32,
+        smooth_fraction: Option<f64>,
     ) -> Result<bool, String> {
+        let smooth_motion = smooth_fraction.is_some();
+        let motion_fraction = smooth_fraction.unwrap_or(1.0);
         let Some(detail) = self.detail else {
             self.frame = None;
             self.commands.clear();
@@ -37,10 +40,21 @@ impl EnvironmentScene {
         if !scale.is_finite() || scale <= 0.0 {
             return Err("Invalid scene scale.".to_owned());
         }
-        let size = [viewport.width(), viewport.height()].map(|side| (side / scale).ceil() as i32);
-        if size.iter().any(|side| !(1..=MAX_SCENE_SIDE).contains(side)) {
+        let base_size =
+            [viewport.width(), viewport.height()].map(|side| (side / scale).ceil() as i32);
+        if base_size
+            .iter()
+            .any(|side| !(1..=MAX_SCENE_SIDE).contains(side))
+        {
             return Err("The logical scene viewport exceeds its bounded pixel extent.".to_owned());
         }
+        // Pad logical clip margins slightly when sub-pixel camera and parallax
+        // offsets are active so tiled fills/water never expose a 1 px edge seam.
+        let size = if smooth_motion {
+            base_size.map(|side| side.saturating_add(4).min(MAX_SCENE_SIDE))
+        } else {
+            base_size
+        };
         let records = core
             .resources
             .environment_scene_art
@@ -49,6 +63,17 @@ impl EnvironmentScene {
             .map_err(Clone::clone)?;
         let bounds = core.environment_controller;
         let gradient_ids: Vec<_> = (0..records.colors.gradient.len() as u32).collect();
+        let fraction = if smooth_motion && motion_fraction.is_finite() {
+            motion_fraction.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let surface_phase = if smooth_motion && motion.base_visits != 0 {
+            let back = ((1.0 - fraction) * f64::from(0x7ae_u32)).round() as u32;
+            motion.surface_phase.wrapping_sub(back) & 0xffff
+        } else {
+            motion.surface_phase
+        };
         let calls = compose(
             SceneDrawInputs {
                 detail,
@@ -59,13 +84,25 @@ impl EnvironmentScene {
                 ],
                 waterline: core.movement().environment().waterline,
                 scene_position: [0, 0],
-                surface_phase: motion.surface_phase,
+                surface_phase,
             },
             &gradient_ids,
         )?;
         let mut view = SceneView::default();
         let position = source_center.map(|value| (value * 65536.0) as i32);
         view.set_position([position[0], position[1], 0]);
+        let snapped_center = [
+            f64::from(position[0].wrapping_add(0x8000) & !0xffff) / 65536.0,
+            f64::from(position[1].wrapping_add(0x8000) & !0xffff) / 65536.0,
+        ];
+        let camera_subpixel = if smooth_motion {
+            [
+                source_center[0] - snapped_center[0],
+                source_center[1] - snapped_center[1],
+            ]
+        } else {
+            [0.0, 0.0]
+        };
         //ViewerCamera already clamps this center against the same world
         //bounds and owns the complete host zoom/DPI transform. Original
         //packet recipients project bitmap origins but keep source extents.
@@ -121,9 +158,21 @@ impl EnvironmentScene {
             let before = commands.len();
             if let Some([y, _]) = view.gradient(packet).string_err()? {
                 self.gradient.as_ref().map_err(Clone::clone)?;
+                let subpixel_y = if smooth_motion {
+                    let frac = view
+                        .point(0, packet[2] as i32, packet[3] as i32)
+                        .string_err()?
+                        .map_or(0, |pt| pt[1] & 0xffff);
+                    let denom = 256.0 + f64::from(packet[3] as i32 >> 16);
+                    let factor = if denom > 0.0 { 256.0 / denom } else { 1.0 };
+                    frac.wrapping_add(((1.0 - factor) * camera_subpixel[1] * 65536.0).round() as i32)
+                } else {
+                    0
+                };
                 commands.push(Command::Gradient {
                     order: packet[1],
                     y: (y as i32).wrapping_add(offset[1]),
+                    subpixel_y,
                 });
             }
             Some(SceneAdmission {
@@ -156,11 +205,43 @@ impl EnvironmentScene {
                 ];
                 let before = commands.len();
                 if let Some([x, y, _, phase]) = view.layer(packet).string_err()? {
+                    let subpixel = if smooth_motion {
+                        let curr = [instance.words[0], instance.words[1]];
+                        let prev = self
+                            .previous_instances
+                            .get(ordinal)
+                            .copied()
+                            .unwrap_or(curr);
+                        let dx = i64::from(curr[0]) - i64::from(prev[0]);
+                        let dy = i64::from(curr[1]) - i64::from(prev[1]);
+                        // Cut on map-edge or waterline wrap rather than sliding across the level.
+                        const WRAP_LIMIT: i64 = 128 << 16;
+                        let interp_x = if dx.abs() > WRAP_LIMIT {
+                            curr[0]
+                        } else {
+                            prev[0].wrapping_add((dx as f64 * fraction).round() as i32)
+                        };
+                        let interp_y = if dy.abs() > WRAP_LIMIT {
+                            curr[1]
+                        } else {
+                            prev[1].wrapping_add((dy as f64 * fraction).round() as i32)
+                        };
+                        [
+                            interp_x.wrapping_sub(curr[0] & !0xffff),
+                            interp_y.wrapping_sub(curr[1] & !0xffff),
+                        ]
+                    } else {
+                        [0, 0]
+                    };
                     commands.push(Command::Debris {
                         order: packet[1],
                         position: [
-                            (x as i32).wrapping_add(offset[0].wrapping_shl(16)),
-                            (y as i32).wrapping_add(offset[1].wrapping_shl(16)),
+                            (x as i32)
+                                .wrapping_add(offset[0].wrapping_shl(16))
+                                .wrapping_add(subpixel[0]),
+                            (y as i32)
+                                .wrapping_add(offset[1].wrapping_shl(16))
+                                .wrapping_add(subpixel[1]),
                         ],
                         phase,
                     });
@@ -177,7 +258,12 @@ impl EnvironmentScene {
         }
         let mut cloud_admissions = Vec::new();
         if detail == 5 {
-            for packet in self.clouds.as_ref().map_err(Clone::clone)?.packets() {
+            for (packet, subpixel_x) in self
+                .clouds
+                .as_ref()
+                .map_err(Clone::clone)?
+                .packets(smooth_motion, fraction)
+            {
                 let before = commands.len();
                 if let Some([x, y, resource, phase]) = view.layer(packet).string_err()? {
                     commands.push(Command::Emission {
@@ -186,6 +272,7 @@ impl EnvironmentScene {
                             (x as i32).wrapping_add(offset[0].wrapping_shl(16)),
                             (y as i32).wrapping_add(offset[1].wrapping_shl(16)),
                         ],
+                        subpixel: [subpixel_x, 0],
                         resource,
                         phase,
                     });
@@ -219,12 +306,39 @@ impl EnvironmentScene {
             let before = commands.len();
             let packet = child.draw_packet();
             if let Some([x, y, resource, phase]) = view.layer(packet).string_err()? {
+                let subpixel = if smooth_motion {
+                    let curr = [child.words[0], child.words[1]];
+                    let prev = self
+                        .previous_scene_tasks
+                        .iter()
+                        .find(|(s, o, _)| *s == slot && *o == child.order)
+                        .map_or(curr, |(_, _, p)| *p);
+                    let dx = i64::from(curr[0]) - i64::from(prev[0]);
+                    let dy = i64::from(curr[1]) - i64::from(prev[1]);
+                    let interp_x = if dx.abs() > i64::from(i32::MAX) {
+                        curr[0]
+                    } else {
+                        prev[0].wrapping_add((dx as f64 * fraction).round() as i32)
+                    };
+                    let interp_y = if dy.abs() > i64::from(i32::MAX) {
+                        curr[1]
+                    } else {
+                        prev[1].wrapping_add((dy as f64 * fraction).round() as i32)
+                    };
+                    [
+                        interp_x.wrapping_sub(curr[0] & !0xffff),
+                        interp_y.wrapping_sub(curr[1] & !0xffff),
+                    ]
+                } else {
+                    [0, 0]
+                };
                 commands.push(Command::Emission {
                     order: packet[1],
                     position: [
                         (x as i32).wrapping_add(offset[0].wrapping_shl(16)),
                         (y as i32).wrapping_add(offset[1].wrapping_shl(16)),
                     ],
+                    subpixel,
                     resource,
                     phase,
                 });
@@ -268,11 +382,25 @@ impl EnvironmentScene {
                     resource,
                     clip,
                 )?;
+                let subpixel_x = if smooth_motion {
+                    let x_depth = if packet[2] & 1 != 0 {
+                        packet[6] as i32
+                    } else {
+                        packet[5] as i32
+                    };
+                    let denom = 256.0 + f64::from(x_depth >> 16);
+                    let factor = if denom > 0.0 { 256.0 / denom } else { 1.0 };
+                    ((x as i32) & 0xffff)
+                        .wrapping_add(((1.0 - factor) * camera_subpixel[0] * 65536.0).round() as i32)
+                } else {
+                    0
+                };
                 commands.push(Command::Plain {
                     order: packet[1],
                     background,
                     index,
                     copies,
+                    subpixel_x,
                 });
                 pending_layers.push((packet, projected));
             }
@@ -320,7 +448,11 @@ impl EnvironmentScene {
         self.terrain = terrain;
         let frame = Frame {
             size,
-            origin: viewport.center() - ui::vec2(offset[0] as f32, offset[1] as f32) * scale,
+            origin: viewport.center()
+                - ui::vec2(
+                    offset[0] as f32 + camera_subpixel[0] as f32,
+                    offset[1] as f32 + camera_subpixel[1] as f32,
+                ) * scale,
             scale,
         };
         self.frame = Some(frame);

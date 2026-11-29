@@ -49,6 +49,7 @@ enum Command {
     Gradient {
         order: u32,
         y: i32,
+        subpixel_y: i32,
     },
     Debris {
         order: u32,
@@ -60,10 +61,12 @@ enum Command {
         background: bool,
         index: usize,
         copies: Vec<BitmapCopy>,
+        subpixel_x: i32,
     },
     Emission {
         order: u32,
         position: [i32; 2],
+        subpixel: [i32; 2],
         resource: u32,
         phase: u32,
     },
@@ -119,6 +122,8 @@ pub(in crate::hotseat_match) struct EnvironmentScene {
     layer: Result<super::plain::ScenePlain, String>,
     random: SceneRandom,
     instances: Vec<DetailInstance>,
+    previous_instances: Vec<[i32; 2]>,
+    previous_scene_tasks: Vec<(usize, u64, [i32; 2])>,
     last_emission: Option<detail::SceneEmission>,
     clouds: Result<super::clouds::Clouds, String>,
     commands: Vec<Command>,
@@ -229,7 +234,46 @@ impl EnvironmentScene {
     ) {
         self.random = checkpoint.random;
         self.instances = checkpoint.instances;
+        self.previous_instances = self
+            .instances
+            .iter()
+            .map(|instance| [instance.words[0], instance.words[1]])
+            .collect();
+        self.previous_scene_tasks.clear();
         self.last_emission = checkpoint.last_emission;
+    }
+
+    pub(in crate::hotseat_match) fn snap_motion(&mut self) {
+        if let Ok(clouds) = &mut self.clouds {
+            clouds.snap();
+        }
+        self.previous_instances = self
+            .instances
+            .iter()
+            .map(|instance| [instance.words[0], instance.words[1]])
+            .collect();
+        self.previous_scene_tasks.clear();
+    }
+
+    pub(in crate::hotseat_match) fn scene_task_motion(
+        &self,
+        slot: usize,
+        order: u64,
+        current: w2_sim::ground_step::GroundPosition,
+        fraction: f64,
+    ) -> Option<(
+        w2_sim::ground_step::GroundPosition,
+        crate::interpolation::WorldPosition,
+    )> {
+        let (_, _, prev) = self
+            .previous_scene_tasks
+            .iter()
+            .find(|(s, o, _)| *s == slot && *o == order)?;
+        let mut history = crate::interpolation::PositionHistory::new(
+            w2_sim::ground_step::GroundPosition::new(prev[0], prev[1]),
+        );
+        history.commit(current, false);
+        Some((current, history.sample(fraction)))
     }
     pub(in crate::hotseat_match) fn new(core: &MatchCore) -> Self {
         let gradient = core
@@ -286,6 +330,10 @@ impl EnvironmentScene {
             Ok(instances) => (instances, None),
             Err(error) => (Vec::new(), Some(error)),
         };
+        let previous_instances = instances
+            .iter()
+            .map(|instance| [instance.words[0], instance.words[1]])
+            .collect();
         Self {
             detail: core.configuration.scene_detail.map(i32::from),
             palette: super::palette_transform::PaletteTransform::identity(),
@@ -295,6 +343,8 @@ impl EnvironmentScene {
             layer,
             random,
             instances,
+            previous_instances,
+            previous_scene_tasks: Vec::new(),
             last_emission: None,
             clouds: super::clouds::Clouds::new(
                 core.configuration.force_borders,
@@ -531,14 +581,29 @@ impl EnvironmentScene {
         //This preserves30c8 even if playback chooses different visual detail.
         //Optional45b050 always reads the supplied original byte above, never
         //the current draw override. No new private seed/clock is introduced.
+        let previous_tasks: Vec<_> = core
+            .environment_scene_tasks
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, child)| {
+                child.map(|child| (slot, child.order, [child.words[0], child.words[1]]))
+            })
+            .collect();
         let removal = core.environment_controller.removal_y.wrapping_shl(16);
         let receipt = core.environment_base_event(
             recorded_emission.map(|[x, kind]| [x, removal, 0, 0, kind]),
             outer_9dd8,
         )?;
+        self.previous_scene_tasks = previous_tasks;
         self.last_emission = emission;
         self.random = random;
         if let Some(instances) = instances {
+            self.previous_instances = self
+                .instances
+                .iter()
+                .map(|instance| [instance.words[0], instance.words[1]])
+                .collect();
             self.instances = instances;
         }
         Ok(receipt)
@@ -569,5 +634,80 @@ impl EnvironmentScene {
 
     pub(in crate::hotseat_match) fn world_view(&self) -> Option<SceneWorldView> {
         self.world_view
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use w2_sim::ground_step::GroundPosition;
+    use w2_ui::{Rect, pos2, vec2};
+
+    #[test]
+    fn subpixel_camera_origin_and_pointer_round_trip_exactly() {
+        let viewport = Rect::from_min_size(pos2(10.0, 20.0), vec2(640.0, 480.0));
+        let scale = 2.0_f32;
+        let source_center = [100.375_f64, 200.625_f64];
+        let position = source_center.map(|value| (value * 65536.0) as i32);
+        let mut view = SceneView::default();
+        view.set_position([position[0], position[1], 0]);
+        let snapped_center = [
+            f64::from(position[0].wrapping_add(0x8000) & !0xffff) / 65536.0,
+            f64::from(position[1].wrapping_add(0x8000) & !0xffff) / 65536.0,
+        ];
+        // SceneView snaps 100.375 -> 100.0 and 200.625 -> 201.0.
+        assert_eq!(snapped_center, [100.0, 201.0]);
+        let camera_subpixel = [
+            source_center[0] - snapped_center[0],
+            source_center[1] - snapped_center[1],
+        ];
+        let size = [324, 244];
+        let offset = size.map(|side| side / 2);
+        let frame = Frame {
+            size,
+            origin: viewport.center()
+                - vec2(
+                    offset[0] as f32 + camera_subpixel[0] as f32,
+                    offset[1] as f32 + camera_subpixel[1] as f32,
+                ) * scale,
+            scale,
+        };
+        let world_view = SceneWorldView { view, frame };
+
+        // Projecting the fractional source_center lands directly on viewport.center().
+        let projected = world_view.line_position(position).unwrap();
+        let screen = world_view.origin()
+            + vec2(projected[0] as f32 / 65536.0, projected[1] as f32 / 65536.0) * scale;
+        assert!((screen.x - viewport.center().x).abs() < 1e-4);
+        assert!((screen.y - viewport.center().y).abs() < 1e-4);
+
+        // And pointer inversion at viewport.center() recovers source_center.
+        let inverted = world_view.pointer(viewport.center()).unwrap();
+        assert!((inverted[0] - position[0]).abs() <= 1);
+        assert!((inverted[1] - position[1]).abs() <= 1);
+    }
+
+    #[test]
+    fn scene_task_motion_interpolates_matching_order_and_skips_new_spawns() {
+        let mut scene_tasks = vec![(3_usize, 42_u64, [100 << 16, 200 << 16])];
+        let current = GroundPosition::new((100 << 16) + 0x8000, (199 << 16) + 0x4000);
+        let find = |tasks: &[(usize, u64, [i32; 2])], slot, order, curr, frac| {
+            let (_, _, prev) = tasks.iter().find(|(s, o, _)| *s == slot && *o == order)?;
+            let mut history =
+                crate::interpolation::PositionHistory::new(GroundPosition::new(prev[0], prev[1]));
+            history.commit(curr, false);
+            Some((curr, history.sample(frac)))
+        };
+
+        // Matching (slot, order) interpolates smoothly in sub-pixel space.
+        let (curr, mid) = find(&scene_tasks, 3, 42, current, 0.5).unwrap();
+        assert_eq!(curr, current);
+        assert!((mid.x - 100.25).abs() < 1e-6);
+        assert!((mid.y - 199.625).abs() < 1e-6);
+
+        // A freshly spawned order in the same slot does not inherit old history.
+        assert!(find(&scene_tasks, 3, 43, current, 0.5).is_none());
+        scene_tasks.clear();
+        assert!(find(&scene_tasks, 3, 42, current, 0.5).is_none());
     }
 }

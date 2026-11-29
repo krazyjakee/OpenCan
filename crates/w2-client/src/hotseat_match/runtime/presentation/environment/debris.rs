@@ -233,8 +233,8 @@ impl SceneDebris {
         let rect = Rect::from_min_size(
             frame.origin
                 + ui::vec2(
-                    ((position[0] >> 16).wrapping_sub(sprite.offset[0])) as f32,
-                    ((position[1] >> 16).wrapping_sub(sprite.offset[1])) as f32,
+                    position[0] as f32 / 65536.0 - sprite.offset[0] as f32,
+                    position[1] as f32 / 65536.0 - sprite.offset[1] as f32,
                 ) * frame.scale,
             ui::vec2(
                 f32::from(sprite.image.width),

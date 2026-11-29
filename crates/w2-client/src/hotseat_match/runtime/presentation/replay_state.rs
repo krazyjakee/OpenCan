@@ -50,6 +50,7 @@ impl MatchPresentation {
         self.deferred_base_presentations = checkpoint.deferred_base_presentations;
         self.environment_scene
             .restore_base_checkpoint(checkpoint.scene);
+        self.transforms.snap_base_particles();
     }
 
     pub(in crate::hotseat_match::runtime) fn begin_replay_presentation(
@@ -203,9 +204,12 @@ impl MatchPresentation {
         follow.before_children(core);
         //The worm3ed idle phrase reads9dd8 before this visit's446a60.
         let outer = self.outer_presentation_counter(core).ok();
+        let previous_base_particles = transforms::Transforms::snapshot_base_particles(core);
         let receipt = self
             .environment_scene
             .base_visit(core, &motion, emission, outer)?;
+        self.transforms
+            .commit_base_particles(core, &previous_base_particles);
         self.follow = follow;
         self.crowd = crowd;
         motion.finish_base_visit();

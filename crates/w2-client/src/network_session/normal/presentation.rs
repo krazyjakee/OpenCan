@@ -47,6 +47,15 @@ impl NetworkMatch {
     pub(crate) fn activate_presentation(&mut self, session: w2_app::SessionId) {
         HotseatRuntime::activated(&mut self.runtime, session);
     }
+    /// Presentation-only sub-tick interpolation fraction; never touches lockstep state.
+    pub(crate) fn sample_motion(
+        &mut self,
+        debt: std::time::Duration,
+        interval: std::time::Duration,
+        paused: bool,
+    ) {
+        self.runtime.network_sample_motion(debt, interval, paused);
+    }
     /// A presentation-only original sound; never a lockstep input.
     pub(crate) fn presentation_effect(&mut self, words: [u32; 5]) {
         HotseatRuntime::presentation_effect(&mut self.runtime, words);

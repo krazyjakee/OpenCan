@@ -12,6 +12,7 @@ pub(super) struct WorldFrameArgs<'a> {
     pub(super) origin: ui::Pos2,
     pub(super) scale: f32,
     pub(super) frame_view: WorldFrameView,
+    pub(super) smooth_motion: bool,
     pub(super) motion_fraction: f64,
     pub(super) original_scene: bool,
     pub(super) outer_counter: u32,
@@ -171,6 +172,7 @@ impl MatchPresentation {
                         frame: args.frame_view.with_motion(self.transforms.painted(
                             RegistryEntity::Actor { slot: slot as u8 },
                             args.motion_fraction,
+                            args.smooth_motion,
                         ))?,
                     },
                     slot,
@@ -204,6 +206,7 @@ impl MatchPresentation {
                                     order: projectile.order,
                                 },
                                 args.motion_fraction,
+                                args.smooth_motion,
                             ))?,
                         },
                         projectile,
@@ -224,14 +227,45 @@ impl MatchPresentation {
                             order: 0,
                         },
                         args.motion_fraction,
+                        args.smooth_motion,
                     ))?,
                 )?,
                 mut overlay => {
                     let mut overlay_frame = args.frame_view;
                     if let Some(owner) = world_queue::fuse_owner(submission.owner, &overlay) {
-                        overlay_frame = args
-                            .frame_view
-                            .with_motion(self.transforms.painted(owner, args.motion_fraction))?;
+                        overlay_frame = args.frame_view.with_motion(self.transforms.painted(
+                            owner,
+                            args.motion_fraction,
+                            args.smooth_motion,
+                        ))?;
+                    }
+                    if args.smooth_motion
+                        && let Draw::MovingText { bitmap, .. } = &overlay
+                    {
+                        let (slot, order) = bitmap.cache();
+                        let current = args
+                            .core
+                            .environment_scene_tasks()
+                            .slots
+                            .get(usize::from(slot))
+                            .and_then(Option::as_ref)
+                            .filter(|child| child.order == order)
+                            .map(|child| {
+                                w2_sim::ground_step::GroundPosition::new(
+                                    child.words[0],
+                                    child.words[1],
+                                )
+                            });
+                        if let Some(current) = current {
+                            overlay_frame = args.frame_view.with_motion(
+                                self.environment_scene.scene_task_motion(
+                                    usize::from(slot),
+                                    order,
+                                    current,
+                                    args.motion_fraction,
+                                ),
+                            )?;
+                        }
                     }
                     if !fallback && let Some(RegistryEntity::Actor { slot }) = submission.owner {
                         let slot = usize::from(slot);
@@ -244,6 +278,7 @@ impl MatchPresentation {
                                     args.frame_view.with_motion(self.transforms.painted(
                                         RegistryEntity::Actor { slot: slot as u8 },
                                         args.motion_fraction,
+                                        args.smooth_motion,
                                     ))?;
                             }
                             Draw::Sprite {

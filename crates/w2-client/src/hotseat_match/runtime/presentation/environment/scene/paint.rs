@@ -113,9 +113,9 @@ impl EnvironmentScene {
                     Color32::from_rgb(color[0], color[1], color[2]),
                 );
             }
-            Command::Gradient { y, .. } => {
+            Command::Gradient { y, subpixel_y, .. } => {
                 if let Ok(gradient) = &mut self.gradient {
-                    paint_gradient(painter, frame, *y, gradient);
+                    paint_gradient(painter, frame, *y, *subpixel_y, gradient);
                 }
             }
             Command::Debris {
@@ -129,6 +129,7 @@ impl EnvironmentScene {
                 background,
                 index,
                 copies,
+                subpixel_x,
                 ..
             } => {
                 let sprite = if *background {
@@ -137,17 +138,20 @@ impl EnvironmentScene {
                     &mut self.layer
                 };
                 if let Ok(sprite) = sprite {
-                    sprite.paint(painter, frame, *index, copies);
+                    sprite.paint(painter, frame, *index, copies, *subpixel_x);
                 }
             }
             Command::Emission {
                 position,
+                subpixel,
                 resource,
                 phase,
                 ..
             } => {
                 return Some(SceneSprite {
-                    origin: frame.origin,
+                    origin: frame.origin
+                        + ui::vec2(subpixel[0] as f32 / 65536.0, subpixel[1] as f32 / 65536.0)
+                            * frame.scale,
                     scale: frame.scale,
                     position: *position,
                     resource: *resource,
@@ -165,13 +169,16 @@ impl EnvironmentScene {
             self.commands.iter().filter_map(move |command| {
                 if let Command::Emission {
                     position,
+                    subpixel,
                     resource,
                     phase,
                     ..
                 } = command
                 {
                     Some(SceneSprite {
-                        origin: frame.origin,
+                        origin: frame.origin
+                            + ui::vec2(subpixel[0] as f32 / 65536.0, subpixel[1] as f32 / 65536.0)
+                                * frame.scale,
                         scale: frame.scale,
                         position: *position,
                         resource: *resource,
