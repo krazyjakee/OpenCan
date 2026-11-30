@@ -44,6 +44,8 @@ pub(crate) struct NetworkHotseatRuntime {
     origin: Instant,
     stepped: Duration,
     display_last: Instant,
+    last_committed_tick: u64,
+    last_commit_at: Instant,
     message: String,
     /// Set once the session ends; the multiplayer owner reads it.
     ended: EndSignal,
@@ -80,6 +82,14 @@ impl NetworkHotseatRuntime {
             .session_mut()
             .expect("checked above")
             .bind_presentation_source(std::sync::Arc::clone(&source))?;
+        let initial_tick = driver
+            .session()
+            .expect("checked above")
+            .runtime()
+            .core()
+            .movement()
+            .next_tick()
+            .0;
         let now = Instant::now();
         Ok(Self {
             driver,
@@ -89,6 +99,8 @@ impl NetworkHotseatRuntime {
             origin: now,
             stepped: Duration::ZERO,
             display_last: now,
+            last_committed_tick: initial_tick,
+            last_commit_at: now,
             message: String::new(),
             ended: EndSignal::default(),
             spectators: SpectatorQueue::default(),
@@ -273,6 +285,11 @@ impl NetworkHotseatRuntime {
             self.stepped = now;
         }
         self.absorb_events();
+        let committed = self.runtime().core().movement().next_tick().0;
+        if committed != self.last_committed_tick {
+            self.last_committed_tick = committed;
+            self.last_commit_at = Instant::now();
+        }
     }
 }
 
@@ -321,6 +338,8 @@ impl HotseatRuntime for NetworkHotseatRuntime {
     fn activated(&mut self, session: SessionId) {
         self.presentation_session = Some(session);
         self.session_mut().activate_presentation(session);
+        self.last_committed_tick = self.runtime().core().movement().next_tick().0;
+        self.last_commit_at = Instant::now();
     }
     fn drain_audio(&mut self, present: &mut dyn FnMut(&MovementAudioCommit)) {
         self.session_mut().drain_audio(present);
@@ -390,6 +409,11 @@ impl HotseatRuntime for NetworkHotseatRuntime {
     fn capture_input(&mut self, _: &ui::Context, _: &mut ui::RawInput) {}
     fn logic(&mut self, ctx: &ui::Context) {
         self.pump();
+        let debt = Instant::now().saturating_duration_since(self.last_commit_at);
+        let stopped = !self.driver.running()
+            || self.runtime().core().turn.phase == w2_sim::hotseat_match::TurnPhase::Complete;
+        self.session_mut()
+            .sample_motion(debt, STEP_INTERVAL, stopped);
         // Pump at the display's pace, as local play redraws (#81). Waking 20
         // ms after each frame's logic made every frame longer than a tick
         // (30 Hz where vsync rounds it up), so received ticks and this

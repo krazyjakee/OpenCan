@@ -121,13 +121,7 @@ impl MatchPresentation {
         if receipt.camera_quiet_reset {
             self.follow.clear_quiet();
         }
-        if !receipt.blasts.is_empty() || receipt.turn_activation.is_some() {
-            self.follow.snap();
-        }
         self.transforms.committed(core, receipt);
-        if self.transforms.appearance_cut {
-            self.follow.snap();
-        }
     }
 
     pub(super) fn sample_motion(
@@ -144,6 +138,7 @@ impl MatchPresentation {
         if paused {
             self.transforms.snap();
             self.follow.snap();
+            self.environment_scene.snap_motion();
         }
     }
 
@@ -187,6 +182,7 @@ impl MatchPresentation {
     pub(super) fn snap_motion(&mut self) {
         self.transforms.snap();
         self.follow.snap();
+        self.environment_scene.snap_motion();
         self.motion_fraction = 1.0;
     }
 
@@ -613,12 +609,19 @@ impl MatchPresentation {
                 (input_center.x - center.x) as f32,
                 (input_center.y - center.y) as f32,
             ) * scale;
+        let smooth_motion = self.smooth_motion && !self.reduced_motion;
+        let motion_fraction = if smooth_motion {
+            self.motion_fraction
+        } else {
+            1.0
+        };
         let original_scene = self.environment_scene.prepare_frame(
             core,
             &self.scene_motion,
             painter.clip_rect(),
             [center.x, center.y],
             scale,
+            smooth_motion.then_some(motion_fraction),
         );
         let original_scene = match original_scene {
             Ok(prepared) => prepared,
@@ -715,11 +718,6 @@ impl MatchPresentation {
                     .set_hover_cursor(canvas.response.id, icon);
             }
         }
-        let motion_fraction = if self.smooth_motion && !self.reduced_motion {
-            self.motion_fraction
-        } else {
-            1.0
-        };
         let frame_view = WorldFrameView {
             world_view,
             origin,
@@ -779,6 +777,7 @@ impl MatchPresentation {
                 origin,
                 scale,
                 frame_view,
+                smooth_motion,
                 motion_fraction,
                 original_scene,
                 outer_counter,

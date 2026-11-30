@@ -44,6 +44,16 @@ impl NormalHotseatRuntime {
     pub(crate) fn network_bind_view(&mut self) {
         self.presentation.bind_network_view();
     }
+
+    /// Update presentation-only interpolation fraction for lockstep network play.
+    pub(crate) fn network_sample_motion(
+        &mut self,
+        debt: std::time::Duration,
+        interval: std::time::Duration,
+        paused: bool,
+    ) {
+        self.presentation.sample_motion(debt, interval, paused);
+    }
     pub(crate) fn network_draw_readonly(
         &mut self,
         ui: &mut w2_ui::Ui,

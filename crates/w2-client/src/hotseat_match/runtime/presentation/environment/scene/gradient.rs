@@ -77,7 +77,13 @@ pub(super) fn rgb(
     color.rgb_with(prefix)
 }
 
-pub(super) fn paint_gradient(painter: &Painter, frame: Frame, y: i32, gradient: &mut Gradient) {
+pub(super) fn paint_gradient(
+    painter: &Painter,
+    frame: Frame,
+    y: i32,
+    subpixel_y: i32,
+    gradient: &mut Gradient,
+) {
     let texture = gradient.texture.get_or_insert_with(|| {
         painter.ctx().load_texture(
             "normal-selected-gradient",
@@ -89,6 +95,7 @@ pub(super) fn paint_gradient(painter: &Painter, frame: Frame, y: i32, gradient: 
     });
     let block = 32.min(i32::from(gradient.height)).min(frame.size[1]);
     let clip = PixelRect([0, 0, frame.size[0], frame.size[1]]);
+    let origin = frame.origin + ui::vec2(0.0, subpixel_y as f32 / 65536.0) * frame.scale;
     for row in (0..i32::from(gradient.height)).step_by(block as usize) {
         let rows = block.min(i32::from(gradient.height) - row);
         if y.wrapping_add(row) >= frame.size[1] || y.wrapping_add(row).wrapping_add(block) <= 0 {
@@ -103,8 +110,8 @@ pub(super) fn paint_gradient(painter: &Painter, frame: Frame, y: i32, gradient: 
                 painter.image(
                     texture.id(),
                     Rect::from_min_max(
-                        frame.origin + ui::vec2(left as f32, top as f32) * frame.scale,
-                        frame.origin + ui::vec2(right as f32, bottom as f32) * frame.scale,
+                        origin + ui::vec2(left as f32, top as f32) * frame.scale,
+                        origin + ui::vec2(right as f32, bottom as f32) * frame.scale,
                     ),
                     Rect::from_min_max(
                         ui::pos2(sx as f32 / 64.0, sy as f32 / f32::from(gradient.height)),

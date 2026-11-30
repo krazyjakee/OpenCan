@@ -9,6 +9,7 @@ struct Pose {
     identity: RegistryEntity,
     position: GroundPosition,
     history: PositionHistory,
+    subpixel: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -23,8 +24,8 @@ struct Tether {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Transforms {
     poses: Vec<Pose>,
+    base_particles: Vec<Pose>,
     tethers: Vec<Tether>,
-    pub appearance_cut: bool,
 }
 
 impl Transforms {
@@ -35,13 +36,14 @@ impl Transforms {
     }
 
     pub fn committed(&mut self, core: &MatchCore, receipt: &MatchTickReceipt) {
-        // A blast/turn changes the scene discontinuously. New and removed
-        // appearances are handled independently by identity below.
-        let cut = !receipt.blasts.is_empty()
-            || matches!(
-                receipt.turn,
-                TurnEffect::Started { .. } | TurnEffect::Completed(_)
-            );
+        // Turn start/completion resets the scene framing cleanly. Blasts apply
+        // velocity impulses (continuous positions), so flying entities stay
+        // interpolated across chain explosions; newly spawned entities start
+        // snapped by identity lookup below.
+        let cut = matches!(
+            receipt.turn,
+            TurnEffect::Started { .. } | TurnEffect::Completed(_)
+        );
         self.observe(core, cut);
         // A new real rope use is an appearance boundary even if the slot,
         // anchor and point count happen to equal the preceding attachment.
@@ -49,6 +51,65 @@ impl Transforms {
             if let Some(tether) = self.tethers.iter_mut().find(|tether| tether.slot == *slot) {
                 tether.previous.clone_from(&tether.current);
             }
+        }
+    }
+
+    /// Snapshot 3ed-driven particle positions immediately before `core.environment_base_event`.
+    pub fn snapshot_base_particles(core: &MatchCore) -> Vec<(RegistryEntity, GroundPosition)> {
+        core.projectiles()
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, entry)| {
+                let entry = entry.as_ref()?;
+                let position = entry
+                    .fire_spark
+                    .map(|spark| spark.position)
+                    .or_else(|| entry.common_debris.map(|debris| debris.position))?;
+                Some((
+                    RegistryEntity::Projectile {
+                        slot: slot as u16,
+                        order: entry.order,
+                    },
+                    position,
+                ))
+            })
+            .collect()
+    }
+
+    /// Commit 3ed-driven particle motion immediately after `core.environment_base_event`.
+    pub fn commit_base_particles(
+        &mut self,
+        core: &MatchCore,
+        previous: &[(RegistryEntity, GroundPosition)],
+    ) {
+        self.base_particles.clear();
+        for (slot, entry) in core.projectiles().iter().enumerate() {
+            let Some(entry) = entry else {
+                continue;
+            };
+            let position = if let Some(spark) = entry.fire_spark {
+                spark.position
+            } else if let Some(debris) = entry.common_debris {
+                debris.position
+            } else {
+                continue;
+            };
+            let identity = RegistryEntity::Projectile {
+                slot: slot as u16,
+                order: entry.order,
+            };
+            let prev = previous
+                .iter()
+                .find(|(id, _)| *id == identity)
+                .map_or(position, |(_, pos)| *pos);
+            let mut history = PositionHistory::new(prev);
+            history.commit(position, false);
+            self.base_particles.push(Pose {
+                identity,
+                position,
+                history,
+                subpixel: true,
+            });
         }
     }
 
@@ -63,20 +124,24 @@ impl Transforms {
                     RegistryEntity::Actor { slot: slot as u8 },
                     landing.position,
                     cut || landing.entry.word_8c == 0x6f,
+                    false,
                 ));
             }
         }
         for (slot, entry) in core.projectiles().iter().enumerate() {
             if let Some(entry) = entry {
-                // These are discrete effects, with no physical transform owner.
-                if entry.flame.is_some()
-                    || entry.fire_spark.is_some()
-                    || entry.common_debris.is_some()
-                {
+                // Fire sparks and common debris advance on 3ed base visits and
+                // are tracked separately in `base_particles`.
+                if entry.fire_spark.is_some() || entry.common_debris.is_some() {
                     continue;
                 }
-                let position = if let Some(task) = entry.dragon_ball {
-                    GroundPosition::new(task.position[0], task.position[1])
+                let (position, subpixel) = if let Some(flame) = entry.flame {
+                    (flame.position, true)
+                } else if let Some(task) = entry.dragon_ball {
+                    (
+                        GroundPosition::new(task.position[0], task.position[1]),
+                        true,
+                    )
                 } else if let Some(carrier) = entry.strike_carrier {
                     let Some(settings) = core
                         .configuration
@@ -87,9 +152,14 @@ impl Transforms {
                         continue;
                     };
                     let words = carrier.draw_words(settings.carrier);
-                    GroundPosition::new(words[1] as i32, words[2] as i32)
+                    (GroundPosition::new(words[1] as i32, words[2] as i32), true)
                 } else {
-                    entry.body.position
+                    let airborne = entry.strike_payload
+                        || (entry.mine.is_none()
+                            && entry.world.is_none()
+                            && entry.animal.is_none()
+                            && entry.body.sleeping == 0);
+                    (entry.body.position, airborne)
                 };
                 next.push((
                     RegistryEntity::Projectile {
@@ -98,6 +168,7 @@ impl Transforms {
                     },
                     position,
                     cut,
+                    subpixel,
                 ));
             }
         }
@@ -110,14 +181,10 @@ impl Transforms {
                     },
                     grave.body.position,
                     cut,
+                    false,
                 ));
             }
         }
-        self.appearance_cut = cut
-            || next.len() != self.poses.len()
-            || next.iter().any(|(identity, _, cut)| {
-                *cut || !self.poses.iter().any(|pose| pose.identity == *identity)
-            });
         let previous = std::mem::take(&mut self.poses);
         let previous_tethers = std::mem::take(&mut self.tethers);
         for (slot, actor) in core.movement().actors().iter().enumerate() {
@@ -166,7 +233,7 @@ impl Transforms {
         }
         self.poses = next
             .into_iter()
-            .map(|(identity, position, cut)| {
+            .map(|(identity, position, cut, subpixel)| {
                 let mut history = previous
                     .iter()
                     .find(|pose| pose.identity == identity)
@@ -176,6 +243,7 @@ impl Transforms {
                     identity,
                     position,
                     history,
+                    subpixel,
                 }
             })
             .collect();
@@ -185,9 +253,16 @@ impl Transforms {
         for pose in &mut self.poses {
             pose.history.snap();
         }
+        for pose in &mut self.base_particles {
+            pose.history.snap();
+        }
         for tether in &mut self.tethers {
             tether.previous.clone_from(&tether.current);
         }
+    }
+
+    pub fn snap_base_particles(&mut self) {
+        self.base_particles.clear();
     }
 
     pub fn line(
@@ -244,17 +319,32 @@ impl Transforms {
         Some((current, history.sample_placed(fraction)))
     }
 
-    /// The painter's sample: both committed poses on the sprite placement
-    /// grid, so a walking worm never steps back between redraws.
+    /// The painter's sample: grounded bodies interpolate on the sprite
+    /// placement grid (`>> 16`) so resting pixel art stays aligned with
+    /// terrain, while airborne projectiles and decorative particles use full
+    /// 16.16 sub-pixel precision. When `smooth_motion` is disabled, returns
+    /// `None` for bit-exact classic placement.
     pub fn painted(
         &self,
         identity: RegistryEntity,
         fraction: f64,
+        smooth_motion: bool,
     ) -> Option<(GroundPosition, WorldPosition)> {
+        if !smooth_motion {
+            return None;
+        }
         self.poses
             .iter()
+            .chain(&self.base_particles)
             .find(|pose| pose.identity == identity)
-            .map(|pose| (pose.position, pose.history.sample_placed(fraction)))
+            .map(|pose| {
+                let sample = if pose.subpixel {
+                    pose.history.sample(fraction)
+                } else {
+                    pose.history.sample_placed(fraction)
+                };
+                (pose.position, sample)
+            })
     }
 }
 
@@ -305,5 +395,55 @@ impl FrameTiming {
                 .checked_sub(received)
                 .zip(at.checked_sub(committed));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn painted_uses_subpixel_for_airborne_particles_and_placed_for_grounded_bodies() {
+        let mut transforms = Transforms::default();
+        let actor = RegistryEntity::Actor { slot: 0 };
+        let spark = RegistryEntity::Projectile { slot: 1, order: 7 };
+
+        let mut actor_history =
+            PositionHistory::new(GroundPosition::new((10 << 16) + 0x2000, 20 << 16));
+        let actor_curr = GroundPosition::new((10 << 16) + 0xa000, 20 << 16);
+        actor_history.commit(actor_curr, false);
+        transforms.poses.push(Pose {
+            identity: actor,
+            position: actor_curr,
+            history: actor_history,
+            subpixel: false,
+        });
+
+        let mut spark_history =
+            PositionHistory::new(GroundPosition::new((10 << 16) + 0x2000, 20 << 16));
+        let spark_curr = GroundPosition::new((10 << 16) + 0xa000, 20 << 16);
+        spark_history.commit(spark_curr, false);
+        transforms.base_particles.push(Pose {
+            identity: spark,
+            position: spark_curr,
+            history: spark_history,
+            subpixel: true,
+        });
+
+        // Classic mode returns None for both (bit-exact pixel placement).
+        assert!(transforms.painted(actor, 0.5, false).is_none());
+        assert!(transforms.painted(spark, 0.5, false).is_none());
+
+        // Grounded actor uses sample_placed: both endpoints floor to 10.0.
+        let (_, actor_mid) = transforms.painted(actor, 0.5, true).unwrap();
+        assert!((actor_mid.x - 10.0).abs() < 1e-6);
+
+        // Airborne/particle pose uses full 16.16 sub-pixel precision: midpoint of 10.125 and 10.625 is 10.375.
+        let (_, spark_mid) = transforms.painted(spark, 0.5, true).unwrap();
+        assert!((spark_mid.x - 10.375).abs() < 1e-6);
+
+        // Clearing base particles removes spark history cleanly.
+        transforms.snap_base_particles();
+        assert!(transforms.painted(spark, 0.5, true).is_none());
     }
 }

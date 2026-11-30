@@ -93,6 +93,9 @@ impl WorldBitmap {
             flags,
         }
     }
+    pub(super) fn cache(self) -> (u16, u64) {
+        self.cache
+    }
     fn point(self) -> GroundPosition {
         GroundPosition::new(self.position[0], self.position[1])
     }
