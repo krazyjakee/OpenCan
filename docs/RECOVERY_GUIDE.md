@@ -114,7 +114,7 @@ the match stops for that player rather than continuing with different results.
 | "Player N lost their connection; the match waits for them." | The player can reconnect while the host stays in the game; the match waits. |
 | "The match stopped because the players' games disagreed. No winner was recorded." | Start a new match from the lobby. Check that every player uses the same original data; the lobby compares file hashes before readiness. |
 | "The host left the game. The session has ended." | Host loss is final; there is no host migration. Host a new game. |
-| "The connection to the host was lost. The session has ended." | Join again from **Multiplayer**. |
+| "The connection to the host was lost." | Click **Reconnect** on the Multiplayer screen to rejoin while the host session is still active, or join another game. |
 | "Could not join: …" | The reason follows: the other player left, the connection timed out, or it was refused (for example a version mismatch, a full game or an expired ticket). |
 
 A player who drops keeps their identity and is restored from a recovery
@@ -122,8 +122,9 @@ snapshot if they reconnect while the host stays up. The host can also end the
 session; everyone then returns to multiplayer Setup. Connections time out after
 5 to 10 seconds without traffic.
 
-There is no separate reconnect button yet, so rejoin through **Multiplayer**.
-If a Noray service is unavailable, use a direct `enet://IP:PORT` address
+After a transient drop from an active host, **Multiplayer** shows a one-click
+**Reconnect** button for that session until you leave, host, or join another
+game. If a Noray service is unavailable, use a direct `enet://IP:PORT` address
 instead.
 
 ## Audio, graphics and controllers

@@ -657,6 +657,7 @@ struct LobbyView {
     blocker: Option<String>,
     setup: Option<NetworkSetup>,
     starting: bool,
+    peer_pings: Vec<(PeerId, std::time::Duration)>,
 }
 
 #[derive(Default)]
@@ -690,5 +691,10 @@ impl LobbyView {
         self.slots
             .iter()
             .any(|slot| slot.owner == SlotOwner::Peer(peer))
+    }
+    fn ping(&self, peer: PeerId) -> Option<std::time::Duration> {
+        self.peer_pings
+            .iter()
+            .find_map(|(id, rtt)| (*id == peer).then_some(*rtt))
     }
 }

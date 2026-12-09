@@ -228,6 +228,11 @@ pub(crate) struct MultiplayerState {
     restore_name: bool,
     /// Received names consumed by 297/4938's thirteen pending-player cells.
     waiting_names: Vec<String>,
+    /// Last address joined as a guest; preserved into `reconnect_target` on
+    /// transient disconnects so the player can reconnect in one click.
+    last_join: Option<String>,
+    /// Address offered by the one-click Reconnect button after a transient drop.
+    reconnect_target: Option<String>,
 }
 
 type SetupCheck = Receiver<Result<Arc<ui::ColorImage>, String>>;
@@ -316,6 +321,8 @@ impl Default for MultiplayerState {
             name_prompt: None,
             restore_name: false,
             waiting_names: Vec::new(),
+            last_join: None,
+            reconnect_target: None,
         }
     }
 }
@@ -327,6 +334,12 @@ impl MultiplayerState {
 
     pub(crate) fn in_match(&self) -> bool {
         matches!(self.phase, Phase::Match { .. })
+    }
+
+    pub(super) fn peer_rtt(&self, peer: PeerId) -> Option<std::time::Duration> {
+        self.shared
+            .as_ref()
+            .and_then(|shared| shared.round_trip_time(peer))
     }
 }
 
@@ -411,6 +424,7 @@ mod lifecycle;
 mod match_launch;
 mod own_teams;
 mod pages;
+pub(in crate::desktop) mod ping;
 mod room;
 mod rooms;
 mod series;

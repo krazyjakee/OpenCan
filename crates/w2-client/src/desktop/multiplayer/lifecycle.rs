@@ -229,6 +229,8 @@ impl DesktopShell {
                 .unwrap_or_else(|| format!("enet://{}:{port}", pages::local_address())),
         );
         self.multiplayer.shared = Some(shared);
+        self.multiplayer.last_join = None;
+        self.multiplayer.reconnect_target = None;
         self.multiplayer.between_round = None;
         self.multiplayer.series = Default::default();
         self.multiplayer.phase = Phase::Lobby(Lobby::Host(host));
@@ -267,7 +269,8 @@ impl DesktopShell {
     }
 
     pub(super) fn join_game(&mut self, address: &str) -> Result<(), String> {
-        let transport = connect_transport(address.trim()).string_err()?;
+        let address = address.trim().to_owned();
+        let transport = connect_transport(&address).string_err()?;
         let shared = SharedTransport::new(transport);
         let mut guest = LobbyGuest::new(
             shared.clone(),
@@ -279,6 +282,8 @@ impl DesktopShell {
         let (filter, censor) = self.chat_filter();
         guest.chat_box_mut().set_filter(filter, censor);
         self.multiplayer.shared = Some(shared);
+        self.multiplayer.last_join = Some(address);
+        self.multiplayer.reconnect_target = None;
         self.multiplayer.verified = None;
         self.multiplayer.join_password.clear();
         self.multiplayer.offered.clear();
@@ -358,7 +363,26 @@ impl DesktopShell {
         self.join_listing(code, false);
     }
 
+    pub(super) fn reconnect_last_game(&mut self) -> Result<(), String> {
+        let Some(address) = self.multiplayer.reconnect_target.clone() else {
+            return Err("No interrupted game to reconnect to.".into());
+        };
+        if let Err(error) = self.join_game(&address) {
+            self.multiplayer.reconnect_target = Some(address);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn leave_and_offer_reconnect(&mut self) {
+        let target = self.multiplayer.last_join.clone();
+        self.leave_multiplayer();
+        self.multiplayer.reconnect_target = target;
+    }
+
     pub(super) fn leave_multiplayer(&mut self) {
+        self.multiplayer.last_join = None;
+        self.multiplayer.reconnect_target = None;
         self.multiplayer.between_round = None;
         self.multiplayer.series = Default::default();
         self.multiplayer.joiner_view.reset();
@@ -402,5 +426,27 @@ impl DesktopShell {
         self.multiplayer.offered.clear();
         self.multiplayer.confirmed_offered.clear();
         self.multiplayer.offer_baseline.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transient_drop_offers_reconnect_and_deliberate_leave_clears_it() {
+        let mut desktop = DesktopShell::with_preferences(None, Ok(None));
+        desktop.multiplayer.last_join = Some("enet://127.0.0.1:17011".to_owned());
+        assert!(!desktop.mp_can_reconnect());
+
+        desktop.leave_and_offer_reconnect();
+        assert!(desktop.mp_can_reconnect());
+        assert_eq!(
+            desktop.multiplayer.reconnect_target.as_deref(),
+            Some("enet://127.0.0.1:17011")
+        );
+
+        desktop.leave_multiplayer();
+        assert!(!desktop.mp_can_reconnect());
     }
 }

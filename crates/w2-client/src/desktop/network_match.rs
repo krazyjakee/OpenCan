@@ -426,6 +426,10 @@ impl HotseatRuntime for NetworkHotseatRuntime {
     }
     fn draw_status(&mut self, ui: &mut ui::Ui) {
         self.session_mut().draw_status(ui);
+        if let Some(rtt) = self.driver.connection_rtt() {
+            let label = super::multiplayer::ping::format_ping(rtt);
+            ui.label(format!("Ping: {label}"));
+        }
         if !self.message.is_empty() {
             ui.add(ui::Label::new(self.message.clone()).wrap());
         }

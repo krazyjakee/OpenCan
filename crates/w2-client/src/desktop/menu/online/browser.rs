@@ -151,6 +151,8 @@ impl DesktopShell {
             Reach::Unreachable(error) if error == self.mp_message() => String::new(),
             _ => self.mp_message().to_owned(),
         };
+        let can_reconnect = self.mp_can_reconnect();
+        let reconnect_height = if can_reconnect { 3.2 * rem } else { 0.0 };
         if !message.is_empty() {
             let painter = kit.painter();
             let galley = painter.layout(
@@ -159,7 +161,8 @@ impl DesktopShell {
                 theme::WHITE,
                 rect.width() - 2.0 * rem,
             );
-            let height = (galley.size().y + 1.4 * rem).min(servers_rect.top() - rem - y);
+            let available = servers_rect.top() - rem - reconnect_height - y;
+            let height = (galley.size().y + 1.4 * rem).min(available);
             if height > 2.0 * rem {
                 let note = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), height));
                 kit.dusk_box(note, 0.8 * rem, 0.5);
@@ -168,8 +171,19 @@ impl DesktopShell {
                     galley,
                     theme::WHITE,
                 );
+                y = note.bottom() + 0.6 * rem;
             }
         }
+        let reconnect = can_reconnect.then(|| {
+            let btn_rect = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), 2.6 * rem));
+            kit.button(
+                Id::new("online-reconnect"),
+                btn_rect,
+                "Reconnect",
+                ButtonStyle::Primary,
+                !busy,
+            )
+        });
         let servers = kit.button(
             Id::new("online-servers"),
             servers_rect,
@@ -185,6 +199,9 @@ impl DesktopShell {
         };
         for state in std::iter::once(&host).chain(quick.as_ref()) {
             refused(kit, state, why, sub);
+        }
+        if reconnect.is_some_and(|state| state.activated) && !self.online_need_name(kit) {
+            self.mp_reconnect();
         }
         if host.activated && !self.online_need_name(kit) {
             self.online_open(kit, Modal::HostGame);
