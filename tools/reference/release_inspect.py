@@ -95,6 +95,8 @@ def build_digests(installation, output):
 
 
 def _source_allowed(name):
+    if name in export_source.BUNDLED_FONTS:
+        return True
     parts = name.split("/")
     if len(parts) == 1:
         return name in export_source.ROOT_FILES
@@ -126,6 +128,8 @@ def _check_name(name, profile, seen):
         if name not in (CLIENT_NAMES[profile], "README.md", release_policy.NOTICES_NAME):
             raise ValueError(f"Unexpected client artifact member: {name}")
         return
+    if name in export_source.BUNDLED_FONTS:
+        return
     suffix = pathlib.PurePosixPath(lowered[-1]).suffix
     if suffix in PROHIBITED_SUFFIXES:
         raise ValueError(f"Prohibited original/derived file type: {name}")
@@ -150,6 +154,12 @@ def _check_bytes(name, head, digest, profile, originals, readme_digest, notices_
         expected = notices_digest if name == release_policy.NOTICES_NAME else readme_digest
         if digest != expected:
             raise ValueError(f"Client artifact {name} must equal its owned root file")
+    if profile == "source" and name in export_source.BUNDLED_FONTS:
+        if not head.startswith(b"\x00\x01\x00\x00"):
+            raise ValueError(f"Bundled font must be a TrueType outline file: {name}")
+        if digest != export_source.BUNDLED_FONTS[name]:
+            raise ValueError(f"Bundled font digest mismatch: {name}")
+        return
     if _is_bitmap(head):
         raise ValueError(f"Prohibited bitmap image content in {name}")
     for magic, label in PROHIBITED_MAGIC:
@@ -334,10 +344,12 @@ def inspect(target, profile, originals=frozenset(), root=release_policy.REPO):
         if len(rows) >= MAX_MEMBERS:
             raise ValueError(f"More than {MAX_MEMBERS} members")
         _check_name(name, profile, seen)
-        if size > limit:
-            raise ValueError(f"Member exceeds {limit} bytes: {name}")
+        is_bundled_font = profile == "source" and name in export_source.BUNDLED_FONTS
+        member_limit = export_source.MAX_BUNDLED_FONT_BYTES if is_bundled_font else limit
+        if size > member_limit:
+            raise ValueError(f"Member exceeds {member_limit} bytes: {name}")
         with opener() as handle:
-            head, digest, count, text = _stream(handle, limit, profile == "source")
+            head, digest, count, text = _stream(handle, member_limit, profile == "source" and not is_bundled_font)
         if count != size:
             raise ValueError(f"Member size changed while inspecting: {name}")
         _check_bytes(name, head, digest, profile, originals, readme_digest, notices_digest)

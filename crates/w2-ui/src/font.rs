@@ -241,7 +241,8 @@ fn load_fonts_from(roots: &[PathBuf]) -> Option<SystemFonts> {
         .or_else(|| found.fallback.iter().find_map(|path| load_font(path)))
         .or_else(|| pick_preferred(&found, MONOSPACE))
         .or_else(|| pick_preferred(&found, ITALIC))
-        .or_else(|| pick_preferred(&found, MONO_ITALIC))?;
+        .or_else(|| pick_preferred(&found, MONO_ITALIC))
+        .unwrap_or_else(|| menu::bundled_body().clone());
     let monospace = pick_preferred(&found, MONOSPACE).unwrap_or_else(|| proportional.clone());
     let italic = pick_preferred(&found, ITALIC).unwrap_or_else(|| proportional.clone());
     let mono_italic = pick_preferred(&found, MONO_ITALIC).unwrap_or_else(|| monospace.clone());
@@ -381,5 +382,12 @@ mod tests {
         assert_eq!(found.fallback, vec![fallback_otf]);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_font_roots_fall_back_to_bundled_font() {
+        let fonts = load_fonts_from(&[]).expect("bundled fallback font");
+        assert_ne!(fonts.proportional.glyph_id('A').0, 0);
+        assert_ne!(fonts.monospace.glyph_id('A').0, 0);
     }
 }

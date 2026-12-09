@@ -108,6 +108,19 @@ class ExportTests(unittest.TestCase):
             selected = [p.relative_to(root).as_posix() for p in source_files(root)]
             self.assertEqual(selected, ["crates/w2-ui/src/shader.wgsl"])
 
+    def test_exports_only_pinned_bundled_fonts_not_arbitrary_ttf(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "source"
+            bundled = root / "crates/w2-ui/src/font/bundled"
+            bundled.mkdir(parents=True)
+            (bundled / "LilitaOne-Regular.ttf").write_bytes(b"\x00\x01\x00\x00")
+            (bundled / "Other.ttf").write_bytes(b"\x00\x01\x00\x00")
+            selected = [p.relative_to(root).as_posix() for p in source_files(root)]
+            self.assertEqual(
+                selected,
+                ["crates/w2-ui/src/font/bundled/LilitaOne-Regular.ttf"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
