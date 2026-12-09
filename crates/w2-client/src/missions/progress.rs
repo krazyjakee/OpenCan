@@ -363,4 +363,146 @@ mod unlock_tests {
         assert_eq!(store.reset().unwrap(), MissionProgress::default());
         assert_eq!(store.load().unwrap(), MissionProgress::default());
     }
+
+    #[test]
+    fn full_three_track_progression_unlocks_persists_and_resets_cursor_after_45() {
+        use w2_app::{
+            AppState, HomeAction, MatchDraft, MatchResult, ResolvedSeed, SeedProvenance,
+            TeamSelection, ValidationAcceptance, ValidationProfileId,
+            round_series::{TeamRoundHealth, TerminalRoundObservation},
+        };
+
+        let directory = crate::test_support::TestDirectory::new("w2-mission-full-tracks");
+        let store = MissionProgressStore::new(directory.to_path_buf(), Vec::new()).unwrap();
+        let mut current = store.load().unwrap();
+        assert_eq!(current.completed_count(), 0);
+        assert_eq!(current.resume(), id(1));
+        for track in MissionTrack::ALL {
+            assert!(current.unlocked(track.first()));
+            assert_eq!(track.completed_count(&current), 0);
+        }
+
+        let human = TeamId(1);
+        let opponent = TeamId(2);
+        let draft = MatchDraft {
+            teams: vec![
+                TeamSelection {
+                    team: human,
+                    sound_bank: None,
+                },
+                TeamSelection {
+                    team: opponent,
+                    sound_bank: None,
+                },
+            ],
+            ..MatchDraft::default()
+        };
+        let mut app = AppState::new(draft).unwrap();
+        app.activate_home(HomeAction::LocalHotseat).unwrap();
+
+        let health = [
+            TeamRoundHealth {
+                team: human,
+                remaining: 100,
+            },
+            TeamRoundHealth {
+                team: opponent,
+                remaining: 0,
+            },
+        ];
+        let mut earlier_credit: Option<MissionCredit> = None;
+
+        for number in 1..=MISSION_COUNT {
+            let mission = id(number);
+            assert!(
+                current.unlocked(mission),
+                "mission {number} should be unlocked"
+            );
+            if number < MISSION_COUNT
+                && !MissionTrack::ALL
+                    .iter()
+                    .any(|track| track.first() == id(number + 1))
+            {
+                assert!(
+                    !current.unlocked(id(number + 1)),
+                    "mission {} should stay locked before winning {number}",
+                    number + 1
+                );
+            }
+
+            let session = app
+                .start_match(ValidationAcceptance {
+                    seed: ResolvedSeed {
+                        value: u32::from(number),
+                        provenance: SeedProvenance::CallerResolved,
+                    },
+                    profile: ValidationProfileId(1),
+                })
+                .unwrap()
+                .id();
+            let result = MatchResult {
+                report: ReportId(u64::from(number)),
+            };
+            app.finish_round_observed(
+                session,
+                result,
+                RoundOutcome::Winner(human),
+                TerminalRoundObservation {
+                    health: &health,
+                    statistics: None,
+                    series_rules: None,
+                    inventories: None,
+                    outcome_health: Some(&health),
+                    forced_draw: false,
+                },
+            )
+            .unwrap();
+            let round = app.round_series().unwrap().rounds().last().unwrap();
+            let mut attempt = MissionAttempt::started(mission, [number; 32], human, session);
+            let resolution = attempt
+                .observe(round, &current)
+                .unwrap()
+                .expect("first observation yields resolution");
+            // Duplicate observation of the same report is a no-op.
+            assert_eq!(attempt.observe(round, &current), Ok(None));
+
+            let MissionResolution::Won {
+                mission: won_id,
+                next,
+                credit,
+            } = resolution
+            else {
+                panic!("expected win for mission {number}");
+            };
+            assert_eq!(won_id, mission);
+            assert_eq!(next, (number < MISSION_COUNT).then(|| id(number + 1)));
+
+            // Commit to disk, verify idempotent replay, and verify stale credits cannot overwrite.
+            assert_eq!(store.commit(&credit), Ok(true));
+            assert_eq!(store.commit(&credit), Ok(false));
+            if let Some(stale) = &earlier_credit {
+                assert!(store.commit(stale).is_err());
+            }
+            earlier_credit = Some(credit);
+
+            // Simulate a restart by reloading from disk.
+            current = store.load().unwrap();
+            assert!(current.completed(mission));
+            assert_eq!(current.completed_count(), u32::from(number));
+            let expected_resume = if number < MISSION_COUNT {
+                id(number + 1)
+            } else {
+                id(1)
+            };
+            assert_eq!(current.resume(), expected_resume);
+
+            app.back().unwrap();
+        }
+
+        for track in MissionTrack::ALL {
+            assert_eq!(track.completed_count(&current), 15);
+        }
+        assert_eq!(current.completed_count(), u32::from(MISSION_COUNT));
+        assert_eq!(current.resume(), id(1));
+    }
 }
