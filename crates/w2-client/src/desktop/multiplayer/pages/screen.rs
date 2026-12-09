@@ -116,6 +116,26 @@ impl DesktopShell {
         let menu = matches!(self.multiplayer.phase, Phase::Menu);
         if menu {
             self.multiplayer_menu_tabs(ui, origin);
+            if self.multiplayer.reconnect_target.is_some() {
+                let reconnect = controls::button(
+                    ui,
+                    at(origin, 464.0, 2.0, 84.0, 22.0),
+                    "multiplayer-reconnect",
+                    "Reconnect",
+                    self.multiplayer.discovery.is_none(),
+                    false,
+                );
+                action_hint(
+                    ui,
+                    &reconnect,
+                    "Reconnect to the interrupted game without re-entering its address.",
+                );
+                if reconnect.clicked()
+                    && let Err(error) = self.reconnect_last_game()
+                {
+                    self.multiplayer.message = error;
+                }
+            }
         } else {
             let title = if self.multiplayer.between_round.is_some() {
                 "Between rounds"

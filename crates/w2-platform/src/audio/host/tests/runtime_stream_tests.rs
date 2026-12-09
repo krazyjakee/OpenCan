@@ -296,7 +296,10 @@ fn corrupt_speech_replacement_keeps_valid_streams_and_pcm_retry_uses_retained_ga
     assert!(previous.borrow().stopped);
     assert!(!effects.borrow().stopped);
     let replacement = latest(&trace, AudioChannel::Speech);
-    assert_eq!(replacement.borrow().gain, 0.73);
+    assert_eq!(
+        replacement.borrow().gain,
+        settings.channel(AudioChannel::Speech).gain()
+    );
     assert_eq!(pump_to_end(&replacement, SAMPLE_COUNT), SAMPLE_COUNT);
     assert_eq!(service.update().active_voices, [0, 1, 0]);
     assert_eq!(service.settings(), settings);

@@ -33,6 +33,14 @@ impl DesktopShell {
         if member.ready {
             name.push_str(" · Ready");
         }
+        if let Some((_, rtt)) = lobby
+            .peer_pings
+            .iter()
+            .find(|(peer, _)| *peer == member.peer)
+        {
+            name.push_str(" · ");
+            name.push_str(&ping::format_ping(*rtt));
+        }
         let mut text = Rect::from_min_max(pos2(rect.left() + 1.8 * rem, rect.top()), rect.max);
         if lobby.host && member.peer != HOST_PEER {
             let dismiss = Rect::from_min_max(

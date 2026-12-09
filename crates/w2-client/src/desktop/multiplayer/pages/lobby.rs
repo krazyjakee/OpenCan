@@ -15,22 +15,35 @@ impl DesktopShell {
             | Phase::Starting {
                 lobby: Lobby::Host(host),
                 ..
-            } => Some(LobbyView {
-                host: true,
-                local: HOST_PEER,
-                members: host.members().to_vec(),
-                slots: host.slots().to_vec(),
-                names: host
-                    .setup()
-                    .map(NetworkSetup::team_names)
-                    .unwrap_or_default(),
-                chat: host.chat_lines().cloned().collect(),
-                chat_revision: host.chat_revision(),
-                ready: host.members()[0].ready,
-                blocker: host.start_blocker(),
-                setup: host.setup().cloned(),
-                starting,
-            }),
+            } => {
+                let members = host.members().to_vec();
+                let peer_pings = members
+                    .iter()
+                    .filter(|member| member.peer != HOST_PEER)
+                    .filter_map(|member| {
+                        self.multiplayer
+                            .peer_rtt(member.peer)
+                            .map(|rtt| (member.peer, rtt))
+                    })
+                    .collect();
+                Some(LobbyView {
+                    host: true,
+                    local: HOST_PEER,
+                    members,
+                    slots: host.slots().to_vec(),
+                    names: host
+                        .setup()
+                        .map(NetworkSetup::team_names)
+                        .unwrap_or_default(),
+                    chat: host.chat_lines().cloned().collect(),
+                    chat_revision: host.chat_revision(),
+                    ready: host.members()[0].ready,
+                    blocker: host.start_blocker(),
+                    setup: host.setup().cloned(),
+                    starting,
+                    peer_pings,
+                })
+            }
             Phase::Lobby(Lobby::Guest(guest))
             | Phase::Starting {
                 lobby: Lobby::Guest(guest),
@@ -38,6 +51,11 @@ impl DesktopShell {
             } => {
                 let local = guest.local_peer().unwrap_or(PeerId(0));
                 let roster = guest.roster();
+                let peer_pings = self
+                    .multiplayer
+                    .peer_rtt(HOST_PEER)
+                    .map(|rtt| vec![(HOST_PEER, rtt)])
+                    .unwrap_or_default();
                 Some(LobbyView {
                     host: false,
                     local,
@@ -59,6 +77,7 @@ impl DesktopShell {
                     blocker: None,
                     setup: guest.setup().cloned(),
                     starting,
+                    peer_pings,
                 })
             }
             Phase::Menu | Phase::Match { .. } => None,
@@ -76,8 +95,12 @@ impl DesktopShell {
         let mut peers = Vec::new();
         let mut nations = Vec::new();
         for member in view.members.iter().filter(|member| view.plays(member.peer)) {
+            let ping = view
+                .ping(member.peer)
+                .map(|rtt| format!(" · {}", ping::format_ping(rtt)))
+                .unwrap_or_default();
             let marks = format!(
-                "{}{}",
+                "{}{}{ping}",
                 if member.peer == HOST_PEER {
                     " (host)"
                 } else {

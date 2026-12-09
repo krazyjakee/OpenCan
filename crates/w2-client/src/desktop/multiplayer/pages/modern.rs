@@ -110,6 +110,11 @@ pub(in crate::desktop) struct MpLobby {
     pub library: Vec<String>,
     pub offered: Vec<usize>,
     pub confirmed: Vec<usize>,
+    /// Guest's measured round-trip time to the host, if connected.
+    pub host_ping: Option<std::time::Duration>,
+    /// Measured round-trip times for connected remote peers (host -> joiners,
+    /// joiner -> host).
+    pub peer_pings: Vec<(PeerId, std::time::Duration)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +148,16 @@ impl DesktopShell {
 
     pub(in crate::desktop) fn mp_message(&self) -> &str {
         &self.multiplayer.message
+    }
+
+    pub(in crate::desktop) fn mp_can_reconnect(&self) -> bool {
+        self.multiplayer.reconnect_target.is_some()
+    }
+
+    pub(in crate::desktop) fn mp_reconnect(&mut self) {
+        if let Err(error) = self.reconnect_last_game() {
+            self.multiplayer.message = error;
+        }
     }
 
     pub(in crate::desktop) fn mp_default_game_name(&self) -> String {
@@ -520,6 +535,9 @@ impl DesktopShell {
                 owner: slot.owner,
             })
             .collect();
+        let host_ping = (!view.host)
+            .then(|| self.multiplayer.peer_rtt(HOST_PEER))
+            .flatten();
         Some(MpLobby {
             host: view.host,
             game_name,
@@ -552,6 +570,8 @@ impl DesktopShell {
             },
             offered: self.multiplayer.offered.clone(),
             confirmed: self.multiplayer.confirmed_offered.clone(),
+            host_ping,
+            peer_pings: view.peer_pings,
         })
     }
 

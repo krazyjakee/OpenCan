@@ -359,6 +359,21 @@ impl<T: SessionTransport> NetworkSessionDriver<T> {
     pub fn transport(&mut self) -> &mut T {
         &mut self.transport
     }
+
+    /// Measured round-trip latency: to the host for joiners, or the highest
+    /// measured peer latency for the host.
+    pub fn connection_rtt(&self) -> Option<std::time::Duration> {
+        if self.is_host() {
+            self.peers
+                .iter()
+                .copied()
+                .filter(|peer| *peer != HOST_PEER)
+                .filter_map(|peer| self.transport.round_trip_time(peer))
+                .max()
+        } else {
+            self.transport.round_trip_time(HOST_PEER)
+        }
+    }
     pub fn take_events(&mut self) -> Vec<SessionEvent> {
         std::mem::take(&mut self.events)
     }

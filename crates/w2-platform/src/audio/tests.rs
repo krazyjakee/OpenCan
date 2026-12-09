@@ -123,7 +123,10 @@ fn channel_gains_and_mutes_are_isolated_for_existing_and_future_voices() {
     audio.apply_settings(settings);
     {
         let state = state.borrow();
-        assert_eq!(state.voices[0].borrow().gain, 0.25);
+        assert_eq!(
+            state.voices[0].borrow().gain,
+            settings.channel(AudioChannel::Music).gain()
+        );
         assert_eq!(state.voices[1].borrow().gain, 1.0);
         assert_eq!(state.voices[2].borrow().gain, 0.0);
     }

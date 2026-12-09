@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
+import hashlib
 import os
 from pathlib import Path
 import re
 import tomllib
+
+import export_source
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -301,12 +304,14 @@ def _use_paths(tokens: list[str]) -> list[list[str]]:
 
 
 def _check_source(source: str, fixture: bool, pure: bool = False, native_shader: str | None = None,
-                  launch: bool = False) -> None:
+                  launch: bool = False, bundled_fonts: tuple[str, ...] = ()) -> None:
     safe = SAFE_PROCESS_ITEMS | ({"Command"} if launch else set())
     if native_shader:
         # Exactly one reviewed shader name for this renderer source. Other
         # inclusions, including the sibling renderer's shader, remain rejected.
         source = source.replace(f'include_str!("{native_shader}")', '"owned shader"')
+    for font_rel in bundled_fonts:
+        source = source.replace(f'include_bytes!("{font_rel}")', 'b"bundled OFL-1.1 font"')
     tokens = _tokens(source)
     if pure:
         for i, token in enumerate(tokens):
@@ -436,17 +441,36 @@ def check(root: Path = REPO) -> int:
             count += 1
             source = _read(file, MAX_SOURCE_BYTES)
             native_shader = None
+            bundled_fonts: tuple[str, ...] = ()
             if name == "w2-ui":
                 native_shader = {
                     root / relative / "src/gpu.rs": "shader.wgsl",
                     root / relative / "src/gpu/indexed.rs": "indexed.wgsl",
                 }.get(file)
+                if file == root / relative / "src/font/menu.rs":
+                    bundled_fonts = (
+                        "bundled/LilitaOne-Regular.ttf",
+                        "bundled/Nunito-ExtraBold.ttf",
+                    )
             if native_shader and f'include_str!("{native_shader}")' in source:
                 shader_path = file.relative_to(root / relative).parent / native_shader
                 _read(_owned_path(root / relative, str(shader_path)), 64 * 1024)
+            for font_rel in bundled_fonts:
+                if f'include_bytes!("{font_rel}")' in source:
+                    font_path = _owned_path(
+                        root / relative,
+                        str(file.relative_to(root / relative).parent / font_rel),
+                    )
+                    if not font_path.is_file() or font_path.stat().st_size > export_source.MAX_BUNDLED_FONT_BYTES:
+                        raise ValueError(f"bundled font exceeds policy bound: {font_rel}")
+                    repo_rel = font_path.relative_to(root).as_posix()
+                    expected_digest = export_source.BUNDLED_FONTS.get(repo_rel)
+                    actual_digest = hashlib.sha256(font_path.read_bytes()).hexdigest()
+                    if expected_digest is None or actual_digest != expected_digest:
+                        raise ValueError(f"bundled font digest mismatch: {repo_rel}")
             owned = file.relative_to(root / relative)
             _check_source(source, owned.parts[0] == "tests", name in PURE, native_shader,
-                          (name, owned.as_posix()) == INSTALLER_LAUNCH)
+                          (name, owned.as_posix()) == INSTALLER_LAUNCH, bundled_fonts)
     return count
 
 

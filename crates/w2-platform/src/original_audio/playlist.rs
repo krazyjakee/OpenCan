@@ -520,7 +520,10 @@ mod tests {
         );
         assert_eq!(playlist.index(), 1);
         assert_eq!(audio.settings(), settings);
-        assert_eq!(state.borrow().voices[1].borrow().gain, 0.43);
+        assert_eq!(
+            state.borrow().voices[1].borrow().gain,
+            settings.channel(AudioChannel::Music).gain()
+        );
         assert_eq!(state.borrow().open_calls, 1);
     }
 }

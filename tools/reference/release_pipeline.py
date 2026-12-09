@@ -354,7 +354,9 @@ def source_manifest(repo, commit, originals=frozenset(), allow_head_move=False):
     dirty = set(subprocess.run(["git", "-C", str(repo), "diff", "--name-only", "HEAD", "--"],
                               check=True, capture_output=True, text=True).stdout.splitlines())
     def compiler_input(name):
-        return pathlib.PurePosixPath(name).suffix in {".rs", ".toml", ".wgsl"} or name in {"Cargo.lock", "README.md", "THIRD_PARTY_NOTICES.md"}
+        return (pathlib.PurePosixPath(name).suffix in {".rs", ".toml", ".wgsl"}
+                or name in export_source.BUNDLED_FONTS
+                or name in {"Cargo.lock", "README.md", "THIRD_PARTY_NOTICES.md"})
     changed_inputs = sorted(name for name in dirty if compiler_input(name))
     if changed_inputs:
         raise ValueError(f"Publish compiler/release inputs before packaging: {changed_inputs[0]}")
@@ -362,9 +364,12 @@ def source_manifest(repo, commit, originals=frozenset(), allow_head_move=False):
     for path in export_source.source_files(repo):
         name = path.relative_to(repo).as_posix()
         release_inspect._check_name(name, "source", seen)
+        is_bundled_font = name in export_source.BUNDLED_FONTS
+        member_limit = (export_source.MAX_BUNDLED_FONT_BYTES
+                        if is_bundled_font else release_inspect.MAX_SOURCE_MEMBER_BYTES)
         with path.open("rb") as stream:
             header, digest, size, text = release_inspect._stream(
-                stream, release_inspect.MAX_SOURCE_MEMBER_BYTES, True)
+                stream, member_limit, not is_bundled_font)
         release_inspect._check_bytes(name, header, digest, "source", originals, None)
         if not text:
             raise ValueError(f"Source input is not NUL-free UTF-8: {name}")

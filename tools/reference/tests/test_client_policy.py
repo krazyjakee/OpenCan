@@ -105,6 +105,32 @@ class ClientPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             client_policy.check(self.root)
 
+    def test_bundled_font_allowance_stays_pinned_to_menu_fonts(self):
+        crate = self.root / "crates/w2-ui"
+        font_dir = crate / "src/font/bundled"
+        font_dir.mkdir(parents=True)
+        real_bundled = client_policy.REPO / "crates/w2-ui/src/font/bundled"
+        for filename in ("LilitaOne-Regular.ttf", "Nunito-ExtraBold.ttf"):
+            (font_dir / filename).write_bytes((real_bundled / filename).read_bytes())
+        menu = crate / "src/font/menu.rs"
+        menu.write_text(
+            'const A: &[u8] = include_bytes!("bundled/LilitaOne-Regular.ttf");\n'
+            'const B: &[u8] = include_bytes!("bundled/Nunito-ExtraBold.ttf");\n'
+        )
+        self.assertEqual(client_policy.check(self.root), len(client_policy.MEMBERS) + 1)
+        for file, source in [
+            (menu, 'const X: &[u8] = include_bytes!("bundled/Other.ttf");'),
+            (self.source, 'const X: &[u8] = include_bytes!("bundled/LilitaOne-Regular.ttf");'),
+        ]:
+            previous = file.read_text()
+            file.write_text(source)
+            with self.assertRaises(ValueError):
+                client_policy.check(self.root)
+            file.write_text(previous)
+        (font_dir / "LilitaOne-Regular.ttf").write_bytes(b"\x00\x01\x00\x00tampered")
+        with self.assertRaises(ValueError):
+            client_policy.check(self.root)
+
     def test_accepts_exact_owned_dependencies_and_normal_process_utilities(self):
         self.source.write_text("use std::process::{ExitCode, id as process_id};\nfn main() -> ExitCode { let _ = process_id(); std::process::exit(0) }\n")
         self.assertEqual(client_policy.check(self.root), len(client_policy.MEMBERS))

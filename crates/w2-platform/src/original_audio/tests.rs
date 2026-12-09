@@ -223,8 +223,10 @@ fn original_gain_and_channel_controls_compose_without_overwriting_each_other() {
             AudioChannel::Speech,
             ChannelSettings::new(70, true).unwrap(),
         );
+    let effects_gain = settings.channel(AudioChannel::Effects).gain();
+    let speech_gain = ChannelSettings::new(70, false).unwrap().gain();
     audio.apply_settings(settings);
-    assert!((state.borrow().rows[0].gain - base * 0.4).abs() < 0.00001);
+    assert!((state.borrow().rows[0].gain - base * effects_gain).abs() < 0.00001);
     assert_eq!(state.borrow().rows[1].gain, 0.0);
     original.set_gain(&mut audio, 0).unwrap();
     assert_eq!(state.borrow().rows[0].gain, 0.0);
@@ -233,9 +235,9 @@ fn original_gain_and_channel_controls_compose_without_overwriting_each_other() {
         ChannelSettings::new(70, false).unwrap(),
     ));
     assert_eq!(state.borrow().rows[0].gain, 0.0);
-    assert!((state.borrow().rows[1].gain - base * 0.7).abs() < 0.00001);
+    assert!((state.borrow().rows[1].gain - base * speech_gain).abs() < 0.00001);
     original.set_gain(&mut audio, 65536).unwrap();
-    assert!((state.borrow().rows[0].gain - base * 0.4).abs() < 0.00001);
+    assert!((state.borrow().rows[0].gain - base * effects_gain).abs() < 0.00001);
 }
 
 #[test]

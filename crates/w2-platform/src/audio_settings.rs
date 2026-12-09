@@ -49,11 +49,15 @@ impl ChannelSettings {
         self.muted
     }
 
+    /// Perceptual quadratic amplitude gain (`(volume / 100)^2`), preserving
+    /// exact `0.0` silence, `1.0` unity, and the stored `W2AS` v1 `0..=100`
+    /// slider scale.
     pub fn gain(self) -> f32 {
         if self.muted {
             0.0
         } else {
-            f32::from(self.volume) / 100.0
+            let normalized = f32::from(self.volume) / 100.0;
+            normalized * normalized
         }
     }
 }
@@ -181,7 +185,22 @@ mod tests {
         assert_eq!(original.channel(AudioChannel::Music).volume(), 100);
         assert!(!original.channel(AudioChannel::Music).muted());
         assert_eq!(music.gain(), 0.0);
-        assert_eq!(ChannelSettings::new(37, false).unwrap().gain(), 0.37);
+        assert!(
+            (ChannelSettings::new(37, false).unwrap().gain() - 0.37_f32 * 0.37_f32).abs() < 1e-6
+        );
+    }
+
+    #[test]
+    fn perceptual_volume_curve_is_strictly_monotonic_with_quiet_midpoint() {
+        assert_eq!(ChannelSettings::new(0, false).unwrap().gain(), 0.0);
+        assert_eq!(ChannelSettings::new(50, false).unwrap().gain(), 0.25);
+        assert_eq!(ChannelSettings::new(100, false).unwrap().gain(), 1.0);
+        let mut previous = -1.0_f32;
+        for volume in 0..=100 {
+            let gain = ChannelSettings::new(volume, false).unwrap().gain();
+            assert!(gain > previous, "volume {volume} not monotonic");
+            previous = gain;
+        }
     }
 
     #[test]

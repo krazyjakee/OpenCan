@@ -97,7 +97,10 @@ fn one_pending_retry_retains_changed_settings_and_pause_before_voice_admission()
             .iter()
             .all(|voice| voice.borrow().paused)
     );
-    assert_eq!(state.borrow().voices[0].borrow().gain, 0.43);
+    assert_eq!(
+        state.borrow().voices[0].borrow().gain,
+        settings.channel(AudioChannel::Effects).gain()
+    );
     audio.resume();
     assert_eq!(audio.status().device, DeviceStatus::Ready);
     assert!(

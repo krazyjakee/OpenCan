@@ -4,6 +4,7 @@
 //! show over it.
 
 use super::*;
+use crate::desktop::multiplayer::ping::{self, PingQuality};
 use mp::{MpLobby, MpSettings};
 use w2_net::PeerId;
 use w2_net::lobby::SlotOwner;
@@ -61,10 +62,23 @@ fn connection(lobby: &MpLobby) -> String {
     } else {
         "Internet · Direct"
     };
-    if lobby.host && lobby.private {
+    let mut text = if lobby.host && lobby.private {
         format!("{way} · Unlisted")
     } else {
         way.to_owned()
+    };
+    if let Some(rtt) = lobby.host_ping {
+        text.push_str(" · ");
+        text.push_str(&ping::format_ping(rtt));
+    }
+    text
+}
+
+fn ping_colour(rtt: std::time::Duration) -> ui::Color32 {
+    match ping::ping_quality(rtt) {
+        PingQuality::Good => theme::TEAM_COLOURS[2],
+        PingQuality::Fair => theme::TEAM_COLOURS[3],
+        PingQuality::Poor => theme::TEAM_COLOURS[0],
     }
 }
 
@@ -188,10 +202,20 @@ impl DesktopShell {
             (false, _) => "Game lobby",
         };
         let measured = theme::text(&painter, rect.min, title, 1.8 * rem, TextStyle::Title);
+        let subtitle_x = if let Some(rtt) = lobby.host_ping {
+            let dot_center = pos2(
+                rect.left() + measured.x + 1.0 * rem,
+                rect.top() + measured.y * 0.56,
+            );
+            painter.circle_filled(dot_center, 0.28 * rem, ping_colour(rtt));
+            rect.left() + measured.x + 1.55 * rem
+        } else {
+            rect.left() + measured.x + 0.8 * rem
+        };
         theme::text_in(
             &painter,
             Rect::from_min_size(
-                pos2(rect.left() + measured.x + 0.8 * rem, rect.top()),
+                pos2(subtitle_x, rect.top()),
                 vec2(rect.width() / 2.0, measured.y),
             ),
             vec2(0.0, 0.6),

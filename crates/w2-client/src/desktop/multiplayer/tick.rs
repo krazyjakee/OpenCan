@@ -77,12 +77,20 @@ impl DesktopShell {
         // Results: its players return to multiplayer setup with their own
         // draft restored and the reason shown.
         let interrupted = match &self.multiplayer.phase {
-            Phase::Match { ended, .. } => ended.lock().ok().and_then(|ended| *ended),
+            Phase::Match { lobby, ended, .. } => ended
+                .lock()
+                .ok()
+                .and_then(|ended| *ended)
+                .map(|reason| (reason, matches!(lobby, Lobby::Guest(_)))),
             _ => None,
         }
-        .filter(|reason| crate::network_lobby::describe_end(*reason).1);
-        if let Some(reason) = interrupted {
-            self.leave_multiplayer();
+        .filter(|(reason, _)| crate::network_lobby::describe_end(*reason).1);
+        if let Some((reason, is_guest)) = interrupted {
+            if is_guest && reason == w2_net::EndReason::HostConnectionLost {
+                self.leave_and_offer_reconnect();
+            } else {
+                self.leave_multiplayer();
+            }
             self.multiplayer.message = crate::network_lobby::describe_end(reason).0.into();
             return;
         }
@@ -174,7 +182,21 @@ impl DesktopShell {
         if let Some(reason) = lost {
             // In a match, the session driver reports host loss itself.
             if !self.multiplayer.in_match() {
-                self.leave_multiplayer();
+                let is_guest = matches!(
+                    self.multiplayer.phase,
+                    Phase::Lobby(Lobby::Guest(_))
+                        | Phase::Starting {
+                            lobby: Lobby::Guest(_),
+                            ..
+                        }
+                );
+                let transient =
+                    reason == crate::network_transport::DisconnectReason::TimedOut.to_string();
+                if is_guest && transient {
+                    self.leave_and_offer_reconnect();
+                } else {
+                    self.leave_multiplayer();
+                }
             }
             self.multiplayer.message = reason;
             return;
@@ -231,8 +253,19 @@ impl DesktopShell {
                     _ => None,
                 });
             if let Some(reason) = ended {
+                let is_guest = matches!(
+                    self.multiplayer.phase,
+                    Phase::Starting {
+                        lobby: Lobby::Guest(_),
+                        ..
+                    }
+                );
+                if is_guest && reason == w2_net::EndReason::HostConnectionLost {
+                    self.leave_and_offer_reconnect();
+                } else {
+                    self.leave_multiplayer();
+                }
                 self.multiplayer.message = crate::network_lobby::describe_end(reason).0.into();
-                self.leave_multiplayer();
                 return;
             }
             if driver.running()

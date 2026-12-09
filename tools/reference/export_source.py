@@ -17,6 +17,15 @@ SOURCE_TREES = {"crates", "tools", "docs"}
 # `.wgsl` shaders are compiled into w2-ui; without them the export cannot build.
 # `.svg` is the project's own text artwork in docs/art, shown by the README.
 SUFFIXES = {".rs", ".toml", ".json", ".py", ".md", ".yml", ".yaml", ".wgsl", ".svg"}
+# Exact SIL OFL-1.1 menu fonts compiled into w2-ui (#120). Arbitrary `.ttf`
+# files remain excluded and rejected by release inspection.
+BUNDLED_FONTS = {
+    "crates/w2-ui/src/font/bundled/LilitaOne-Regular.ttf":
+        "f5b641c45c69d772ee4eda687bc9fda411d5cad6b0b45371491da4580cbc8d59",
+    "crates/w2-ui/src/font/bundled/Nunito-ExtraBold.ttf":
+        "c5776505c7b3df3c3ca763477b795d6bbc6517760bede0462ab77d1fb44954a6",
+}
+MAX_BUNDLED_FONT_BYTES = 256 * 1024
 
 
 def source_files(root=REPO):
@@ -46,7 +55,10 @@ def source_files(root=REPO):
         for path in directory.rglob("*"):
             if path.is_symlink():
                 raise ValueError(f"Symlink in source tree: {path}")
-            if path.is_file() and path.suffix in SUFFIXES and "__pycache__" not in path.parts:
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            relative_path = path.relative_to(root).as_posix()
+            if path.suffix in SUFFIXES or relative_path in BUNDLED_FONTS:
                 result.append(path)
     return sorted(result, key=lambda path: path.relative_to(root).as_posix())
 
